@@ -2,6 +2,7 @@
  * execution state is the scheduler's canonical state in the world. */
 #include "../../engine_internal.h"
 #include "type/nmo_parameter_math.h"
+#include "engine/sdk/nmo_engine_object.h"
 #include "region/nmo_memory_region_checkpoint.h"
 
 #include <math.h>
@@ -739,6 +740,44 @@ begin_child:
             count_node(e, child, true);
             pc = p->children[slot].pc;
             ins = p->code[pc++];
+        }
+        NEXT();
+    }
+    CASE(BB_GROUP_NEXT)
+    CASE(BB_GROUP_NEAREST) {
+        const eng_node_t *n = node_at(e, child);
+        nmo_object_id_t id = eng_param_load_u32_fast(e, (eng_param_h){(uint16_t)IMM});
+        const eng_group_t *group = eng_find_group(e, id);
+        bool nearest = OP == VM_BB_GROUP_NEAREST;
+        if (nearest) {
+            set_pulse(e, n->first_input, 0, false);
+            set_pulse(e, n->first_output, 0, true);
+        }
+        if (!group || group->count > INT32_MAX) {
+            /* Iterator leaves both inputs untouched on an invalid group. */
+            if (!nearest) set_pulse(e, n->first_output, 0, true);
+            result = NMO_ENGINE_BR_PARAMETERERROR;
+            pc += D;
+            NEXT();
+        }
+        uint32_t word = eng_param_load_u32_fast(e, (eng_param_h){AUX});
+        if (nearest) {
+            nmo_vector_t point;
+            memcpy(&point, eng_param_slot_ro(e, (uint16_t)(ins >> 16)), sizeof(point));
+            nmo_engine_entity_transform_point(e, word, &point, false, &point);
+            R[0].u32 = nmo_engine_group_nearest_except(e, id, (int32_t)group->count, point, word, &R[1].f32);
+        } else {
+            bool start = input_pulse(e, child, 0);
+            set_pulse(e, n->first_input, start ? 0 : 1, false);
+            int32_t index = start ? 0 : (int32_t)(word + 1u);
+            if (index >= (int32_t)group->count) {
+                set_pulse(e, n->first_output, 0, true);
+                pc += D;
+                NEXT();
+            }
+            R[0].u32 = index < 0 ? 0 : group->objects[index];
+            R[1].i32 = index;
+            set_pulse(e, n->first_output, 1, true);
         }
         NEXT();
     }

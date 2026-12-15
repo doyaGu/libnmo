@@ -234,5 +234,10 @@ static const nmo_engine_block_desc_t logics_groups_blocks[] = {
 
 nmo_status_t bb_virtools_register_logics_groups(nmo_engine_t *engine)
 {
-    return bb_register_blocks(engine, logics_groups_blocks, sizeof(logics_groups_blocks) / sizeof(logics_groups_blocks[0]));
+    static const bb_intrinsic_t known[] = {
+        {bb_group_iterator, NMO_ENGINE_INTRINSIC_GROUP_ITERATOR, 0},
+        {bb_get_nearest_in_group, NMO_ENGINE_INTRINSIC_GROUP_NEAREST, 0},
+    };
+    return bb_register_intrinsics(engine, logics_groups_blocks,
+        sizeof(logics_groups_blocks) / sizeof(logics_groups_blocks[0]), known, sizeof(known) / sizeof(known[0]));
 }

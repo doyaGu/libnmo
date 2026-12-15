@@ -216,4 +216,73 @@ TEST(engine_vm, latched_feedback_wakes_on_change_and_pending_output)
     }
 }
 
+
+#include "object/builtin/nmo_group_schemas.h"
+#include "engine/sdk/nmo_engine_object.h"
+
+static uint8_t vm_entry_op(engine_fixture_t *f, nmo_object_id_t id)
+{
+    const eng_vm_host_t *h = f->engine->vm_host;
+    const eng_vm_slot_t *s = &h->vm_cache[eng_map_get(&f->engine->node_map, id)];
+    const nmo_vm_proto_t *p = &h->vm_cache[s->parent].plan->proto;
+    return (uint8_t)p->code[p->children[s->ordinal].pc];
+}
+
+TEST(engine_vm, direct_group_queries_follow_membership_and_preserve_invalid_inputs)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t group = 0, it = 0, near_id = 0, member = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = pair + i;
+        fixture_begin_document(f);
+        member = fixture_create(f, NMO_CID_3DENTITY, "Member");
+        group = fixture_create(f, NMO_CID_GROUP, "Group");
+        nmo_group_state_t *state = fixture_state(f, group);
+        nmo_ref_t ref = nmo_ref_from_id(member);
+        ASSERT_EQ(NMO_OK, nmo_array_append(&state->object_ids, &ref));
+        f->script_id = fixture_add_script(f, "Script", &f->script_in);
+        fixture_begin_edit(f);
+        it = fixture_block(f, NMO_GUID(0x6050252f, 0x3aa82d40), "Iterator");
+        near_id = fixture_block(f, NMO_GUID(0x085207eb, 0x584950d8), "Nearest");
+        fixture_link(f, f->script_in, BLOCK_IN(f, it, 0), 0);
+        fixture_link(f, f->script_in, BLOCK_IN(f, near_id, 0), 0);
+        fixture_input_int(f, BLOCK_PIN(f, it, 0), (int32_t)group);
+        fixture_input_int(f, BLOCK_PIN(f, near_id, 0), (int32_t)group);
+        const float xyz[3] = {2.0f, 0, 0};
+        fixture_input_value(f, BLOCK_PIN(f, near_id, 1), xyz, sizeof(xyz));
+        fixture_input_int(f, BLOCK_PIN(f, near_id, 2), 0);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    vm_pair_step(pair);
+#ifndef NMO_KERNEL_PROBE_COPIES
+    ASSERT_EQ(VM_BB_GROUP_NEXT, vm_entry_op(pair, it));
+    ASSERT_EQ(VM_BB_GROUP_NEAREST, vm_entry_op(pair, near_id));
+#endif
+    uint32_t value = 0;
+    read_value(pair, BLOCK_POUT(pair, it, 0), &value, sizeof(value));
+    ASSERT_EQ(member, value);
+    read_value(pair, BLOCK_POUT(pair, near_id, 0), &value, sizeof(value));
+    ASSERT_EQ(member, value);
+    for (int round = 0; round < 2; ++round) {
+        for (int i = 0; i < 2; ++i) {
+            engine_fixture_t *f = pair + i;
+            ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f->engine, f->script_id, true, true));
+            if (!round) nmo_engine_group_clear(f->engine, group);
+            else for (int j = 0; j < 2; ++j) {
+                nmo_engine_block_t b = {.engine = f->engine,
+                    .node = eng_map_get(&f->engine->node_map, j ? it : near_id)};
+                uint32_t zero = 0;
+                ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&b, 0, &zero, 4));
+            }
+        }
+        vm_pair_step(pair);
+        read_value(pair, BLOCK_POUT(pair, near_id, 0), &value, sizeof(value));
+        ASSERT_EQ(0u, value);
+    }
+    ASSERT_TRUE(nmo_engine_io_is_active(pair->engine, BLOCK_IN(pair, it, 0)));
+    ASSERT_FALSE(nmo_engine_io_is_active(pair->engine, BLOCK_IN(pair, near_id, 0)));
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 #endif

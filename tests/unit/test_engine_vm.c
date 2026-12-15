@@ -1433,6 +1433,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, copy_retains_versioned_functions_and_switch_off_wins);
     REGISTER_TEST(engine_vm, delayer_and_timer_reset_publish_before_read);
     REGISTER_TEST(engine_vm, repeated_publication_repairs_an_independently_written_leaf);
+    REGISTER_TEST(engine_vm, direct_group_queries_follow_membership_and_preserve_invalid_inputs);
     REGISTER_TEST(engine_vm, direct_diamond_publishes_every_distinct_slot);
     REGISTER_TEST(engine_vm, publish_diamond_repeats_join_and_hooks_disable_lowering);
     REGISTER_TEST(engine_vm, editing_callback_resumes_after_fanout_with_exact_budget);

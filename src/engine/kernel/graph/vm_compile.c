@@ -211,6 +211,50 @@ static bool emit_calc(void *ctx, uint8_t reg, int pin, float constant, unsigned 
     return !ir->failed;
 }
 
+/* Group queries snapshot all operands before either publication. Keep the
+   two ordered closures in bytecode, even for aliased output destinations.
+   The intermediate null object in Nearest is killed by the second write
+   to the same closure: no hook, operation, probe or group read can see it. */
+static bool lower_group(eng_vm_ir_t *ir, const eng_node_t *n, eng_param_t *src, eng_param_t *out)
+{
+    nmo_engine_t *e = ir->engine;
+    if (!hot(src) || src->operation >= 0 || src->value.size != 4 || handle(src).idx >= UINT16_MAX ||
+        !hot(out) || out->value.size != 4 || out->kind != ENG_PARAM_OUTPUT || n->pout_count != 2)
+        return false;
+    eng_param_t *second = parameter(e, *eng_index(e, n->first_pout + 1));
+    if (!hot(second) || second->value.size != 4 || second->kind != ENG_PARAM_OUTPUT ||
+        nmo_guid_is_null(second->type)) return false;
+    uint32_t arg = handle(src).idx;
+    eng_ir_inst_t query = {.op = VM_BB_GROUP_NEXT};
+    if (n->intrinsic == NMO_ENGINE_INTRINSIC_GROUP_ITERATOR) {
+        /* The older local-index variant stays with its registered function. */
+        if (n->input_count != 2 || n->output_count != 2 || n->pin_count != 1 ||
+            handle(second).idx >= UINT16_MAX) return false;
+        arg |= handle(second).idx << 16;
+    } else {
+        if (n->input_count != 1 || n->output_count != 1 || n->pin_count != 3) return false;
+        eng_param_t *point = eng_param_real_source(e, parameter(e, *eng_index(e, n->first_pin + 1)));
+        eng_param_t *ref = eng_param_real_source(e, parameter(e, *eng_index(e, n->first_pin + 2)));
+        if (!hot(point) || !hot(ref) || point->operation >= 0 || ref->operation >= 0 ||
+            point->value.size != 12 || ref->value.size != 4 || handle(point).idx >= UINT16_MAX ||
+            handle(ref).idx >= UINT16_MAX) return false;
+        query.op = VM_BB_GROUP_NEAREST;
+        query.a = (uint8_t)handle(point).idx;
+        query.b = (uint8_t)(handle(point).idx >> 8);
+        arg |= handle(ref).idx << 16;
+    }
+    query.imm = arg;
+    uint32_t pc = emit(ir, query);
+    if (ir->failed || !store(ir, out, 0, VM_ST_U32) || !store(ir, second, 1, VM_ST_U32) ||
+        ir->failed) return false;
+    eng_ir_inst_t *body = NMO_ARRAY_DATA(eng_ir_inst_t, &ir->instructions);
+    for (uint32_t k = pc + 1; k < ir->instructions.count; ++k)
+        if (body[k].op != VM_ST_U32) return false;
+    body[pc].d = (uint8_t)(ir->instructions.count - pc - 1);
+    ir->proto->reg_count = 2;
+    return true;
+}
+
 static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
 {
     nmo_engine_t *e = ir->engine;
@@ -260,6 +304,9 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
             (uint8_t)(ir->instructions.count - guard - 1u);
         return true;
     }
+    case NMO_ENGINE_INTRINSIC_GROUP_ITERATOR:
+    case NMO_ENGINE_INTRINSIC_GROUP_NEAREST:
+        return lower_group(ir, n, src, out);
     case NMO_ENGINE_INTRINSIC_GET_CELL: {
         if (n->input_count != 1 || n->output_count != 2 || n->pin_count != 2 || n->pout_count != 1)
             return false;
@@ -859,6 +906,12 @@ static bool refresh_sizes(nmo_engine_t *e, nmo_vm_proto_t *p)
         case VM_LD_U32: case VM_LD_F32: case VM_LD_BOOL_BYTE:
         case VM_BB_SOUND_CONTROL:
         case VM_BB_COUNTDOWN: case VM_BB_SWITCH_WORD: case VM_ST_U32: case VM_ST_F32: size = 4; break;
+        case VM_BB_GROUP_NEXT: case VM_BB_GROUP_NEAREST:
+            if (eng_param_size_tag(e, (eng_param_h){(uint16_t)(ins >> 32)}) != 4 ||
+                eng_param_size_tag(e, (eng_param_h){(uint16_t)(ins >> 48)}) != 4 ||
+                ((uint8_t)ins == VM_BB_GROUP_NEAREST &&
+                 eng_param_size_tag(e, (eng_param_h){(uint16_t)(ins >> 16)}) != 12)) return false;
+            continue;
         case VM_BB_GET_CELL:
         case VM_BB_TEST_WORDS:
             for (unsigned shift = 16; shift <= 48; shift += 16) {

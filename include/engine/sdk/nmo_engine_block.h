@@ -104,6 +104,8 @@ typedef enum nmo_engine_block_intrinsic {
        or one-hot bit (v2 local) is already latched. */
     NMO_ENGINE_INTRINSIC_STREAM_V1,
     NMO_ENGINE_INTRINSIC_STREAM_V2,
+    NMO_ENGINE_INTRINSIC_GROUP_ITERATOR,
+    NMO_ENGINE_INTRINSIC_GROUP_NEAREST,
 
 } nmo_engine_block_intrinsic_t;
 
