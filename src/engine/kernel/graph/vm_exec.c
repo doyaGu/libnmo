@@ -762,7 +762,31 @@ begin_child:
             !eng_is_child_class(e, eng_object_class(e, value), p->children[slot].cell_class))
             value = 0;
         set_pulse(e, node_at(e, child)->first_input, 0, false);
-        eng_param_store_u32_fast(e, (eng_param_h){(uint16_t)(ins >> 16)}, value);
+        eng_param_h out = {(uint16_t)(ins >> 16)};
+        if (eng_param_load_u32_fast(e, out) != value) eng_param_store_u32_fast(e, out, value);
+        /* The success pulse dies at the immediately selected Test. No
+           host, hook or other ready node can see it. The cell output stays
+           public, and an already pending error pulse forces normal fan-out. */
+        uint16_t test = p->children[slot].consumer;
+        if (test != UINT16_MAX && !e->options.fail_on && !e->failed &&
+            iterations <= e->options.max_iterations && can_tail(f, test)) {
+            uint64_t route = p->code[pc];
+            uint32_t first = (uint32_t)(route >> 32);
+            if (!((eng_bitmap_word(&e->hot.io_active_bits, first) >> (first & 63)) &
+                  (uint16_t)(route >> 16))) {
+                eng_set_node_active(e, child, false);
+                if (ENG_UNLIKELY(e->failed)) goto failed;
+                ++host->tails;
+                ++host->inline_calls;
+                ++iterations;
+                slot = test;
+                child = p->children[slot].node.idx;
+                count_node(e, child, true);
+                pc = p->children[slot].pc;
+                ins = p->code[pc++];
+                goto compare_words;
+            }
+        }
         set_pulse(e, node_at(e, child)->first_output, 0, true);
         NEXT();
     }
@@ -800,6 +824,7 @@ begin_child:
         NEXT();
     }
     CASE(BB_TEST_WORDS)
+compare_words:
     CASE(BB_TEST) {
         int32_t op;
         float a, b;
