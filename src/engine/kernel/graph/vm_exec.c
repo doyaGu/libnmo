@@ -499,12 +499,17 @@ static inline bool poll_idle(nmo_engine_t *e, const eng_vm_child_t *c)
            !((eng_bitmap_word(&e->hot.io_active_bits, first) >> (first & 63)) & c->poll.mask);
 }
 
+static inline float test_value(eng_vm_reg_t word, unsigned flags)
+{
+    if (flags & 1u) return (float)(word.u32 != 0);
+    return flags & 16u ? (float)word.i32 : word.f32;
+}
+
 static inline float test_operand(nmo_engine_t *e, uint16_t slot, unsigned flags)
 {
     if (slot == UINT16_MAX) return 0.0f;
     eng_vm_reg_t word = {.u32 = eng_param_load_u32_fast(e, (eng_param_h){slot})};
-    if (flags & 1u) return (float)(word.u32 != 0);
-    return flags & 16u ? (float)word.i32 : word.f32;
+    return test_value(word, flags);
 }
 
 static inline unsigned test_branch(int32_t op, float a, float b)
@@ -529,6 +534,7 @@ static int run(eng_vm_frame_t *f, uint32_t base)
     int32_t iterations = 0;
     uint32_t pc, slot = 0, child = 0;
     unsigned arm;
+    eng_vm_reg_t carried;
     int result = NMO_ENGINE_BR_OK;
     bool flushed = false;
     nmo_engine_block_t block = {.engine = e};
@@ -707,8 +713,9 @@ begin_child:
         }
         NEXT();
     }
-    CASE(BB_SOUND_CONTROL) {
-        eng_vm_reg_t value = {.u32 = eng_param_load_u32_fast(e, PARAM)};
+    CASE(BB_SOUND_CONTROL)
+        carried.u32 = eng_param_load_u32_fast(e, PARAM);
+sound_control: {
         for (;;) {
             set_pulse(e, node_at(e, child)->first_input, 0, false);
             uint16_t next = (uint16_t)(ins >> 16);
@@ -716,7 +723,7 @@ begin_child:
                          can_tail(f, next - 1u);
             if (!chain) set_pulse(e, node_at(e, child)->first_output, 0, true);
             nmo_object_id_t sound = nmo_engine_block_target(&block);
-            if (host->set_sound_control(e, sound, (nmo_engine_sound_control_t)D, value.f32) &&
+            if (host->set_sound_control(e, sound, (nmo_engine_sound_control_t)D, carried.f32) &&
                 ENG_UNLIKELY(e->options.fail_on))
                 eng_emit(e, NMO_ENGINE_EVENT_EFFECT, child, sound, 0);
             if (!chain) break;
@@ -935,7 +942,38 @@ conditional:
         if (OP == VM_BB_GET_DELTA_TIME) {
             if (D) R[0].i32 = (int32_t)e->delta;
             else R[0].f32 = e->delta;
-        } else if (D) eng_emit(e, NMO_ENGINE_EVENT_OPERATION, child, 0, NMO_OK);
+        } else {
+            if (D) eng_emit(e, NMO_ENGINE_EVENT_OPERATION, child, 0, NMO_OK);
+            uint16_t forward = (uint16_t)(ins >> 16);
+            if (forward && !flushed && !e->options.fail_on && !e->failed &&
+                iterations <= e->options.max_iterations && can_tail(f, forward - 1u)) {
+                /* No other ready child or observer can see the transient
+                   output or activation. Consume any pre-existing pulse. */
+                set_pulse(e, node_at(e, child)->first_input, 0, false);
+                eng_set_io_active(e, p->children[slot].output.idx, false);
+                eng_set_node_active(e, child, false);
+                if (ENG_UNLIKELY(e->failed)) goto failed;
+                unsigned mask = IMM & 7u;
+                carried.u32 = R[IMM >> 8].u32;
+                slot = forward - 1u;
+                child = p->children[slot].node.idx;
+                block.node = (int32_t)child;
+                ++iterations;
+                ++host->tails;
+                ++host->forwarded;
+                ++host->inline_calls;
+                count_node(e, child, true);
+                pc = p->children[slot].pc;
+                ins = p->code[pc++];
+                if (mask == 4) goto sound_control;
+                set_pulse(e, node_at(e, child)->first_input, 0, false);
+                int32_t op = (int32_t)eng_param_load_u32_fast(e, (eng_param_h){(uint16_t)(ins >> 16)});
+                float a = mask & 1 ? test_value(carried, D >> 1) : test_operand(e, (uint16_t)IMM, D >> 1);
+                float b = mask & 2 ? test_value(carried, D >> 2) : test_operand(e, AUX, D >> 2);
+                arm = test_branch(op, a, b);
+                goto conditional;
+            }
+        }
         set_pulse(e, node_at(e, child)->first_input, 0, false);
         set_pulse(e, node_at(e, child)->first_output, 0, true);
         NEXT();

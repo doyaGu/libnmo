@@ -1222,6 +1222,9 @@ TEST(engine_vm, derived_float_subtraction_publishes_before_test)
     float result;
     read_value(pair, out, &result, sizeof(result));
     ASSERT_FLOAT_EQ(-1.5f, result, 0.00001f);
+#ifndef NMO_KERNEL_PROBE_COPIES
+    ASSERT_TRUE(pair->engine->vm_host->forwarded > 0);
+#endif
     ASSERT_EQ(1u, runs(pair, yes));
     ASSERT_EQ(3u, pair->engine->vm_host->inline_calls);
     fixture_end(pair);

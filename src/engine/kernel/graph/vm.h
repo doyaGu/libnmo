@@ -96,6 +96,7 @@ typedef struct nmo_vm_proto {
 
 enum { VM_READ = 1, VM_WRITE = 2, VM_OBSERVE = 4, VM_NESTED = 8, VM_JOIN = 16 };
 void eng_vm_analyze(nmo_vm_proto_t *p);
+void eng_vm_bind_values(nmo_engine_t *e, nmo_vm_proto_t *p);
 void eng_vm_bind_feedback(nmo_engine_t *e, nmo_vm_proto_t *p);
 
 typedef struct eng_vm_frame {

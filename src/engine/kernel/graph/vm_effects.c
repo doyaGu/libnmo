@@ -146,3 +146,47 @@ void eng_vm_bind_feedback(nmo_engine_t *e, nmo_vm_proto_t *p)
         }
     }
 }
+
+/* Walk backwards from a demand to its reaching scalar version. Only an
+   unconditional suffix of direct stores can define the value. Keep each
+   publication: it is observable at frame exit even if this use is folded.
+   A:B on the identity terminator is the one-based successor. IMM encodes
+   the forwarded register and which operands see it. The original route
+   is still needed at priority, observer and iteration-limit boundaries. */
+void eng_vm_bind_values(nmo_engine_t *e, nmo_vm_proto_t *p)
+{
+    const eng_node_t *nodes = e->nodes.data;
+    for (uint32_t i = 0; i < p->child_count; ++i) {
+        const eng_vm_child_t *c = &p->children[i];
+        uint32_t end = i + 1 < p->child_count ? p->children[i + 1].pc : p->exit_pc;
+        if (end < c->pc + 3 || (uint8_t)p->code[end - 2] != VM_BB_IDENTITY_SCALAR) continue;
+        uint64_t route = p->code[end - 1];
+        if ((uint8_t)route != VM_TAIL_JMP_CHILD && (uint8_t)route != VM_FIRE_OUT_ONE) continue;
+        uint16_t next = (uint16_t)(route >> 16);
+        if (next >= p->child_count) continue;
+        const eng_vm_child_t *dst = &p->children[next];
+        uint64_t use = p->code[dst->pc];
+        bool sound = (uint8_t)use == VM_BB_SOUND_CONTROL;
+        if (!sound && (uint8_t)use != VM_BB_TEST_WORDS) continue;
+        const eng_node_t *n = &nodes[dst->node.idx];
+        const eng_link_t *edge = &NMO_ARRAY_DATA(eng_link_t, &e->links)[route >> 32];
+        if (n->input_count != 1 || *eng_index(e, n->first_input) != edge->target) continue;
+        for (uint32_t pc = end - 2; pc > c->pc;) {
+            uint64_t def = p->code[--pc];
+            if ((uint8_t)def != VM_ST_U32 && (uint8_t)def != VM_ST_F32) break;
+            uint32_t slot = (uint32_t)(def >> 32);
+            unsigned mask = 0;
+            if (sound) {
+                if (slot == (uint32_t)(use >> 32)) mask = 4;
+            } else if (slot < UINT16_MAX) {
+                if (slot == (uint16_t)(use >> 32)) mask |= 1;
+                if (slot == (uint16_t)(use >> 48)) mask |= 2;
+            }
+            if (!mask) continue;
+            uint32_t value = ((uint32_t)(uint8_t)(def >> 8) << 8) | mask;
+            p->code[end - 2] = (p->code[end - 2] & UINT16_MAX) |
+                ((uint64_t)(next + 1u) << 16) | ((uint64_t)value << 32);
+            break;
+        }
+    }
+}

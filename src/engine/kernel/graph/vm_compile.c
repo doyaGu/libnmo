@@ -423,14 +423,14 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
             emit(ir, (eng_ir_inst_t){.op = src->value.size == 12 ? VM_LD_V3 : VM_LD_V4, .imm = handle(src).idx});
             if (!store(ir, out, 0, src->value.size == 12 ? VM_ST_V3 : VM_ST_V4)) return false;
         }
-        emit_call(ir, VM_BB_IDENTITY_SCALAR, slot, 0);
+        emit(ir, (eng_ir_inst_t){.op = VM_BB_IDENTITY_SCALAR});
         return true;
     case NMO_ENGINE_INTRINSIC_OP:
         if (n->pin_count != 2 || n->pout_count != 1 || !hot(out)) return false;
         ir->path[0] = UINT32_MAX;
         if (!expression(ir, n->op_guid, in, parameter(e, *eng_index(e, n->first_pin + 1u)), out, 0, 1))
             return false;
-        emit_call(ir, VM_BB_IDENTITY_SCALAR, slot, 1);
+        emit(ir, (eng_ir_inst_t){.op = VM_BB_IDENTITY_SCALAR, .d = 1});
         return true;
     case NMO_ENGINE_INTRINSIC_GET_DELTA_TIME_F32:
     case NMO_ENGINE_INTRINSIC_GET_DELTA_TIME_I32:
@@ -1030,6 +1030,7 @@ eng_vm_plan_t *eng_vm_compile(nmo_engine_t *e, uint32_t graph)
         p->code[i] = pack(NMO_ARRAY_DATA(eng_ir_inst_t, &ir.instructions)[i]);
     nmo_array_dispose(&ir.instructions);
     eng_vm_bind_feedback(e, p);
+    eng_vm_bind_values(e, p);
 #ifdef NMO_VM_GRAPH_SSA
     eng_vm_analyze(p);
 #endif
