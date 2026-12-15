@@ -304,63 +304,7 @@ TEST(engine_vm, delayer_and_timer_reset_publish_before_read)
     fixture_end(pair + 1);
 }
 
-static void vm_copy_hook(const nmo_engine_t *e, nmo_object_id_t dst, void *to, size_t size,
-                         nmo_object_id_t src, const void *from, size_t len, void *data)
-{
-    (void)e;
-    (void)src;
-    (void)dst;
-    ++*(int *)data;
-    if (size == len && size) memcpy(to, from, len);
-}
-
-TEST(engine_vm, publish_diamond_repeats_join_and_hooks_disable_lowering)
-{
-    engine_fixture_t f;
-    fixture_begin(&f);
-    nmo_object_id_t ids[4];
-    for (int i = 0; i < 4; ++i) {
-        nmo_object_id_t block = fixture_block(&f, GUID_COUNTER, "Count");
-        ids[i] = BLOCK_POUT(&f, block, 0);
-    }
-    for (unsigned i = 1; i <= 2; ++i) {
-        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, ids[0], ids[i]));
-        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, ids[i], ids[3]));
-    }
-    fixture_commit(&f, NULL);
-    nmo_engine_t *e = f.engine;
-    eng_param_h slots[4];
-    for (int i = 0; i < 4; ++i) slots[i].idx = eng_map_get(&e->param_map, ids[i]);
-    eng_publish_plan_t plan;
-#ifdef NMO_KERNEL_PROBE_COPIES
-    ASSERT_FALSE(eng_param_publish_plan(e, slots[0], &plan));
-#else
-    ASSERT_TRUE(eng_param_publish_plan(e, slots[0], &plan));
-    ASSERT_EQ(4u, plan.count);
-    ASSERT_EQ(slots[1].idx, plan.dest[0].idx);
-    ASSERT_EQ(slots[3].idx, plan.dest[1].idx);
-    ASSERT_EQ(slots[2].idx, plan.dest[2].idx);
-    ASSERT_EQ(slots[3].idx, plan.dest[3].idx);
-#endif
-    const void *borrowed = eng_param_value_ro(e, slots[1], NULL);
-    ASSERT_NOT_NULL(borrowed);
-    eng_param_store_u32_fast(e, slots[0], 123);
-    ASSERT_TRUE(borrowed == eng_param_value_ro(e, slots[1], NULL));
-    int copies = 0;
-    nmo_engine_param_delete_hooks_t hooks = {
-        .type = NMO_ARRAY_DATA(eng_param_t, &e->params)[slots[0].idx].type,
-        .copy_value = vm_copy_hook, .user_data = &copies
-    };
-    ASSERT_EQ(NMO_OK, nmo_engine_register_param_delete_hooks(e, &hooks));
-    ASSERT_FALSE(eng_param_publish_plan(e, slots[0], &plan));
-    ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
-    copies = 0;
-    int value = 42;
-    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(e, ids[0], &value, sizeof(value)));
-    ASSERT_EQ(4, copies);
-    ASSERT_EQ(42u, eng_param_load_u32_fast(e, slots[3]));
-    fixture_end(&f);
-}
+#include "engine_vm_effect_cases.h"
 
 TEST(engine_vm, editing_callback_resumes_after_fanout_with_exact_budget)
 {
@@ -1487,6 +1431,8 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, tail_jump_requires_single_output_and_inline_target);
     REGISTER_TEST(engine_vm, copy_retains_versioned_functions_and_switch_off_wins);
     REGISTER_TEST(engine_vm, delayer_and_timer_reset_publish_before_read);
+    REGISTER_TEST(engine_vm, repeated_publication_repairs_an_independently_written_leaf);
+    REGISTER_TEST(engine_vm, direct_diamond_publishes_every_distinct_slot);
     REGISTER_TEST(engine_vm, publish_diamond_repeats_join_and_hooks_disable_lowering);
     REGISTER_TEST(engine_vm, editing_callback_resumes_after_fanout_with_exact_budget);
 #ifdef NMO_HAS_CHECKPOINTS

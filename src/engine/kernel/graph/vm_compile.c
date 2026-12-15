@@ -117,8 +117,13 @@ static bool store(eng_vm_ir_t *ir, eng_param_t *p, uint8_t reg, eng_vm_opcode_t 
         return true;
     }
     emit(ir, (eng_ir_inst_t){.op = op, .d = reg, .imm = handle(p).idx});
-    for (uint32_t i = 0; i < plan.count; ++i)
-        emit(ir, (eng_ir_inst_t){.op = op, .d = reg, .imm = plan.dest[i].idx});
+    /* The complete hook-free closure is already in DFS order. A diamond
+       may visit a join twice, but no read separates these identical stores. */
+    for (uint32_t i = 0; i < plan.count; ++i) {
+        uint32_t j = 0;
+        while (j < i && plan.dest[j].idx != plan.dest[i].idx) ++j;
+        if (j == i) emit(ir, (eng_ir_inst_t){.op = op, .d = reg, .imm = plan.dest[i].idx});
+    }
     return true;
 }
 

@@ -445,6 +445,28 @@ static nmo_status_t eng_param_data_changed(nmo_engine_t *engine, eng_param_t *pa
 {
     if (param->kind != ENG_PARAM_OUTPUT || param->destination_count == 0) return NMO_OK;
 
+#ifndef NMO_KERNEL_PROBE_COPIES
+    /* A single equal-type leaf has no intervening observer. The destination
+       can have other writers, so compare its live bits even on a repeated
+       publication. Never prune a subtree based on its parent's value. */
+    if (param->destination_count == 1 && !engine->param_delete_hooks.count &&
+        param->value.size == 4 && param->slot_plus_one && !param->value.data &&
+        !param->array_value && !param->deletion_shortcuts) {
+        uint32_t index = (uint32_t)*eng_index(engine, param->first_destination);
+        if (index < engine->params.count) {
+            const eng_param_t *dest = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
+            if (!dest->destination_count && dest->kind != ENG_PARAM_INPUT && !dest->myself &&
+                dest->slot_plus_one == index + 1u && !dest->value.data && dest->value.size == 4 &&
+                !dest->array_value && !dest->deletion_shortcuts && nmo_guid_equals(dest->type, param->type)) {
+                eng_param_h slot = {index};
+                uint32_t bits = eng_param_load_u32_fast(engine, (eng_param_h){param->slot_plus_one - 1u});
+                if (eng_param_load_u32_fast(engine, slot) != bits) eng_param_store_u32_fast(engine, slot, bits);
+                return NMO_OK;
+            }
+        }
+    }
+#endif
+
     eng_publish_frame_t local[16] = {{param, 0}};
     eng_publish_frame_t *frames = local, *heap = NULL;
     size_t depth = 1, capacity = 0;
@@ -507,7 +529,10 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
         !param->value.data && param->slot_plus_one && !param->array_value && !param->deletion_shortcuts) {
         uint32_t word;
         memcpy(&word, data, sizeof(word));
-        void *dst = eng_param_slot_mut(engine, param->slot_plus_one - 1u);
+        eng_param_h slot = {param->slot_plus_one - 1u};
+        if (param->kind == ENG_PARAM_OUTPUT && eng_param_load_u32_fast(engine, slot) == word)
+            return eng_param_data_changed(engine, param);
+        void *dst = eng_param_slot_mut(engine, slot.idx);
         if (!dst) return NMO_ERR_NOMEM;
         memcpy(dst, &word, sizeof(word));
         return eng_param_data_changed(engine, param);
