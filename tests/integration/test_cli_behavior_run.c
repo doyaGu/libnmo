@@ -569,6 +569,48 @@ TEST(cli_behavior_run, pool_rebase_keeps_old_roots_while_reachable)
     remove(scene);
 }
 
+TEST(cli_behavior_run, pool_rolls_back_zero_frame_input_before_reusing_a_node)
+{
+    const char *scene = NMO_TEST_SCRATCH_FILE("pool_zero_frame.cmo");
+    const char *input = NMO_TEST_SCRATCH_FILE("pool_zero_frame.txt");
+    nmo_object_id_t behavior;
+    write_run_fixture(scene, RUN_OK, &behavior);
+    write_text_file(input,
+        "{\"id\":1,\"op\":\"root\"}\n"
+        "{\"id\":2,\"op\":\"advance\",\"node\":1,\"commands\":[\"step 0 4\"]}\n"
+        "{\"id\":3,\"op\":\"clone\",\"node\":2}\n"
+        "{\"id\":4,\"op\":\"probe\",\"node\":3,\"commands\":[\"step 0 8\"]}\n"
+        "{\"id\":5,\"op\":\"restore\",\"node\":2}\n"
+        "{\"id\":6,\"op\":\"advance\",\"node\":2,\"commands\":[\"step 0 1\",\"step -1 0\"]}\n"
+        "{\"id\":7,\"op\":\"restore\",\"node\":3}\n"
+        "{\"id\":8,\"op\":\"restore\",\"node\":1}\n"
+        "{\"id\":9,\"op\":\"close\"}\n");
+    char args[1024];
+    snprintf(args, sizeof(args), "behavior run --control --pool 1 --observe Owner "
+             "\"%s\" < \"%s\"", scene, input);
+    run_result_t result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    uint32_t id = 0;
+    for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
+        yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *out = yyjson_doc_get_root(doc);
+        ++id;
+        ASSERT_EQ(id, yyjson_get_uint(yyjson_obj_get(out, "id")));
+        ASSERT_EQ(id != 6, yyjson_get_bool(yyjson_obj_get(out, "ok")));
+        if (id == 2 || id == 4 || id == 5 || id == 7 || id == 8) {
+            yyjson_val *state = yyjson_obj_get(out, "state");
+            ASSERT_EQ(0u, yyjson_get_uint(yyjson_obj_get(state, "frame")));
+            ASSERT_EQ(id == 4 ? 8u : id == 8 ? 0u : 4u,
+                      yyjson_get_uint(yyjson_obj_get(state, "keys")));
+        }
+        yyjson_doc_free(doc);
+    }
+    ASSERT_EQ(9u, id);
+    remove(input);
+    remove(scene);
+}
+
 TEST(cli_behavior_run, pool_lookahead_is_speculative_and_uses_legacy_probe_fields)
 {
     const char *scene = NMO_TEST_SCRATCH_FILE("pool_lookahead.cmo");
@@ -1480,6 +1522,7 @@ REGISTER_TEST(cli_behavior_run, steering_probe_restores_parent_before_advance);
 REGISTER_TEST(cli_behavior_run, pool_recovers_after_engine_step_failure);
 REGISTER_TEST(cli_behavior_run, pool_migrates_jobs_and_pins_released_sources);
 REGISTER_TEST(cli_behavior_run, pool_rebase_keeps_old_roots_while_reachable);
+REGISTER_TEST(cli_behavior_run, pool_rolls_back_zero_frame_input_before_reusing_a_node);
 REGISTER_TEST(cli_behavior_run, pool_lookahead_is_speculative_and_uses_legacy_probe_fields);
 REGISTER_TEST(cli_behavior_run, checkpoint_control_rejects_malformed_requests);
 REGISTER_TEST(cli_behavior_run, probes_load_their_own_copy_and_leave_the_parent_file_absent);

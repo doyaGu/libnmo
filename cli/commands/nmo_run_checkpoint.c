@@ -280,10 +280,6 @@ static run_restore_result_t restore(run_node_store_t *store, run_node_world_t *w
     run_node_t *node = lookup(store, serial);
     if (!node)
         return RUN_RESTORE_REJECTED;
-    /* In pool mode, when nothing has mutated since this exact node was captured
-     * or restored, the live world, host state and file branch already match it. */
-    if (!times && store->external_history && store->at_saved_boundary && store->current == node)
-        return RUN_RESTORE_COMPLETE;
     run_steer_t steer;
     run_progress_t progress;
     nmo_run_file_branch_t *next = nmo_run_file_branch_create(node->files);
@@ -313,6 +309,11 @@ static run_restore_result_t restore(run_node_store_t *store, run_node_world_t *w
 
 run_restore_result_t run_node_restore(run_node_store_t *store, run_node_world_t *world,
                                       uint32_t serial) {
+    /* Both pool modes invalidate this boundary before executing commands, even
+     * when no frame advances. Input history ownership is independent of that.
+     * Single-stream load/bench/profile still perform the requested restore. */
+    if (store->at_saved_boundary && store->current && store->current->edge->serial == serial)
+        return RUN_RESTORE_COMPLETE;
     return restore(store, world, serial, NULL);
 }
 
