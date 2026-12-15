@@ -25,12 +25,9 @@ size_t eng_particle_integrate_size_color(eng_particle_t *particles, size_t count
     float lo[4], hi[4];
     memcpy(lo, low, sizeof(lo));
     memcpy(hi, high, sizeof(hi));
-    size_t kept = 0;
-    for (size_t i = 0; i < count; ++i) {
-        if (particles[i].life <= 0.0f) continue;
-        eng_particle_t *p = &particles[kept];
-        if (kept != i) *p = particles[i];
-        ++kept;
+    eng_particle_t *dst = particles;
+    for (const eng_particle_t *p = particles; count; --count, ++p) {
+        if (p->life <= 0.0f) continue;
         float dt = p->life < delta ? p->life : delta;
         float pos[4], velocity[4];
         memcpy(pos, p, sizeof(pos));
@@ -46,18 +43,27 @@ size_t eng_particle_integrate_size_color(eng_particle_t *particles, size_t count
             lo[c] = left < lo[c] ? left : lo[c];
             hi[c] = hi[c] < right ? right : hi[c];
         }
-        memcpy(p, pos, sizeof(pos));
+        float color[4];
         for (int c = 0; c < 4; ++c) {
             float v = p->color[c] + p->dcolor[c] * dt;
-            p->color[c] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+            color[c] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
         }
-        p->size += p->dsize * dt;
-        p->life -= dt;
-        p->dt = dt;
+        /* The write cursor never passes the read cursor. Copy only the
+           unchanged suffix on compaction, never the fields replaced below. */
+        if (p != dst) {
+            const size_t tail = offsetof(eng_particle_t, dsize);
+            memcpy((unsigned char *)dst + tail, (const unsigned char *)p + tail, sizeof(*p) - tail);
+        }
+        memcpy(dst, pos, sizeof(pos));
+        memcpy(dst->color, color, sizeof(color));
+        dst->size = p->size + p->dsize * dt;
+        dst->life = p->life - dt;
+        dst->dt = dt;
+        ++dst;
     }
     memcpy(low, lo, sizeof(lo));
     memcpy(high, hi, sizeof(hi));
-    return kept;
+    return dst == particles ? 0 : (size_t)(dst - particles);
 }
 
 static size_t evolve_general(eng_particle_t *particles, size_t count, const nmo_engine_particle_settings_t *in,

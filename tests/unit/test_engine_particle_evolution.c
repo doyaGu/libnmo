@@ -139,7 +139,33 @@ TEST(engine_particle_evolution, segment_extrema_keep_first_zero_and_finite_start
     ASSERT_EQ(0, memcmp(hi, expected_hi, sizeof(hi)));
 }
 
+TEST(engine_particle_evolution, compact_multiple_holes_without_overwriting_unread_survivors)
+{
+    eng_particle_t items[6] = {0};
+    float lo[4] = {20, 20, 20, 20}, hi[4] = {-20, -20, -20, -20};
+    ASSERT_EQ(0u, eng_particle_integrate_size_color(NULL, 0, 1, lo, hi));
+    for (int i = 0; i < 6; ++i) {
+        items[i] = (eng_particle_t){
+            .life = i == 1 || i == 4 || i == 5 ? 2 : 0,
+            .pos = {i, 0, 0}, .dir = {1, 0, 0}, .size = 1, .dsize = i,
+            .dcolor = {0.25f}, .frame = i, .frame_time = i, .dframe_time = -i,
+            .bounce = i, .weight = i, .surface = i,
+        };
+    }
+    eng_particle_t expected[] = {items[1], items[4], items[5]};
+    for (int i = 0; i < 3; ++i) {
+        expected[i].pos[0] += 1;
+        expected[i].size += expected[i].dsize;
+        expected[i].color[0] = 0.25f;
+        expected[i].life = expected[i].dt = 1;
+    }
+    ASSERT_EQ(3u, eng_particle_integrate_size_color(items, 6, 1, lo, hi));
+    ASSERT_EQ(0, memcmp(expected, items, sizeof(expected)));
+    ASSERT_TRUE(lo[0] == 1 && hi[0] == 6);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_particle_evolution, compact_multiple_holes_without_overwriting_unread_survivors);
     REGISTER_TEST(engine_particle_evolution, segment_extrema_keep_first_zero_and_finite_start);
     REGISTER_TEST(engine_particle_evolution, size_color_matches_generic_bytes_and_bounds);
     REGISTER_TEST(engine_particle_evolution, stable_prefix_and_compacted_survivor_keep_cold_fields);
