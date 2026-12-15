@@ -699,13 +699,37 @@ begin_child:
         NEXT();
     }
     CASE(BB_SOUND_CONTROL) {
-        set_pulse(e, node_at(e, child)->first_input, 0, false);
-        set_pulse(e, node_at(e, child)->first_output, 0, true);
-        nmo_object_id_t sound = nmo_engine_block_target(&block);
         eng_vm_reg_t value = {.u32 = eng_param_load_u32_fast(e, PARAM)};
-        if (host->set_sound_control(e, sound, (nmo_engine_sound_control_t)D, value.f32) &&
-            ENG_UNLIKELY(e->options.fail_on))
-            eng_emit(e, NMO_ENGINE_EVENT_EFFECT, child, sound, 0);
+        for (;;) {
+            set_pulse(e, node_at(e, child)->first_input, 0, false);
+            uint16_t next = (uint16_t)(ins >> 16);
+            bool chain = next && !e->options.fail_on && iterations <= e->options.max_iterations &&
+                         can_tail(f, next - 1u);
+            if (!chain) set_pulse(e, node_at(e, child)->first_output, 0, true);
+            nmo_object_id_t sound = nmo_engine_block_target(&block);
+            if (host->set_sound_control(e, sound, (nmo_engine_sound_control_t)D, value.f32) &&
+                ENG_UNLIKELY(e->options.fail_on))
+                eng_emit(e, NMO_ENGINE_EVENT_EFFECT, child, sound, 0);
+            if (!chain) break;
+            /* Only the callback-free service separates these direct reads.
+               On failure materialize the pulse for the ordinary exit. */
+            if (ENG_UNLIKELY(e->failed || e->shutdown_requested || !eng_vm_valid(e, p))) {
+                set_pulse(e, node_at(e, child)->first_output, 0, true);
+                break;
+            }
+            eng_set_node_active(e, child, false);
+            if (eng_io_active(e, p->children[slot].output.idx))
+                eng_set_io_active(e, p->children[slot].output.idx, false);
+            if (ENG_UNLIKELY(e->failed)) goto failed;
+            slot = next - 1u;
+            ++iterations;
+            child = p->children[slot].node.idx;
+            block.node = (int32_t)child;
+            ++host->inline_calls;
+            count_node(e, child, true);
+            pc = p->children[slot].pc;
+            ins = p->code[pc++];
+        }
         NEXT();
     }
     CASE(BB_GET_CELL) {

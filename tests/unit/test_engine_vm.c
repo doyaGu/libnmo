@@ -1404,8 +1404,60 @@ TEST(engine_vm, nested_feedback_wakes_and_counts_once)
     fixture_end(pair + 1);
 }
 
+TEST(engine_vm, wave_chain_forwards_only_shared_words)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t sound, controls[3], source = 0;
+    const float initial = 0.75f, last = 0.5f;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin_document(f);
+        sound = fixture_create(f, NMO_CID_WAVESOUND, "Sound");
+        f->script_id = fixture_add_script(f, "Script", &f->script_in);
+        fixture_begin_edit(f);
+        nmo_object_id_t from = f->script_in;
+        for (int j = 0; j < 3; ++j) {
+            controls[j] = fixture_block(f, j == 0 ? NMO_GUID(0x33613f21, 0x776b185b) :
+                j == 1 ? NMO_GUID(0x7b7c731e, 0x175b27a3) : NMO_GUID(0x6a5f17af, 0x63480864), "Control");
+            fixture_input_int(f, fixture_target(f, controls[j]), (int32_t)sound);
+            nmo_object_id_t pin = BLOCK_PIN(f, controls[j], 0);
+            if (j == 1) {
+                ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, source, pin));
+            } else {
+                fixture_input_value(f, pin, j == 0 ? &initial : &last, sizeof(float));
+                if (!j) source = f->values[f->value_count - 1].param;
+            }
+            fixture_link(f, from, BLOCK_IN(f, controls[j], 0), 0);
+            from = BLOCK_OUT(f, controls[j], 0);
+        }
+        fixture_link(f, from, BLOCK_IN(f, controls[0], 0), 1);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    for (int j = 0; j < 2; ++j) {
+        float expected = initial + j;
+        for (int i = 0; i < 2; ++i)
+            ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(pair[i].engine, source, &expected, sizeof(float)));
+        vm_pair_step(pair);
+        const eng_vm_host_t *h = pair->engine->vm_host;
+        for (int k = 0; k < 2; ++k) {
+            const eng_vm_slot_t *slot = &h->vm_cache[eng_map_get(&pair->engine->node_map, controls[k])];
+            const nmo_vm_proto_t *p = &h->vm_cache[slot->parent].plan->proto;
+            uint64_t ins = p->code[p->children[slot->ordinal].pc];
+            ASSERT_EQ(VM_BB_SOUND_CONTROL, (uint8_t)ins);
+            ASSERT_EQ(k == 0, (uint16_t)(ins >> 16) != 0);
+        }
+        const nmo_wavesound_state_t *s = eng_sound_state(pair->engine, sound);
+        ASSERT_FLOAT_EQ(expected, s->gain, 0.0f);
+        ASSERT_FLOAT_EQ(expected, s->pitch, 0.0f);
+        ASSERT_FLOAT_EQ(last, s->pan, 0.0f);
+    }
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, nested_feedback_wakes_and_counts_once);
+    REGISTER_TEST(engine_vm, wave_chain_forwards_only_shared_words);
     REGISTER_TEST(engine_vm, wave_control_region_reads_live_words);
     REGISTER_TEST(engine_vm, delayed_switch_group_wakes_on_last_dependency);
     REGISTER_TEST(engine_vm, idle_polls_observe_live_words_messages_and_pending_outputs);

@@ -475,6 +475,30 @@ static void specialize_children(eng_vm_ir_t *ir)
     ir->instructions.count = dst + 1u;
 }
 
+/* Link direct controls reading the same canonical slot. Their only
+   data write is a wave setting, never a parameter. A:B encodes a
+   one-based successor. Every child remains a normal entry point. */
+static void thread_controls(eng_vm_ir_t *ir)
+{
+    nmo_engine_t *e = ir->engine;
+    const nmo_vm_proto_t *p = ir->proto;
+    eng_ir_inst_t *code = ir->instructions.data;
+    for (uint32_t i = 0; i < p->child_count; ++i) {
+        eng_ir_inst_t *body = &code[p->children[i].pc];
+        if (body->op != VM_BB_SOUND_CONTROL || body[1].op != VM_FIRE_OUT_ONE) continue;
+        uint32_t target = body[1].a | (body[1].b << 8);
+        if (target >= p->child_count) continue;
+        const eng_vm_child_t *next = &p->children[target];
+        const eng_ir_inst_t *use = &code[next->pc];
+        if (use->op != VM_BB_SOUND_CONTROL || body->imm != use->imm) continue;
+        const eng_node_t *n = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[next->node.idx];
+        const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &e->links)[body[1].imm];
+        if (*eng_index(e, n->first_input) != link->target) continue;
+        body->a = (uint8_t)(target + 1u);
+        body->b = (uint8_t)((target + 1u) >> 8);
+    }
+}
+
 /* Match a publication followed by a direct numeric consumer. Keep the
    publication itself and its full write barrier. The route may elide only
    the transient input and queue entry, after the producer's epoch check. */
@@ -881,6 +905,7 @@ eng_vm_plan_t *eng_vm_compile(nmo_engine_t *e, uint32_t graph)
     if (!p->children || (p->link_count && !p->edges) || !vm_ir_build(&ir, graph)) goto fail;
     specialize_children(&ir);
     bind_consumers(&ir);
+    thread_controls(&ir);
     fuse_branches(&ir);
     analyze_polls(&ir);
     p->code = nmo_alloc_zeroed_array(a, ir.instructions.count, sizeof(uint64_t), _Alignof(uint64_t));
