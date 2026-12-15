@@ -19,6 +19,20 @@ static void set_entity_position(nmo_engine_block_t *block, nmo_object_id_t entit
     nmo_engine_block_set_entity_position(block, entity, reference, xyz, false);
 }
 
+typedef struct spring_settings {
+    float axes[9];
+    float max_distance;
+} spring_settings_t;
+
+static void read_spring(nmo_engine_block_t *b, void *result)
+{
+    spring_settings_t *s = result;
+    if (!nmo_engine_block_try_read_inputs(b, 1, 9, sizeof(float), s->axes)) {
+        for (int i = 0; i < 9; ++i) s->axes[i] = bb_input_float(b, i + 1, i < 3 ? 1.0f : 0.0f);
+    }
+    s->max_distance = bb_input_float(b, 11, 0.0f);
+}
+
 /*
  * TT Set Dynamic Position: each frame the target follows the object like a
  * spring (Force, Damping and Offset per axis, in the coordinate system's
@@ -65,14 +79,14 @@ int tt_toolbox_set_dynamic_position(nmo_engine_block_t *b)
     const float factor = nmo_engine_block_delta_time(b) * 0.001f;
     /* The preceding local write may feed these pins. Gather only live,
        directly stored words here. Computed pins keep their use order. */
-    float axes[9];
-    if (!nmo_engine_block_try_read_inputs(b, 1, 9, sizeof(float), axes)) {
-        for (int i = 0; i < 9; ++i) axes[i] = bb_input_float(b, i + 1, i < 3 ? 1.0f : 0.0f);
-    }
+    spring_settings_t settings;
+    const uint64_t pins = (0x1ffu << 1) | (1u << 11);
+    nmo_engine_block_decode_parameters(b, pins, 0, read_spring, &settings, sizeof(settings));
+    const float *axes = settings.axes;
     const float force[3] = {axes[0] * factor, axes[1] * factor, axes[2] * factor};
     const float *damping = axes + 3;
     const float *offset = axes + 6;
-    float max_distance = bb_input_float(b, 11, 0.0f);
+    float max_distance = settings.max_distance;
     target_position.x += (offset_to.x - offset[0]) * force[0] + delta.x * damping[0];
     target_position.y += (offset_to.y - offset[1]) * force[1] + delta.y * damping[1];
     target_position.z += (offset_to.z - offset[2]) * force[2] + delta.z * damping[2];
