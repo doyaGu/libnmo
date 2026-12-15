@@ -552,7 +552,21 @@ static void fuse_branches(eng_vm_ir_t *ir)
             if (link->source != (int32_t)id || (size_t)link->target >= e->ios.count) break;
             c->branch[k] = (uint16_t)index;
         }
-        if (k == 2) route->d = 1;
+        if (k != 2) continue;
+        route->d = 1;
+        /* Direct switches can become fixed points. D marks the arms
+           returning to this exact input at the end of the invocation. */
+        if (j >= 64 || body->op != VM_BB_SWITCH_WORD || n->input_count != 1) continue;
+        for (k = 0; k < 2; ++k) {
+            if (c->branch[k] == UINT16_MAX) continue;
+            const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &e->links)[c->branch[k]];
+            if (link->initial_delay != 1 || link->target != *eng_index(e, n->first_input)) continue;
+            const eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &e->ios)[link->target];
+            if (!io->is_output && (uint32_t)io->node == c->node.idx) {
+                body->d |= (uint8_t)(1u << k);
+                p->polls |= UINT64_C(1) << j;
+            }
+        }
     }
 }
 

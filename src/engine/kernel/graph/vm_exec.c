@@ -977,10 +977,32 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
         eng_param_store_u32_fast(e, word, delay - 1);
     } else if (ready) {
         int32_t iterations = 0;
+        uint32_t delayed = 0;
         for (uint64_t bits = ready; bits; bits &= bits - 1) {
             const eng_vm_child_t *c = &p->children[low_bit(bits)];
             uint64_t ins = p->code[c->pc];
-            if (iterations++ > e->options.max_iterations || !poll_idle(e, c)) return false;
+            if (iterations++ > e->options.max_iterations) return false;
+            if ((uint8_t)ins == VM_BB_SWITCH_WORD) {
+                /* Re-read the live dependency, including alias writes. A
+                   one-tick self edge consumes and restores the same pulse.
+                   Validate even the residual queue bytes in dispatch order
+                   so a skipped round needs no allocation or world edits. */
+                eng_param_h source = {(uint32_t)(ins >> 32)};
+                unsigned arm = eng_param_load_u32_fast(e, source) ? 0 : 1;
+                if (!((ins >> 8) & (1u << arm)) || delayed >= g->delayed_capacity) return false;
+                uint32_t index = c->branch[arm];
+                const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &e->links)[index];
+                if (*eng_index(e, g->first_delayed + delayed) != (int32_t)index ||
+                    link->in_delayed_list || eng_link_delay(e, index) || !eng_io_active(e, link->target))
+                    return false;
+                uint64_t route = p->code[c->pc + 1];
+                uint32_t first = (uint32_t)(route >> 32);
+                if ((eng_bitmap_word(&e->hot.io_active_bits, first) >> (first & 63)) &
+                    (uint16_t)(route >> 16)) return false;
+                ++delayed;
+                continue;
+            }
+            if (!poll_idle(e, c)) return false;
             if ((uint8_t)ins == VM_BB_SWITCH_ON_MSG) {
                 if (e->messages.received.count) return false;
             } else {
@@ -989,6 +1011,7 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
                 if (eng_param_load_u32_fast(e, state) != (uint32_t)down) return false;
             }
         }
+        if (eng_count_executions(e)) e->profile.frame.links_delayed += (int32_t)delayed;
         e->vm_host->inline_calls += (uint32_t)iterations;
         for (uint64_t bits = ready; bits; bits &= bits - 1) {
             uint32_t child = p->children[low_bit(bits)].node.idx;

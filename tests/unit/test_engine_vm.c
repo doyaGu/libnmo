@@ -1284,6 +1284,41 @@ TEST(engine_vm, derived_float_subtraction_publishes_before_test)
     fixture_end(pair + 1);
 }
 
+TEST(engine_vm, delayed_switch_group_wakes_on_last_dependency)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t sw[2], sink;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        sink = fixture_block(f, GUID_NOP, "Changed");
+        for (int j = 0; j < 2; ++j) {
+            sw[j] = fixture_block(f, NMO_GUID(0xeb506901, 0x984afccc), "Poll");
+            fixture_input_int(f, BLOCK_PIN(f, sw[j], 0), j);
+            fixture_link(f, f->script_in, BLOCK_IN(f, sw[j], 0), 0);
+            fixture_link(f, BLOCK_OUT(f, sw[j], 1 - j), BLOCK_IN(f, sw[j], 0), 1);
+            fixture_link(f, BLOCK_OUT(f, sw[j], j), BLOCK_IN(f, sink, 0), 0);
+        }
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    vm_pair_step(pair);
+    vm_pair_step(pair);
+    ASSERT_EQ(0u, runs(pair, sink));
+    for (int i = 0; i < 2; ++i) {
+        nmo_engine_t *e = pair[i].engine;
+        nmo_engine_block_t b = {.engine = e, .node = eng_map_get(&e->node_map, sw[1])};
+        int32_t zero = 0;
+        ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&b, 0, &zero, sizeof(zero)));
+    }
+    vm_pair_step(pair);
+    vm_pair_step(pair);
+    ASSERT_EQ(4u, runs(pair, sw[0]));
+    ASSERT_EQ(3u, runs(pair, sw[1]));
+    ASSERT_EQ(1u, runs(pair, sink));
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 TEST(engine_vm, wave_control_region_reads_live_words)
 {
     engine_fixture_t pair[2];
@@ -1336,6 +1371,7 @@ TEST(engine_vm, wave_control_region_reads_live_words)
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, wave_control_region_reads_live_words);
+    REGISTER_TEST(engine_vm, delayed_switch_group_wakes_on_last_dependency);
     REGISTER_TEST(engine_vm, idle_polls_observe_live_words_messages_and_pending_outputs);
     REGISTER_TEST(engine_vm, derived_float_subtraction_publishes_before_test);
     REGISTER_TEST(engine_vm, calculator_guards_live_text_and_reads_live_operands);
