@@ -790,7 +790,12 @@ bool nmo_engine_block_local_is_setting(const nmo_engine_block_t *block, int pos)
 nmo_status_t nmo_engine_block_get_local_value(const nmo_engine_block_t *block, int pos,
                                               void *buffer, size_t size)
 {
-    return eng_copy_out(block->engine, eng_block_local(block, pos), buffer, size);
+    const eng_param_t *param = eng_block_local(block, pos);
+    if (size == 4 && buffer && param && param->value.size == 4 && !param->value.data && param->slot_plus_one) {
+        memcpy(buffer, eng_param_slot_ro(block->engine, param->slot_plus_one - 1u), 4);
+        return NMO_OK;
+    }
+    return eng_copy_out(block->engine, param, buffer, size);
 }
 
 nmo_object_id_t nmo_engine_block_local_parameter_id(const nmo_engine_block_t *block, int pos)

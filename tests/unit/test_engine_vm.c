@@ -611,6 +611,28 @@ TEST(engine_vm, prism_materials_follow_live_inputs_in_face_order)
     fixture_end(&f);
 }
 
+TEST(engine_vm, local_word_reads_follow_resizes_and_preserve_short_tails)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t id = fixture_block(&f, GUID_NOP, "Locals"), local;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Value", &local));
+    vm_start(&f, 0);
+    nmo_engine_block_t block = {.engine = f.engine, .node = eng_map_get(&f.engine->node_map, id)};
+    const size_t sizes[] = {4, 32, 2, 4};
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
+        uint8_t src[32], dst[4] = {0}, expected[4] = {0};
+        memset(src, (int)i + 1, sizeof(src));
+        memcpy(expected, src, sizes[i] < sizeof(dst) ? sizes[i] : sizeof(dst));
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, src, sizes[i]));
+        ASSERT_EQ(NMO_OK, nmo_engine_block_get_local_value(&block, 0, dst, sizeof(dst)));
+        ASSERT_EQ(0, memcmp(expected, dst, sizeof(dst)));
+    }
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_engine_block_get_local_value(&block, 0, NULL, 4));
+    fixture_end(&f);
+}
+
 TEST(engine_vm, countdown_defers_only_without_input_pulses)
 {
     engine_fixture_t pair[2];
@@ -1271,6 +1293,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, numeric_defaults_and_word_switch_use_live_slots);
     REGISTER_TEST(engine_vm, fanout_consumes_unconnected_outputs_across_mask_limit);
     REGISTER_TEST(engine_vm, prism_materials_follow_live_inputs_in_face_order);
+    REGISTER_TEST(engine_vm, local_word_reads_follow_resizes_and_preserve_short_tails);
     REGISTER_TEST(engine_vm, countdown_defers_only_without_input_pulses);
     REGISTER_TEST(engine_vm, bound_inputs_follow_in_call_resize_and_rewire);
     REGISTER_TEST(engine_vm, bound_inputs_split_full_mask_across_pages);
