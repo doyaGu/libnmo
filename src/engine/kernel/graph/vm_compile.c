@@ -304,6 +304,18 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
             (uint8_t)(ir->instructions.count - guard - 1u);
         return true;
     }
+    case NMO_ENGINE_INTRINSIC_PER_SECOND: {
+        /* Multi-output blocks can feed their next input through DataChanged.
+           Only a single unobserved publication is a direct vector kernel. */
+        if (n->input_count != 1 || n->output_count != 1 || n->pin_count != 1 || n->pout_count != 1 ||
+            !hot(src) || src->operation >= 0 || !hot(out) || out->kind != ENG_PARAM_OUTPUT ||
+            out->myself || out->destination_count || src->value.size != out->value.size ||
+            (out->value.size & 3u) || handle(out).idx >= UINT16_MAX) return false;
+        uint32_t dst = handle(out).idx;
+        emit(ir, (eng_ir_inst_t){.op = VM_BB_PER_SECOND, .d = (uint8_t)out->value.size,
+                                 .a = (uint8_t)dst, .b = (uint8_t)(dst >> 8), .imm = handle(src).idx});
+        return true;
+    }
     case NMO_ENGINE_INTRINSIC_GROUP_ITERATOR:
     case NMO_ENGINE_INTRINSIC_GROUP_NEAREST:
         return lower_group(ir, n, src, out);
@@ -906,6 +918,10 @@ static bool refresh_sizes(nmo_engine_t *e, nmo_vm_proto_t *p)
         case VM_LD_U32: case VM_LD_F32: case VM_LD_BOOL_BYTE:
         case VM_BB_SOUND_CONTROL:
         case VM_BB_COUNTDOWN: case VM_BB_SWITCH_WORD: case VM_ST_U32: case VM_ST_F32: size = 4; break;
+        case VM_BB_PER_SECOND:
+            size = (uint8_t)(ins >> 8);
+            if (eng_param_size_tag(e, (eng_param_h){(uint16_t)(ins >> 16)}) != size) return false;
+            break;
         case VM_BB_GROUP_NEXT: case VM_BB_GROUP_NEAREST:
             if (eng_param_size_tag(e, (eng_param_h){(uint16_t)(ins >> 32)}) != 4 ||
                 eng_param_size_tag(e, (eng_param_h){(uint16_t)(ins >> 48)}) != 4 ||

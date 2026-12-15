@@ -743,6 +743,21 @@ begin_child:
         }
         NEXT();
     }
+    CASE(BB_PER_SECOND) {
+        const eng_node_t *n = node_at(e, child);
+        set_pulse(e, n->first_input, 0, false);
+        set_pulse(e, n->first_output, 0, true);
+        uint32_t dst = (uint16_t)(ins >> 16);
+        float value[4];
+        memcpy(value, eng_param_slot_ro(e, IMM), D);
+        const float seconds = e->delta * 0.001f;
+        for (unsigned j = 0; j < D / sizeof(float); ++j) value[j] *= seconds;
+        if (memcmp(value, eng_param_slot_ro(e, dst), D)) {
+            void *data = eng_param_slot_mut(e, dst);
+            if (data) memcpy(data, value, D);
+        }
+        NEXT();
+    }
     CASE(BB_GROUP_NEXT)
     CASE(BB_GROUP_NEAREST) {
         const eng_node_t *n = node_at(e, child);

@@ -285,4 +285,37 @@ TEST(engine_vm, direct_group_queries_follow_membership_and_preserve_invalid_inpu
     fixture_end(pair + 1);
 }
 
+TEST(engine_vm, rate_feedback_preserves_signed_zero_and_wakes_on_resize)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t rate = 0;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = pair + i;
+        fixture_begin(f);
+        rate = fixture_block(f, NMO_GUID(0x448e54ce, 0x75a655c5), "Rate");
+        nmo_object_id_t src = BLOCK_PIN(f, rate, 0), dst = BLOCK_POUT(f, rate, 0);
+        ((nmo_parameterin_state_t *)fixture_state(f, src))->type_guid = CKPGUID_FLOAT;
+        ((nmo_parameter_state_t *)fixture_state(f, dst))->type_guid = CKPGUID_FLOAT;
+        const float value = -0.0f;
+        fixture_input_value(f, src, &value, sizeof(value));
+        fixture_link(f, f->script_in, BLOCK_IN(f, rate, 0), 0);
+        fixture_link(f, BLOCK_OUT(f, rate, 0), BLOCK_IN(f, rate, 0), 1);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    for (unsigned j = 0; j < 3; ++j) vm_pair_step(pair);
+    ASSERT_EQ(VM_BB_PER_SECOND, vm_entry_op(pair, rate));
+    uint32_t bits;
+    read_value(pair, BLOCK_POUT(pair, rate, 0), &bits, sizeof(bits));
+    ASSERT_EQ(0x80000000u, bits);
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = pair + i;
+        const float wider[2] = {1, 2};
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, BLOCK_POUT(f, rate, 0), wider, sizeof(wider)));
+    }
+    vm_pair_step(pair);
+    ASSERT_EQ(VM_CALL_BB_HOST, vm_entry_op(pair, rate));
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 #endif
