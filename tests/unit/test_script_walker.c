@@ -145,6 +145,21 @@ TEST(script_walker, find_scripts_with_file) {
     ASSERT_NE(0, (long long)entry->script_id);
     ASSERT_NE(0, (long long)entry->owner_id);
 
+    size_t count = 0;
+    ASSERT_EQ(NMO_OK, nmo_behavior_query_count_scripts(document, &count));
+    ASSERT_EQ(count, scripts.count);
+    ASSERT_EQ(NMO_OK, nmo_behavior_query_collect_scripts(document, &scripts));
+    ASSERT_EQ(2 * count, scripts.count);
+    for (size_t i = 0; i < count; ++i) {
+        nmo_behavior_script_view_t indexed;
+        ASSERT_EQ(NMO_OK, nmo_behavior_query_script_at(document, i, &indexed));
+        const nmo_behavior_script_view_t *v = nmo_array_get(&scripts, count + i);
+        ASSERT_EQ(indexed.owner_id, v->owner_id);
+        ASSERT_EQ(indexed.script_id, v->script_id);
+        ASSERT_EQ(indexed.owner_class_id, v->owner_class_id);
+        ASSERT_TRUE(indexed.owner_name == v->owner_name && indexed.script_name == v->script_name);
+    }
+
     nmo_array_dispose(&scripts);
     nmo_document_internal_close_with_context(ctx, document);
 }

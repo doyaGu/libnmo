@@ -37,8 +37,10 @@ static nmo_status_t nmo_behavior_query_lookup(
     size_t target_index,
     bool use_index,
     nmo_behavior_script_view_t *out_view,
-    size_t *out_count)
+    size_t *out_count,
+    nmo_array_t *collect)
 {
+    nmo_behavior_script_view_t entry = {0};
     size_t object_count = 0;
     size_t script_index = 0;
     nmo_type_registry_t *registry = NULL;
@@ -48,7 +50,9 @@ static nmo_status_t nmo_behavior_query_lookup(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if (use_index) {
+    if (collect != NULL) {
+        out_view = &entry;
+    } else if (use_index) {
         if (out_view == NULL) {
             return NMO_ERR_INVALID_ARGUMENT;
         }
@@ -119,11 +123,13 @@ static nmo_status_t nmo_behavior_query_lookup(
             out_view->script_name = script ? nmo_object_get_name(script) : NULL;
             out_view->owner_name = nmo_object_get_name(owner);
             out_view->owner_class_id = nmo_object_get_class_id(owner);
-            return NMO_OK;
+            if (collect == NULL) return NMO_OK;
+            nmo_status_t rc = nmo_array_append(collect, out_view);
+            if (rc != NMO_OK) return rc;
         }
     }
 
-    return NMO_ERR_NOT_FOUND;
+    return collect != NULL ? NMO_OK : NMO_ERR_NOT_FOUND;
 }
 
 nmo_status_t nmo_behavior_query_count_scripts(
@@ -138,7 +144,7 @@ nmo_status_t nmo_behavior_query_count_scripts(
 
     *out_count = 0;
     status = nmo_behavior_query_lookup(
-        document, 0, 0, false, NULL, out_count);
+        document, 0, 0, false, NULL, out_count, NULL);
     if (status == NMO_ERR_NOT_FOUND) {
         return NMO_OK;
     }
@@ -149,31 +155,10 @@ nmo_status_t nmo_behavior_query_collect_scripts(
     nmo_document_t *document,
     nmo_array_t *out_scripts)
 {
-    size_t count = 0;
-    nmo_status_t rc = NMO_OK;
-
-    if (document == NULL || out_scripts == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-
-    rc = nmo_behavior_query_count_scripts(document, &count);
-    if (rc != NMO_OK) {
-        return rc;
-    }
-
-    for (size_t i = 0; i < count; ++i) {
-        nmo_behavior_script_view_t view = {0};
-        rc = nmo_behavior_query_script_at(document, i, &view);
-        if (rc != NMO_OK) {
-            return rc;
-        }
-        rc = nmo_array_append(out_scripts, &view);
-        if (rc != NMO_OK) {
-            return rc;
-        }
-    }
-
-    return NMO_OK;
+    if (out_scripts == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    /* Walk the repository once, preserving owner order, repeated references
+       and the same missing-script views as the indexed query. */
+    return nmo_behavior_query_lookup(document, 0, 0, false, NULL, NULL, out_scripts);
 }
 
 nmo_status_t nmo_behavior_query_script_at(
@@ -182,7 +167,7 @@ nmo_status_t nmo_behavior_query_script_at(
     nmo_behavior_script_view_t *out_view)
 {
     return nmo_behavior_query_lookup(
-        document, 0, index, true, out_view, NULL);
+        document, 0, index, true, out_view, NULL, NULL);
 }
 
 nmo_status_t nmo_behavior_query_script_from_script_id(
@@ -195,6 +180,6 @@ nmo_status_t nmo_behavior_query_script_from_script_id(
     }
 
     return nmo_behavior_query_lookup(
-        document, script_id, 0, false, out_view, NULL);
+        document, script_id, 0, false, out_view, NULL, NULL);
 }
 
