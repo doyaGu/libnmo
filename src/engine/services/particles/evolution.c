@@ -55,14 +55,21 @@ size_t eng_particle_integrate_size_color(eng_particle_t *particles, size_t count
     float lo[4], hi[4];
     memcpy(lo, low, sizeof(lo));
     memcpy(hi, high, sizeof(hi));
-    /* Until a particle needs clipping or removal, every particle uses
-       the full step and stays in place. Unordered life values, nonpositive
-       deltas and the remaining suffix retain the ordered scalar tests. */
+    /* A clipped survivor does not create a hole. Resume the full-step
+       run immediately after it. Only a hole, unordered lifetime or
+       nonpositive/unordered step needs the general compaction loop. */
     eng_particle_t *dst = particles;
+full_steps:
     while (delta > 0.0f && count && dst->life >= delta) {
         integrate_one(dst, dst, delta, lo, hi);
         ++dst;
         --count;
+    }
+    if (count && dst->life > 0.0f && delta > 0.0f) {
+        integrate_one(dst, dst, dst->life, lo, hi);
+        ++dst;
+        --count;
+        goto full_steps;
     }
     for (const eng_particle_t *p = dst; count; --count, ++p) {
         if (p->life <= 0.0f) continue;

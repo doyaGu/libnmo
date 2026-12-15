@@ -170,18 +170,23 @@ TEST(engine_particle_evolution, full_steps_then_clip_before_compaction)
         {.life = 2, .dir = {2}, .frame = 10},
         {.life = 1, .dir = {-1}, .frame = 11},
         {.life = 0.25f, .dir = {12}, .frame = 12},
+        {.life = 2, .dir = {2}, .frame = 15},
+        {.life = 0.5f, .dir = {4}, .frame = 16},
         {.life = 0, .pos = {99}, .frame = 13},
         {.life = 3, .dir = {1}, .frame = 14},
     };
     float lo[4] = {20, 20, 20, 20}, hi[4] = {-20, -20, -20, -20};
-    ASSERT_EQ(4u, eng_particle_integrate_size_color(items, 5, 1, lo, hi));
+    ASSERT_EQ(6u, eng_particle_integrate_size_color(items, 7, 1, lo, hi));
     ASSERT_TRUE(lo[0] == -1 && hi[0] == 3);
     ASSERT_TRUE(items[1].life == 0 && items[1].dt == 1);
     ASSERT_TRUE(items[2].life == 0 && items[2].dt == 0.25f);
-    ASSERT_EQ(14, items[3].frame);
-    ASSERT_EQ(2u, eng_particle_integrate_size_color(items, 4, 1, lo, hi));
-    ASSERT_TRUE(items[0].pos[0] == 4 && items[1].pos[0] == 2);
-    ASSERT_EQ(14, items[1].frame);
+    ASSERT_TRUE(items[3].life == 1 && items[3].dt == 1);
+    ASSERT_TRUE(items[4].life == 0 && items[4].dt == 0.5f);
+    ASSERT_EQ(14, items[5].frame);
+    ASSERT_EQ(3u, eng_particle_integrate_size_color(items, 6, 1, lo, hi));
+    ASSERT_TRUE(items[0].pos[0] == 4 && items[1].pos[0] == 4 && items[2].pos[0] == 2);
+    ASSERT_EQ(15, items[1].frame);
+    ASSERT_EQ(14, items[2].frame);
 }
 
 TEST(engine_particle_evolution, cohort_clipping_retirement_and_scalar_fallback)
