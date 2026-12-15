@@ -141,35 +141,28 @@ void nmo_engine_block_build_sky_prism(nmo_engine_block_t *block, const char *nam
     }
 }
 
-/* The prism's mesh, 0 for none */
-static nmo_object_id_t sky_prism_mesh(const nmo_engine_block_t *block)
+static const nmo_mesh_state_t *sky_prism_state(const nmo_engine_block_t *block)
 {
     const scene_prism_t *prism = sky_prism(block);
-    return prism != NULL && eng_mesh_state(block->engine, prism->mesh) != NULL ? prism->mesh : 0;
+    return prism && prism->mesh ? eng_mesh_state(block->engine, prism->mesh) : NULL;
 }
 
 bool nmo_engine_block_has_sky_prism_mesh(const nmo_engine_block_t *block)
 {
-    return sky_prism_mesh(block) != 0;
+    return sky_prism_state(block) != NULL;
 }
 
 int32_t nmo_engine_block_sky_prism_material_count(const nmo_engine_block_t *block)
 {
-    nmo_object_id_t mesh = sky_prism_mesh(block);
-    const nmo_mesh_state_t *state = mesh != 0 ? eng_mesh_state(block->engine, mesh) : NULL;
-    return state != NULL ? (int32_t)state->material_group_count : 0;
+    const nmo_mesh_state_t *state = sky_prism_state(block);
+    return state ? (int32_t)state->material_group_count : 0;
 }
 
 bool nmo_engine_block_set_sky_prism_material(nmo_engine_block_t *block, int32_t index,
     nmo_object_id_t material)
 {
-    nmo_object_id_t mesh = sky_prism_mesh(block);
-    const nmo_mesh_state_t *state = mesh != 0 ? eng_mesh_state(block->engine, mesh) : NULL;
-    if (state == NULL || index < 0 || (uint32_t)index >= state->material_group_count) {
-        return false;
-    }
-    eng_mesh_set_group_material(block->engine, mesh, index, material);
-    return true;
+    const scene_prism_t *prism = sky_prism(block);
+    return prism && prism->mesh && eng_mesh_set_group_material(block->engine, prism->mesh, index, material);
 }
 
 bool nmo_engine_block_update_sky_prism_materials(nmo_engine_block_t *block,
@@ -181,10 +174,8 @@ bool nmo_engine_block_update_sky_prism_materials(nmo_engine_block_t *block,
 
 void nmo_engine_block_color_sky_prism(nmo_engine_block_t *block, uint32_t color)
 {
-    nmo_object_id_t mesh = sky_prism_mesh(block);
-    if (mesh != 0) {
-        eng_mesh_fill_colors(block->engine, mesh, color, NULL);
-    }
+    const scene_prism_t *prism = sky_prism(block);
+    if (prism && prism->mesh) eng_mesh_fill_colors(block->engine, prism->mesh, color, NULL);
 }
 
 void nmo_engine_block_show_sky_prism(nmo_engine_block_t *block, bool shown)

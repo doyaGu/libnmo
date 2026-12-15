@@ -435,16 +435,22 @@ float *eng_mesh_channel_uvs_mut(nmo_engine_t *engine, eng_mesh_handle_t *copy, i
     return &uvs[0].x;
 }
 
-eng_mesh_handle_t *eng_mesh_handle(nmo_engine_t *engine, nmo_object_id_t mesh)
+static eng_mesh_handle_t *mesh_handle_for_state(nmo_engine_t *engine, nmo_object_id_t mesh,
+                                                 const nmo_mesh_state_t *state)
 {
     eng_mesh_handle_t *copy = eng_mesh_handle_find(engine, mesh);
-    const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
-    if (state == NULL) return NULL;
     if (copy == NULL) return eng_make_mesh_handle(engine, mesh, state);
     /* the world's vertices may have moved (a new vertex count, a file's again) */
+    bool refresh_channels = copy->channels.count || state->material_channel_count;
     if (copy->vertices != state->vertices) copy->vertices = mesh_vertices_mut(engine, mesh);
-    eng_mesh_channels_changed(engine, copy);
+    if (refresh_channels) eng_mesh_channels_changed(engine, copy);
     return copy;
+}
+
+eng_mesh_handle_t *eng_mesh_handle(nmo_engine_t *engine, nmo_object_id_t mesh)
+{
+    const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
+    return state ? mesh_handle_for_state(engine, mesh, state) : NULL;
 }
 
 bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
@@ -1413,7 +1419,8 @@ bool eng_mesh_set_group_materials(nmo_engine_t *engine, nmo_object_id_t mesh,
 bool eng_mesh_fill_colors(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t argb, const uint32_t *specular)
 {
     const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
-    eng_mesh_handle_t *copy = state != NULL && state->vertex_count > 0 ? eng_mesh_handle(engine, mesh) : NULL;
+    eng_mesh_handle_t *copy = state && state->vertex_count ? mesh_handle_for_state(engine, mesh, state) : NULL;
+    if (copy) state = eng_mesh_state(engine, mesh);
     uint32_t *colors = copy != NULL ? eng_mesh_colors_mut(engine, copy) : NULL;
     uint32_t *speculars = colors != NULL && specular != NULL ? eng_mesh_speculars_mut(engine, copy) : NULL;
     if (colors == NULL || (specular != NULL && speculars == NULL)) return state != NULL && state->vertex_count == 0;
