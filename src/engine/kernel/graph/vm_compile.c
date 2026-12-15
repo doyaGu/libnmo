@@ -596,8 +596,8 @@ static void fuse_branches(eng_vm_ir_t *ir)
 }
 
 /* Prove which effects of a complete, lowered poll can be observed.
-   Only KEY_EVENT with its private word and SWITCH_ON_MSG before any
-   parameter demand may reduce to execution accounting alone. Any control
+   Key and message polls and initialized listeners may reduce to
+   execution accounting alone before any parameter demand. Any control
    input or pending output (even unlinked) requires the ordinary body and
    route. A zero mask means there is no proof. Never cache a live value. */
 static void analyze_polls(eng_vm_ir_t *ir)
@@ -608,9 +608,13 @@ static void analyze_polls(eng_vm_ir_t *ir)
     for (uint32_t j = 0; j < p->child_count; ++j) {
         eng_vm_child_t *c = &p->children[j];
         uint32_t end = j + 1 < p->child_count ? p->children[j + 1].pc : p->exit_pc;
-        if (end != c->pc + 2 || (code[c->pc].op != VM_BB_KEY_EVENT &&
-                                 code[c->pc].op != VM_BB_SWITCH_ON_MSG)) continue;
+        if (end != c->pc + 2) continue;
         const eng_node_t *n = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[c->node.idx];
+        eng_vm_opcode_t op = code[c->pc].op;
+        bool listener = op == VM_CALL_BB_HOST && n->fn &&
+                        n->intrinsic == NMO_ENGINE_INTRINSIC_LISTENER &&
+                        !(n->block && n->block->search_flow);
+        if (op != VM_BB_KEY_EVENT && op != VM_BB_SWITCH_ON_MSG && !listener) continue;
         if (n->input_count != 2 || n->output_count > 14) continue;
         uint32_t first = (uint32_t)*eng_index(e, n->first_input);
         if (first > UINT16_MAX) continue;

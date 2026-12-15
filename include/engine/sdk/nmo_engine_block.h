@@ -97,6 +97,9 @@ typedef enum nmo_engine_block_intrinsic {
     NMO_ENGINE_INTRINSIC_SOUND_GAIN,
     NMO_ENGINE_INTRINSIC_SOUND_PITCH,
     NMO_ENGINE_INTRINSIC_SOUND_PAN,
+    /* With an allocated word of state and both inputs idle, the only
+       effect is to stay active. Pending outputs still require dispatch. */
+    NMO_ENGINE_INTRINSIC_LISTENER,
 
 } nmo_engine_block_intrinsic_t;
 
