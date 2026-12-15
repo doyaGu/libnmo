@@ -235,6 +235,30 @@ static void fire(eng_vm_frame_t *f, uint32_t link_index)
     if (slot->bound && slot->parent == f->graph) enqueue(f, slot->ordinal);
 }
 
+/* The last edge of the last ready child has no intervening observer
+   before TickLinks. Only bypass the queue when a previous identical tick
+   has already established its backing storage, residual index and owner.
+   Never use this inside fan_out: another edge can still create work. */
+static inline void fire_last(eng_vm_frame_t *f, uint32_t index)
+{
+    nmo_engine_t *e = f->e;
+    const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &e->links)[index];
+    if (link->initial_delay == 1 && !f->mask && !f->count && !e->options.fail_on &&
+        !e->failed && link->source >= 0 && link->target >= 0 && !link->in_delayed_list &&
+        (uint32_t)link->delayed_graph == f->graph) {
+        const eng_node_t *g = node_at(e, f->graph);
+        if (!g->delayed_count && g->delayed_capacity && !eng_link_delay(e, index) &&
+            (uint32_t)*eng_index(e, g->first_delayed) == index) {
+            if (eng_count_executions(e)) ++e->profile.frame.links_delayed;
+            const eng_io_t *target = &NMO_ARRAY_DATA(eng_io_t, &e->ios)[link->target];
+            if (target->node >= 0) eng_set_node_active(e, target->node, true);
+            eng_set_io_active(e, link->target, true);
+            return;
+        }
+    }
+    fire(f, index);
+}
+
 static void fan_out(eng_vm_frame_t *f, uint32_t child)
 {
     nmo_engine_t *e = f->e;
@@ -928,7 +952,7 @@ conditional:
             !((eng_bitmap_word(&e->hot.io_active_bits, IMM) >> (IMM & 63)) & (uint16_t)(ins >> 16))) {
             eng_set_node_active(e, child, false);
             if (arm < 2 && p->children[slot].branch[arm] != UINT16_MAX)
-                fire(f, p->children[slot].branch[arm]);
+                fire_last(f, p->children[slot].branch[arm]);
             goto dispatch_next;
         }
         if (arm < 2) set_pulse(e, node_at(e, child)->first_output, arm, true);
@@ -1127,7 +1151,7 @@ route_links:
                 slot = next;
                 goto begin_child;
             }
-            fire(f, IMM);
+            fire_last(f, IMM);
         }
         goto dispatch_next;
     }
