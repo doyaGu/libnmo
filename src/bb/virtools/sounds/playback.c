@@ -87,12 +87,21 @@ static int sound_control(nmo_engine_block_t *block, bool legacy, nmo_engine_soun
     nmo_engine_t *engine = nmo_engine_block_engine(block);
     nmo_object_id_t sound = legacy ? nmo_engine_block_get_input_object(block, 0)
                                   : nmo_engine_block_target(block);
-    nmo_engine_sound_settings_t settings;
-    if (!nmo_engine_sound_get_settings(engine, sound, &settings)) return NMO_ENGINE_BR_OK;
-    const float fallback = control == NMO_ENGINE_SOUND_GAIN ? 1.0f
-        : control == NMO_ENGINE_SOUND_PITCH ? settings.pitch : 0.0f;
-    const float value = bb_input_float(block, legacy ? 1 : 0, fallback);
-    nmo_engine_sound_set_control(engine, sound, control, value);
+    /* A directly bound float has no demand effects. Avoid fetching a full
+       settings record just for a default that the input will overwrite. */
+    float value;
+    if (nmo_engine_block_try_read_inputs(block, legacy ? 1 : 0, 1, sizeof(value), &value)) {
+        if (!nmo_engine_sound_try_set_control(engine, sound, control, value)) return NMO_ENGINE_BR_OK;
+    } else {
+        /* Validate the target before running an operation. It can replace
+           or destroy the sound, so the write must resolve the ID again. */
+        nmo_engine_sound_settings_t settings;
+        if (!nmo_engine_sound_get_settings(engine, sound, &settings)) return NMO_ENGINE_BR_OK;
+        const float fallback = control == NMO_ENGINE_SOUND_GAIN ? 1.0f
+            : control == NMO_ENGINE_SOUND_PITCH ? settings.pitch : 0.0f;
+        value = bb_input_float(block, legacy ? 1 : 0, fallback);
+        nmo_engine_sound_set_control(engine, sound, control, value);
+    }
     nmo_engine_block_emit_event(block, NMO_ENGINE_EVENT_EFFECT, sound, 0);
     return NMO_ENGINE_BR_OK;
 }

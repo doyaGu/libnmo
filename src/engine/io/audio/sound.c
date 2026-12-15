@@ -80,20 +80,16 @@ bool eng_sound_set_flag(nmo_engine_t *engine, nmo_object_id_t id, uint32_t flag,
 eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_audio_t *audio = eng_audio_state(engine);
-    if (audio == NULL || audio->sound_cid == 0 || id == 0 || eng_destroyed(engine, id)) return NULL;
+    if (audio == NULL || audio->sound_cid == 0 || id == 0) return NULL;
+    /* The dense component lookup already checks the live bit. */
     eng_sound_t *existing = nmo_world_get_mut(engine->world, id, audio->sound_cid);
-    if (existing != NULL && existing->id == id) {
-        return existing;
-    }
+    if (!existing || existing->id == id) return existing;
     nmo_world_row_t object_row;
     if (!nmo_world_resolve(engine->world, id, &object_row) || object_row.class_id != NMO_CID_WAVESOUND) {
         return NULL;
     }
     const nmo_wavesound_state_t *state = nmo_world_row_get(&object_row, NMO_CID_WAVESOUND);
-    eng_sound_t *sound = nmo_world_get_mut(engine->world, id, audio->sound_cid);
-    if (sound == NULL) {
-        return NULL;
-    }
+    eng_sound_t *sound = existing;
     memset(sound, 0, sizeof(*sound));
     sound->id = id;
     sound->manager = eng_sound_manager(engine);

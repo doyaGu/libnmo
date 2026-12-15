@@ -2196,6 +2196,26 @@ TEST(engine_media, rollback_restores_expired_sound_instances_and_their_source)
 }
 #endif
 
+TEST(engine_media, checked_sound_controls_reject_missing_targets_and_update_stopped_waves)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t wave = create_sound(&f, 100);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_FALSE(nmo_engine_sound_try_set_control(f.engine, 0, NMO_ENGINE_SOUND_GAIN, 0.5f));
+    ASSERT_FALSE(nmo_engine_sound_try_set_control(f.engine, f.owner_id, NMO_ENGINE_SOUND_PITCH, 2));
+    ASSERT_TRUE(nmo_engine_sound_try_set_control(f.engine, wave, NMO_ENGINE_SOUND_PITCH, 1.25f));
+    ASSERT_TRUE(nmo_engine_sound_try_set_control(f.engine, wave, NMO_ENGINE_SOUND_PAN, -0.25f));
+    float value;
+    ASSERT_TRUE(nmo_engine_sound_read_control(f.engine, wave, NMO_ENGINE_SOUND_PITCH, &value));
+    ASSERT_FLOAT_EQ(1.25f, value, 0);
+    ASSERT_TRUE(nmo_engine_sound_read_control(f.engine, wave, NMO_ENGINE_SOUND_PAN, &value));
+    ASSERT_FLOAT_EQ(-0.25f, value, 0);
+    ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, wave));
+    fixture_end(&f);
+}
+
 TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks)
 {
     engine_fixture_t f;
@@ -2740,6 +2760,7 @@ REGISTER_TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_forma
 REGISTER_TEST(engine_media, create_string_load_exposes_authored_locals_as_runtime_settings);
 REGISTER_TEST(engine_media, modify_component_preserves_retained_ports_and_resets_on_type_change);
 REGISTER_TEST(engine_media, material_effect_edits_update_the_owned_source_chain);
+REGISTER_TEST(engine_media, checked_sound_controls_reject_missing_targets_and_update_stopped_waves);
 REGISTER_TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks);
 REGISTER_TEST(engine_media, wave_player_ends_after_the_sound_length);
 REGISTER_TEST(engine_media, voices_follow_the_sound_settings_and_instances);

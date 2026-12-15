@@ -82,17 +82,25 @@ static nmo_wavesound_state_t *settings_mut(nmo_engine_t *engine, nmo_object_id_t
     return engine != NULL && eng_sound(engine, id) != NULL ? eng_sound_state_mut(engine, id) : NULL;
 }
 
-void nmo_engine_sound_set_control(nmo_engine_t *engine, nmo_object_id_t id,
+bool nmo_engine_sound_try_set_control(nmo_engine_t *engine, nmo_object_id_t id,
     nmo_engine_sound_control_t control, float value)
 {
     nmo_wavesound_state_t *state = settings_mut(engine, id);
-    if (state == NULL) return;
+    if (state == NULL) return false;
     switch (control) {
     case NMO_ENGINE_SOUND_GAIN: state->gain = value; break;
     case NMO_ENGINE_SOUND_PITCH: state->pitch = value; break;
     case NMO_ENGINE_SOUND_PAN: state->pan = value; break;
     case NMO_ENGINE_SOUND_PRIORITY: state->priority = value; break;
+    default: return false;
     }
+    return true;
+}
+
+void nmo_engine_sound_set_control(nmo_engine_t *engine, nmo_object_id_t id,
+    nmo_engine_sound_control_t control, float value)
+{
+    (void)nmo_engine_sound_try_set_control(engine, id, control, value);
 }
 
 void nmo_engine_sound_attach(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t entity)
