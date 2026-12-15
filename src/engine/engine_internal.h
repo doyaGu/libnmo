@@ -272,6 +272,10 @@ static inline void eng_set_io_active(nmo_engine_t *engine, uint32_t i, bool on)
     eng_vm_host_t *host = engine->vm_host;
     if (!host || i >= host->io_count) return;
     const eng_vm_watch_t *watch = &host->io_watch[i];
+    if (ENG_UNLIKELY(watch->wake)) {
+        eng_vm_plan_t *sleeping = host->vm_cache[watch->wake - 1u].plan;
+        if (sleeping) sleeping->sleep.dirty = true;
+    }
     if (!watch->bound) return;
     eng_vm_plan_t *plan = host->vm_cache[watch->graph].plan;
     if (!plan || plan->proto.key.vm_epoch < host->binding_epoch) return;

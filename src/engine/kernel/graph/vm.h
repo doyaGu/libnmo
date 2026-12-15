@@ -131,6 +131,14 @@ typedef struct eng_vm_plan {
         uint64_t ready, nodes;
         uint32_t latch, blocks;
     } accounting;
+    /* Host-only subscriptions. A successful full poll arms the exact
+       ready set until an input, parameter, or control write wakes it. */
+    struct {
+        uint64_t ready, keyboard;
+        struct eng_vm_reader *readers;
+        uint32_t count, iterations;
+        bool dirty, keys, messages;
+    } sleep;
 } eng_vm_plan_t;
 
 enum { ENG_VM_MIN_BOUND_INPUTS = 2, ENG_VM_MAX_BOUND_INPUTS = 64 };
@@ -156,7 +164,8 @@ typedef struct eng_vm_slot {
 typedef struct eng_vm_watch {
     uint64_t links; /* bit mask, or one-based head of a wide graph's edge chain */
     uint32_t graph;
-    bool bound;
+    unsigned bound : 1;
+    unsigned wake : 31; /* one-based graph, independent of the link source */
 } eng_vm_watch_t;
 
 /* Host-owned links refer only to decoder storage, never to world pages. */
@@ -169,7 +178,7 @@ typedef struct eng_vm_reader {
 typedef struct eng_vm_host {
     uint64_t vm_epoch, reentries, region_generation;
     /* Epoch of the last change that invalidated graph bindings, including restore. */
-    uint64_t binding_epoch, topology_epoch;
+    uint64_t binding_epoch, topology_epoch, keyboard_epoch;
     size_t watched_count;
     eng_vm_reader_t **watched;
     eng_vm_slot_t *vm_cache;
@@ -190,6 +199,9 @@ typedef struct eng_vm_host {
 eng_vm_plan_t *eng_vm_compile(nmo_engine_t *engine, uint32_t graph);
 void eng_vm_prepare_scripts(nmo_engine_t *engine);
 nmo_status_t eng_vm_capture(nmo_engine_t *engine);
+void eng_vm_arm_sleep(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan);
+bool eng_vm_reserve_readers(nmo_engine_t *engine);
+void eng_vm_unwatch(nmo_engine_t *engine, eng_vm_reader_t *readers, uint32_t count);
 void eng_vm_release_decoder(nmo_engine_t *engine, eng_vm_inputs_t *map);
 void eng_vm_destroy(nmo_engine_t *engine);
 bool eng_vm_execute(nmo_engine_t *engine, int32_t index, int *result);

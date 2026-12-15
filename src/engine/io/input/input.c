@@ -35,8 +35,9 @@ static inline eng_input_t *input_state(const nmo_engine_t *engine)
     return (eng_input_t *)eng_manager_slot_state(engine, ENG_MANAGER_SLOT_INPUT);
 }
 
-static void clear_input_buffers(eng_input_t *input)
+static void clear_input_buffers(nmo_engine_t *engine, eng_input_t *input)
 {
+    if (engine->vm_host) ++engine->vm_host->keyboard_epoch;
     input->buffer_count = 0;
     input->repeat_count = 0;
     memset(input->keys, 0, sizeof(input->keys));
@@ -55,7 +56,7 @@ static void input_reset(nmo_engine_t *engine, void *state)
     eng_input_t *input = input_state(engine);
     if (input == NULL) return;
     input->cursor_hidden = false;
-    if (input->has_played) clear_input_buffers(input);
+    if (input->has_played) clear_input_buffers(engine, input);
 }
 
 static void input_play(nmo_engine_t *engine, void *state)
@@ -63,7 +64,7 @@ static void input_play(nmo_engine_t *engine, void *state)
     (void)state;
     eng_input_t *input = input_state(engine);
     if (input == NULL) return;
-    if (input->has_played) clear_input_buffers(input);
+    if (input->has_played) clear_input_buffers(engine, input);
     input->has_played = true;
 }
 
@@ -72,7 +73,7 @@ static void input_shutdown(nmo_engine_t *engine, void *state)
     (void)state;
     eng_input_t *input = input_state(engine);
     if (input == NULL) return;
-    clear_input_buffers(input);
+    clear_input_buffers(engine, input);
     memset(input->joysticks, 0, sizeof(input->joysticks));
     memset(input->next_joysticks, 0, sizeof(input->next_joysticks));
     input->under_mouse = input->next_under_mouse = 0;
@@ -168,7 +169,6 @@ bool nmo_engine_joystick_state(const nmo_engine_t *engine, int32_t slot,
 /* InputManager::PreProcess: the host's state becomes the frame's. */
 static void input_begin_frame(nmo_engine_t *engine, void *manager_state)
 {
-    (void)engine;
     eng_input_t *in = (eng_input_t *)manager_state;
     if (in == NULL || !in->attached) return;
     in->buffer_count = 0;
@@ -179,6 +179,7 @@ static void input_begin_frame(nmo_engine_t *engine, void *manager_state)
             in->buffer_count++;
         }
     }
+    if (in->buffer_count && engine->vm_host) ++engine->vm_host->keyboard_epoch;
     memcpy(in->keys, in->next_keys, sizeof(in->keys));
     for (uint32_t i = 0; i < in->repeat_count && in->buffer_count < ENG_KEY_COUNT; i++) {
         in->buffer[in->buffer_count++] = (eng_key_event_t){.key = in->repeats[i], .pressed = true};

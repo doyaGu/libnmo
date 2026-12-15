@@ -797,6 +797,9 @@ TEST(engine_vm, idle_polls_observe_live_words_messages_and_pending_outputs)
     vm_pair_step(pair);
     vm_pair_step(pair);
     const eng_vm_host_t *host = pair->engine->vm_host;
+    const eng_vm_plan_t *armed = host->vm_cache[eng_map_get(&pair->engine->node_map, pair->script_id)].plan;
+    ASSERT_TRUE(armed->sleep.keys && armed->sleep.messages && !armed->sleep.dirty);
+    ASSERT_EQ(armed->active, armed->sleep.ready);
     const nmo_object_id_t ids[] = {key, sw};
     for (int j = 0; j < 2; ++j) {
         const eng_vm_slot_t *slot = &host->vm_cache[eng_map_get(&pair->engine->node_map, ids[j])];
@@ -809,6 +812,7 @@ TEST(engine_vm, idle_polls_observe_live_words_messages_and_pending_outputs)
         uint32_t noncanonical = 256;
         ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, BLOCK_POUT(f, key, 0),
                                                     &noncanonical, sizeof(noncanonical)));
+        if (!i) ASSERT_TRUE(armed->sleep.dirty);
         ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(f->engine, BLOCK_OUT(f, sw, 1), true));
         ASSERT_EQ(NMO_OK, nmo_engine_send_message(f->engine, 0, f->owner_id, 0));
     }

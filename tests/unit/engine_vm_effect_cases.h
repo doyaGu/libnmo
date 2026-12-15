@@ -376,6 +376,8 @@ TEST(engine_vm, nested_idle_keys_rebuild_the_execution_mask)
         if (step == 1 || step == 4 || step == 6) {
             const eng_vm_plan_t *plan = e->vm_host->vm_cache[sub].plan;
             ASSERT_TRUE(plan->accounting.nodes != 0);
+            ASSERT_TRUE(plan->sleep.keys && !plan->sleep.dirty);
+            ASSERT_EQ(plan->active, plan->sleep.ready);
             ASSERT_EQ(plan->active, plan->accounting.ready);
         }
     }

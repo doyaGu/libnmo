@@ -550,6 +550,35 @@ static inline unsigned test_branch(int32_t op, float a, float b)
 
 static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan);
 
+static inline void account_word(nmo_engine_t *e, uint32_t graph, const eng_vm_plan_t *sub)
+{
+    uint64_t nodes = sub->accounting.nodes;
+    eng_bit_set_mask(e, &e->hot.node_in_stack_bits, graph, nodes, false);
+    eng_bit_set_mask(e, &e->hot.node_exec_last_bits, graph, nodes | (UINT64_C(1) << (graph & 63)), true);
+    e->block_executions += sub->accounting.blocks;
+}
+
+/* Fuse an armed nested program into the calling region. Its cold path
+   has already proved the entire group and projected it to one word.
+   Parent output routing stays live, including external pulses. */
+static inline bool fold_sleep(nmo_engine_t *e, uint32_t graph, const eng_vm_plan_t *sub)
+{
+    uint64_t set = sub->sleep.ready;
+    if (!set || set != sub->active || sub->sleep.dirty ||
+        sub->accounting.ready != set || !sub->accounting.nodes ||
+        sub->active_count || sub->pulses || sub->pulse_count || sub->scan_links ||
+        sub->sleep.iterations - 1 > (uint32_t)e->options.max_iterations ||
+        (sub->sleep.keys && sub->sleep.keyboard != e->vm_host->keyboard_epoch) ||
+        (sub->sleep.messages && e->messages.received.count) ||
+        eng_count_executions(e) || e->options.fail_on || e->options.max_iterations < 0 ||
+        e->failed || e->shutdown_requested || node_at(e, graph)->delayed_count ||
+        !eng_node_active(e, graph)) return false;
+    account_word(e, graph, sub);
+    e->vm_host->inline_calls += sub->sleep.iterations;
+    node_at(e, graph)->stack_count = 0;
+    return true;
+}
+
 static int run(eng_vm_frame_t *f, uint32_t base)
 {
     nmo_engine_t *e = f->e;
@@ -1026,7 +1055,8 @@ call_child:
         if (OP == VM_CALL_SUBGRAPH) {
             eng_vm_plan_t *sub = host->vm_cache[child].plan;
             if (sub && !sub->running && eng_vm_valid(e, &sub->proto)) {
-                if (!(sub->active & ~sub->sleepers) && defer_graph(e, child, sub)) {
+                if (fold_sleep(e, child, sub) ||
+                    (!(sub->active & ~sub->sleepers) && defer_graph(e, child, sub))) {
                     ++host->graphs;
                     if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
                     if (!node_at(e, child)->output_count) goto dispatch_next;
@@ -1334,9 +1364,7 @@ static inline void account_polls(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t 
     if (!eng_count_executions(e)) {
         uint64_t nodes = project_polls(e, graph, plan, latch);
         if (nodes) {
-            eng_bit_set_mask(e, &e->hot.node_in_stack_bits, graph, nodes, false);
-            eng_bit_set_mask(e, &e->hot.node_exec_last_bits, graph, nodes | (UINT64_C(1) << (graph & 63)), true);
-            e->block_executions += plan->accounting.blocks;
+            account_word(e, graph, plan);
             return;
         }
     }
@@ -1358,7 +1386,15 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
     eng_node_t *g = node_at(e, graph);
     if (g->delayed_count || !eng_node_active(e, graph)) return false;
     const nmo_vm_proto_t *p = &plan->proto;
-    if (ready & ~p->polls) {
+    if (ready && plan->sleep.ready == ready && !plan->sleep.dirty &&
+        plan->sleep.iterations - 1 <= (uint32_t)e->options.max_iterations &&
+        (!plan->sleep.keys || plan->sleep.keyboard == e->vm_host->keyboard_epoch) &&
+        (!plan->sleep.messages || !e->messages.received.count)) {
+        /* No child dispatch or reads of sleeping ports, keys or state.
+           Execution statistics and CK stack bits are still observable. */
+        e->vm_host->inline_calls += plan->sleep.iterations;
+        account_polls(e, graph, plan, 0);
+    } else if (ready & ~p->polls) {
         if (ready & (ready - 1)) return false;
         const eng_vm_child_t *c = &p->children[low_bit(ready)];
         uint64_t inst = p->code[c->pc];
@@ -1431,6 +1467,10 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
                 bool down = e->vm_host->key_down(e, eng_param_load_u32_fast(e, eng_vm_key_slot(ins)));
                 if (eng_param_load_u32_fast(e, state) != (uint32_t)down) return false;
             }
+        }
+        if (!delayed) {
+            eng_vm_arm_sleep(e, graph, plan);
+            plan->sleep.iterations = (uint32_t)iterations;
         }
         if (eng_count_executions(e)) e->profile.frame.links_delayed += (int32_t)delayed;
         e->vm_host->inline_calls += (uint32_t)iterations;

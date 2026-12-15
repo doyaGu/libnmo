@@ -40,6 +40,7 @@ static void free_plan(nmo_engine_t *e, eng_vm_plan_t *plan)
     nmo_free(a, plan->stack);
     nmo_free(a, plan->extra_active);
     nmo_free(a, plan->extra_pulses);
+    nmo_free(a, plan->sleep.readers);
     nmo_free(a, plan->fired);
     nmo_free(a, plan);
 }
@@ -829,6 +830,7 @@ static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
 {
     eng_vm_host_t *h = e->vm_host;
     const nmo_vm_proto_t *p = &plan->proto;
+    plan->sleep.ready = 0;
     plan->accounting.ready = 0;
     plan->sleepers = p->polls;
     for (uint32_t i = 0; i < p->child_count; ++i) {
@@ -866,7 +868,7 @@ static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
                 plan->scan_links = true;
                 return;
             }
-            *watch = (eng_vm_watch_t){0};
+            watch->links = 0;
         }
         watch->bound = true;
         watch->graph = graph;
@@ -884,6 +886,8 @@ static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
 static void unbind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
 {
     eng_vm_host_t *h = e->vm_host;
+    eng_vm_unwatch(e, plan->sleep.readers, plan->sleep.count);
+    plan->sleep.count = 0;
     for (uint32_t i = 0; i < plan->proto.child_count; ++i) {
         eng_vm_slot_t *s = &h->vm_cache[plan->proto.children[i].node.idx];
         if (s->parent == graph) s->bound = false;
@@ -891,7 +895,7 @@ static void unbind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
     for (uint32_t i = 0; i < plan->proto.link_count; ++i) {
         uint32_t src = plan->proto.edges[i].source.idx;
         if (src < h->io_count && h->io_watch[src].graph == graph)
-            h->io_watch[src] = (eng_vm_watch_t){0};
+            h->io_watch[src] = (eng_vm_watch_t){.wake = h->io_watch[src].wake};
     }
 }
 
@@ -973,6 +977,7 @@ eng_vm_plan_t *eng_vm_compile(nmo_engine_t *e, uint32_t graph)
         if (eng_vm_valid(e, &cached->proto)) return cached;
         bool rebind = cached->proto.key.vm_epoch < h->binding_epoch;
         if (refresh_sizes(e, &cached->proto)) {
+            cached->sleep.dirty = true;
             if (rebind) {
                 unbind_plan(e, graph, cached);
                 cached->active = cached->waiting = cached->pulses = 0;
@@ -1044,4 +1049,64 @@ fail:
     nmo_array_dispose(&ir.instructions);
     free_plan(e, plan);
     return NULL;
+}
+
+/* Subscribe only after a successful, side-effect-free pass. Link watches
+   alone miss unlinked outputs and external control writes. Wake indices
+   never borrow plan memory. An obsolete index can only cause a false wake. */
+void eng_vm_arm_sleep(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
+{
+    eng_vm_host_t *h = e->vm_host;
+    if (graph >= INT32_MAX) return;
+    if (plan->sleep.ready != plan->active) {
+        plan->sleep.ready = 0;
+        uint32_t slots[128], count = 0;
+        bool messages = false;
+        for (uint32_t i = 0; i < 64 && (plan->active >> i); ++i) {
+            if (!(plan->active & (UINT64_C(1) << i))) continue;
+            const eng_vm_child_t *c = &plan->proto.children[i];
+            uint64_t ins = plan->proto.code[c->pc];
+            switch ((uint8_t)ins) {
+            case VM_BB_KEY_EVENT:
+                slots[count++] = eng_vm_key_slot(ins).idx;
+                slots[count++] = (uint32_t)(ins >> 32);
+                break;
+            case VM_BB_SWITCH_ON_MSG: messages = true; break;
+            case VM_CALL_BB_HOST: break; /* initialized listener */
+            default: return; /* feedback and countdown retain world effects */
+            }
+            for (unsigned j = 0; j < 16; ++j) {
+                if (!(c->poll.mask & (1u << j))) continue;
+                eng_vm_watch_t *w = &h->io_watch[c->poll.first + j];
+                if (w->wake && w->wake != graph + 1) {
+                    eng_vm_plan_t *old = h->vm_cache[w->wake - 1].plan;
+                    if (old && old->proto.key.vm_epoch >= h->binding_epoch) return;
+                }
+                w->wake = graph + 1;
+            }
+        }
+        for (uint32_t i = 0; i < count; ++i)
+            if (slots[i] >= e->params.count) return;
+        if (count && !eng_vm_reserve_readers(e)) return;
+        eng_vm_unwatch(e, plan->sleep.readers, plan->sleep.count);
+        plan->sleep.count = 0;
+        if (count) {
+            eng_vm_reader_t *readers = nmo_alloc(e->host_allocator, count * sizeof(*readers),
+                                                 _Alignof(eng_vm_reader_t));
+            if (!readers) return;
+            nmo_free(e->host_allocator, plan->sleep.readers);
+            plan->sleep.readers = readers;
+            for (uint32_t i = 0; i < count; ++i) {
+                eng_vm_reader_t **head = &h->watched[slots[i]];
+                readers[i] = (eng_vm_reader_t){*head, &plan->sleep.dirty, slots[i]};
+                *head = &readers[i];
+            }
+            plan->sleep.count = count;
+        }
+        plan->sleep.keys = count != 0;
+        plan->sleep.messages = messages;
+        plan->sleep.ready = plan->active;
+    }
+    plan->sleep.keyboard = h->keyboard_epoch;
+    plan->sleep.dirty = false;
 }

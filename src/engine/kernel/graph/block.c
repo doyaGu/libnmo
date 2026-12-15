@@ -638,16 +638,36 @@ typedef struct eng_vm_decoded {
     eng_vm_reader_t readers[];
 } eng_vm_decoded_t;
 
-void eng_vm_release_decoder(nmo_engine_t *engine, eng_vm_inputs_t *map)
+bool eng_vm_reserve_readers(nmo_engine_t *e)
 {
-    eng_vm_decoded_t *d = map->decoded;
-    if (!d) return;
-    for (uint32_t i = 0; i < d->count; ++i) {
-        eng_vm_reader_t *r = &d->readers[i];
+    eng_vm_host_t *h = e->vm_host;
+    if (h->watched_count < e->params.count) {
+        eng_vm_reader_t **next = nmo_alloc_zeroed_array(e->host_allocator, e->params.count,
+                                                       sizeof(*next), _Alignof(eng_vm_reader_t *));
+        if (!next) return false;
+        if (h->watched_count) memcpy(next, h->watched, h->watched_count * sizeof(*next));
+        nmo_free(e->host_allocator, h->watched);
+        h->watched = next;
+        h->watched_count = e->params.count;
+    }
+    return true;
+}
+
+void eng_vm_unwatch(nmo_engine_t *engine, eng_vm_reader_t *readers, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; ++i) {
+        eng_vm_reader_t *r = &readers[i];
         eng_vm_reader_t **head = &engine->vm_host->watched[r->slot];
         while (*head != r) head = &(*head)->next;
         *head = r->next;
     }
+}
+
+void eng_vm_release_decoder(nmo_engine_t *engine, eng_vm_inputs_t *map)
+{
+    eng_vm_decoded_t *d = map->decoded;
+    if (!d) return;
+    eng_vm_unwatch(engine, d->readers, d->count);
     map->decoded = NULL;
     nmo_free(engine->host_allocator, d);
 }
@@ -695,15 +715,7 @@ static bool try_decode(nmo_engine_block_t *block, bool check_target, uint64_t in
     uint32_t slots[128], count = 0; /* two 64-bit masks */
     if (!watch_parameters(block, map, inputs, false, slots, &count) ||
         !watch_parameters(block, map, locals, true, slots, &count)) return false;
-    if (h->watched_count < e->params.count) {
-        eng_vm_reader_t **next = nmo_alloc_zeroed_array(e->host_allocator, e->params.count,
-                                                       sizeof(*next), _Alignof(eng_vm_reader_t *));
-        if (!next) return false;
-        if (h->watched_count) memcpy(next, h->watched, h->watched_count * sizeof(*next));
-        nmo_free(e->host_allocator, h->watched);
-        h->watched = next;
-        h->watched_count = e->params.count;
-    }
+    if (!eng_vm_reserve_readers(e)) return false;
     d = nmo_alloc(e->host_allocator, sizeof(*d) + count * sizeof(*d->readers) + size,
                   _Alignof(eng_vm_decoded_t));
     if (!d) return false;
