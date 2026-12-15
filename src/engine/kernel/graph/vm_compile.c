@@ -212,6 +212,23 @@ static bool inline_child(eng_vm_ir_t *ir, const eng_node_t *n, uint16_t slot)
     eng_param_t *src = eng_param_real_source(e, in);
     if (!n->input_count || !n->output_count) return false;
     switch (n->intrinsic) {
+    case NMO_ENGINE_INTRINSIC_SOUND_GAIN:
+    case NMO_ENGINE_INTRINSIC_SOUND_PITCH:
+    case NMO_ENGINE_INTRINSIC_SOUND_PAN: {
+        /* The legacy LOAD handler replaces the function and clears the
+           intrinsic. Neither the target nor the value may demand an op. */
+        if (!e->vm_host->set_sound_control || n->pin_count != 1 || n->input_count != 1 ||
+            n->output_count != 1 || !hot(src) || src->operation >= 0 || src->value.size != 4)
+            return false;
+        if (n->target >= 0) {
+            eng_param_t *target = eng_param_real_source(e, parameter(e, n->target));
+            if (!hot(target) || target->operation >= 0) return false;
+        }
+        uint8_t control = n->intrinsic == NMO_ENGINE_INTRINSIC_SOUND_GAIN ? NMO_ENGINE_SOUND_GAIN :
+            n->intrinsic == NMO_ENGINE_INTRINSIC_SOUND_PITCH ? NMO_ENGINE_SOUND_PITCH : NMO_ENGINE_SOUND_PAN;
+        emit(ir, (eng_ir_inst_t){.op = VM_BB_SOUND_CONTROL, .d = control, .imm = handle(src).idx});
+        return true;
+    }
     case NMO_ENGINE_INTRINSIC_CALCULATOR: {
         eng_vm_formula_t formula = {0};
         if (!src || src->array_value || src->operation >= 0 || !src->slot_plus_one ||
@@ -708,7 +725,8 @@ static void bind_plan(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
         s->bound = true;
         s->parent = graph;
         s->ordinal = (uint16_t)i;
-        if (!p->children[i].inlined || (uint8_t)p->code[p->children[i].pc] == VM_BB_GET_CELL)
+        uint8_t op = (uint8_t)p->code[p->children[i].pc];
+        if (!p->children[i].inlined || op == VM_BB_GET_CELL || op == VM_BB_SOUND_CONTROL)
             bind_inputs(e, s, &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[node]);
         if (eng_node_active(e, node)) eng_vm_note_child(e, node, true, false);
         if (eng_node_wait_msg(e, node)) eng_vm_note_child(e, node, true, true);
@@ -774,6 +792,7 @@ static bool refresh_sizes(nmo_engine_t *e, nmo_vm_proto_t *p)
         uint8_t size;
         switch ((uint8_t)ins) {
         case VM_LD_U32: case VM_LD_F32: case VM_LD_BOOL_BYTE:
+        case VM_BB_SOUND_CONTROL:
         case VM_BB_COUNTDOWN: case VM_BB_SWITCH_WORD: case VM_ST_U32: case VM_ST_F32: size = 4; break;
         case VM_BB_GET_CELL:
         case VM_BB_TEST_WORDS:

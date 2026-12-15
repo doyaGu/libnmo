@@ -681,6 +681,16 @@ begin_child:
         }
         NEXT();
     }
+    CASE(BB_SOUND_CONTROL) {
+        set_pulse(e, node_at(e, child)->first_input, 0, false);
+        set_pulse(e, node_at(e, child)->first_output, 0, true);
+        nmo_object_id_t sound = nmo_engine_block_target(&block);
+        eng_vm_reg_t value = {.u32 = eng_param_load_u32_fast(e, PARAM)};
+        if (host->set_sound_control(e, sound, (nmo_engine_sound_control_t)D, value.f32) &&
+            ENG_UNLIKELY(e->options.fail_on))
+            eng_emit(e, NMO_ENGINE_EVENT_EFFECT, child, sound, 0);
+        NEXT();
+    }
     CASE(BB_GET_CELL) {
         /* No live cell pointer crosses a callback. On a schema change or
            invalid target, the original function still sees both inputs. */

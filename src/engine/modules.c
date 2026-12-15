@@ -88,6 +88,7 @@ static const eng_object_kind_t *const builtin_kinds[] = {
 nmo_status_t eng_modules_register(nmo_engine_t *engine)
 {
     engine->builtin_operations = &eng_builtin_operations;
+    engine->vm_host->set_sound_control = nmo_engine_sound_try_set_control;
     engine->vm_host->key_down = nmo_engine_is_key_down;
     /* Added before the CK managers, so they are destroyed after them */
     for (size_t i = 0; i < sizeof(builtin_managers) / sizeof(*builtin_managers); i++) {

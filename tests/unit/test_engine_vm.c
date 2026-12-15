@@ -5,6 +5,8 @@
 #include "object/builtin/nmo_parameterin_schemas.h"
 #include "engine/nmo_engine_diagnostics.h"
 #include "engine/sdk/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_sound.h"
+#include "../../src/engine/io/audio/audio.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_operations.h"
 #include "object/builtin/nmo_parameter_schemas.h"
@@ -1282,7 +1284,58 @@ TEST(engine_vm, derived_float_subtraction_publishes_before_test)
     fixture_end(pair + 1);
 }
 
+TEST(engine_vm, wave_control_region_reads_live_words)
+{
+    engine_fixture_t pair[2];
+    nmo_object_id_t sound, controls[3];
+    const nmo_guid_t kinds[] = {NMO_GUID(0x33613f21, 0x776b185b), NMO_GUID(0x7b7c731e, 0x175b27a3),
+                                NMO_GUID(0x6a5f17af, 0x63480864)};
+    const nmo_engine_sound_control_t fields[] = {NMO_ENGINE_SOUND_GAIN, NMO_ENGINE_SOUND_PITCH, NMO_ENGINE_SOUND_PAN};
+    const float values[] = {0.75f, 1.25f, -0.0f};
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin_document(f);
+        sound = fixture_create(f, NMO_CID_WAVESOUND, "Sound");
+        f->script_id = fixture_add_script(f, "Script", &f->script_in);
+        fixture_begin_edit(f);
+        nmo_object_id_t from = f->script_in;
+        for (int j = 0; j < 3; ++j) {
+            controls[j] = fixture_block(f, kinds[j], "Control");
+            fixture_input_int(f, fixture_target(f, controls[j]), (int32_t)sound);
+            fixture_input_value(f, BLOCK_PIN(f, controls[j], 0), &values[j], sizeof(float));
+            fixture_link(f, from, BLOCK_IN(f, controls[j], 0), 0);
+            from = BLOCK_OUT(f, controls[j], 0);
+        }
+        fixture_link(f, from, BLOCK_IN(f, controls[0], 0), 1);
+        vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+    }
+    for (int round = 0; round < 2; ++round) {
+        vm_pair_step(pair);
+        if (!round) ASSERT_EQ(3u, pair->engine->vm_host->inline_calls);
+        for (int i = 0; i < 2; ++i) {
+            nmo_engine_t *e = pair[i].engine;
+            for (int j = 0; j < 3; ++j) {
+                float value;
+                ASSERT_TRUE(nmo_engine_sound_read_control(e, sound, fields[j], &value));
+                /* A nonpositive pitch is stored verbatim but plays at unity. */
+                if (fields[j] == NMO_ENGINE_SOUND_PITCH && round) {
+                    ASSERT_FLOAT_EQ(1.0f, value, 0.0f);
+                    value = eng_sound_state(e, sound)->pitch;
+                }
+                float expected = values[(j + round) % 3];
+                ASSERT_EQ(0, memcmp(&value, &expected, sizeof(float)));
+                if (round) continue;
+                nmo_engine_block_t b = {.engine = e, .node = eng_map_get(&e->node_map, controls[j])};
+                ASSERT_EQ(NMO_OK, nmo_engine_block_set_input_source_value(&b, 0, &values[(j + 1) % 3], sizeof(float)));
+            }
+        }
+    }
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_vm, wave_control_region_reads_live_words);
     REGISTER_TEST(engine_vm, idle_polls_observe_live_words_messages_and_pending_outputs);
     REGISTER_TEST(engine_vm, derived_float_subtraction_publishes_before_test);
     REGISTER_TEST(engine_vm, calculator_guards_live_text_and_reads_live_operands);

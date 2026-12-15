@@ -94,6 +94,9 @@ typedef enum nmo_engine_block_intrinsic {
     /* Get Cell with row/column inputs and success/failure outputs. */
     NMO_ENGINE_INTRINSIC_GET_CELL,
     NMO_ENGINE_INTRINSIC_CALCULATOR,
+    NMO_ENGINE_INTRINSIC_SOUND_GAIN,
+    NMO_ENGINE_INTRINSIC_SOUND_PITCH,
+    NMO_ENGINE_INTRINSIC_SOUND_PAN,
 
 } nmo_engine_block_intrinsic_t;
 

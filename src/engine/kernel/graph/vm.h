@@ -2,6 +2,7 @@
 #define ENG_KERNEL_GRAPH_VM_H
 
 #include "graph.h"
+#include "engine/sdk/nmo_engine_sound.h"
 
 #define ENG_VM_OPS(X) \
     X(ENTER_GRAPH) X(DISPATCH_NEXT) X(TAIL_JMP_CHILD) X(FIRE_OUT_ONE) X(FIRE_OUT_MULTI) \
@@ -13,7 +14,7 @@
     X(BR_NZ) X(OP_EVAL_HOST) X(COPY_SCALAR) X(BB_NOP) X(BB_BINARY_SWITCH) \
     X(BB_IDENTITY_SCALAR) X(BB_GET_DELTA_TIME) X(BB_DELAYER_STEP) X(BB_TIMER_STEP) X(BB_COUNTER_STEP) \
     X(BB_SWITCH_ON_MSG) X(CALL_SUBGRAPH) X(CALL_BB_HOST) X(BB_TEST) X(BB_KEY_EVENT) X(BB_COUNTDOWN) X(BB_SWITCH_WORD) X(BB_TEST_WORDS) X(BB_GET_CELL) \
-    X(BB_CALCULATOR)
+    X(BB_CALCULATOR) X(BB_SOUND_CONTROL)
 #define VM_ENUM(name) VM_##name,
 typedef enum eng_vm_opcode { ENG_VM_OPS(VM_ENUM) VM_OPCODE_COUNT } eng_vm_opcode_t;
 #undef VM_ENUM
@@ -140,6 +141,7 @@ typedef struct eng_vm_host {
     eng_vm_reg_stack_t vm_regs;
     uint64_t graphs, compiled, osr_exits, inline_calls, tails;
     uint64_t rebound; /* Dispatch indexes rebuilt without compiling bytecode. */
+    bool (*set_sound_control)(nmo_engine_t *, nmo_object_id_t, nmo_engine_sound_control_t, float);
     bool (*key_down)(const nmo_engine_t *engine, uint32_t key);
     void *verification;
     size_t verification_size, verification_capacity;

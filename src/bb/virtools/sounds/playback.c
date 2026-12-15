@@ -211,7 +211,13 @@ static const nmo_engine_block_desc_t playback_blocks[] = {
 
 nmo_status_t bb_virtools_register_sound_playback(nmo_engine_t *engine)
 {
-    return bb_register_blocks(engine, playback_blocks, sizeof(playback_blocks) / sizeof(playback_blocks[0]));
+    static const bb_intrinsic_t known[] = {
+        {bb_volume_control, NMO_ENGINE_INTRINSIC_SOUND_GAIN, 0},
+        {bb_pitch_control, NMO_ENGINE_INTRINSIC_SOUND_PITCH, 0},
+        {bb_panning_control, NMO_ENGINE_INTRINSIC_SOUND_PAN, 0},
+    };
+    return bb_register_intrinsics(engine, playback_blocks, sizeof(playback_blocks) / sizeof(playback_blocks[0]),
+                                  known, sizeof(known) / sizeof(known[0]));
 }
 
 nmo_status_t bb_virtools_configure_sound_callbacks(nmo_engine_t *engine)
