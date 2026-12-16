@@ -172,15 +172,19 @@ static void input_begin_frame(nmo_engine_t *engine, void *manager_state)
     eng_input_t *in = (eng_input_t *)manager_state;
     if (in == NULL || !in->attached) return;
     in->buffer_count = 0;
-    for (uint32_t key = 0; key < ENG_KEY_COUNT; key++) {
-        if (in->keys[key] != in->next_keys[key]) {
-            in->buffer[in->buffer_count].key = key;
-            in->buffer[in->buffer_count].pressed = in->next_keys[key] != 0;
-            in->buffer_count++;
+    /* Held controls are the common case. Repeats below are independent of
+       transitions and still have to be delivered on an unchanged frame. */
+    if (memcmp(in->keys, in->next_keys, sizeof(in->keys)) != 0) {
+        for (uint32_t key = 0; key < ENG_KEY_COUNT; key++) {
+            if (in->keys[key] != in->next_keys[key]) {
+                in->buffer[in->buffer_count].key = key;
+                in->buffer[in->buffer_count].pressed = in->next_keys[key] != 0;
+                in->buffer_count++;
+            }
         }
+        if (engine->vm_host) ++engine->vm_host->keyboard_epoch;
+        memcpy(in->keys, in->next_keys, sizeof(in->keys));
     }
-    if (in->buffer_count && engine->vm_host) ++engine->vm_host->keyboard_epoch;
-    memcpy(in->keys, in->next_keys, sizeof(in->keys));
     for (uint32_t i = 0; i < in->repeat_count && in->buffer_count < ENG_KEY_COUNT; i++) {
         in->buffer[in->buffer_count++] = (eng_key_event_t){.key = in->repeats[i], .pressed = true};
     }
