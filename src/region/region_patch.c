@@ -16,8 +16,12 @@ enum {
     TILE = LINE * 64,
     STACK_TILES = 256,
     FAST_STORAGE_ALLOWANCE = 40 * 1024,
-    FAST_PHYSICS_LIMIT = 80 * 1024,
-    FAST_PHYSICS_ACCELERATION = 16
+    /* Large, active IVP worlds commonly produce 100-115 KiB blocks.
+     * Keep their first pass, but still cap storage for sparse outliers. */
+    FAST_PHYSICS_LIMIT = 128 * 1024,
+    FAST_ENGINE_LIMIT = 256 * 1024,
+    FAST_ENGINE_ACCELERATION = 12,
+    FAST_SIZE_DIVISOR = 3
 };
 
 /* IVP exports aligned structures. Search one 8-byte word per probe, then
@@ -50,10 +54,13 @@ static int compress_physics_lines(const unsigned char *src, size_t size,
     while (pos + 2 * WORD <= size) {
         uint64_t word = physics_word(src + pos);
         unsigned hash = (unsigned)((word * UINT64_C(11400714819323198485)) >> (64 - HASH_BITS));
-        size_t ref = (size_t)positions[hash] * WORD;
+        /* Subtract word positions modulo 65536, then check the actual
+         * bytes. A stale entry may alias a nearer word after wrapping, but
+         * its distance never exceeds pos and zero is not a valid match. */
+        size_t offset = (uint16_t)(pos / WORD - positions[hash]) * WORD;
         positions[hash] = (uint16_t)(pos / WORD);
-        size_t offset = pos - ref;
-        if (offset > UINT16_MAX || physics_word(src + ref) != word) {
+        size_t ref = pos - offset;
+        if (!offset || offset > UINT16_MAX || physics_word(src + ref) != word) {
             pos += WORD;
             continue;
         }
@@ -308,13 +315,19 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
          * the normal search instead of inflating the retained frontier. Both
          * encoders produce the same LZ4 block format. */
         int bytes = 0;
-        if (policy == NMO_PATCH_PREFER_RAW) {
-            int limit = bound < FAST_PHYSICS_LIMIT ? bound : FAST_PHYSICS_LIMIT;
-            if (used <= 8u * (UINT16_MAX + 1u))
+        if (policy != NMO_PATCH_COMPACT) {
+            /* On large branches the fixed budget alone would almost
+             * always discard the first pass. Accept a larger block only
+             * if it still removes at least two thirds of the input. */
+            int budget = policy == NMO_PATCH_PREFER_RAW ? FAST_PHYSICS_LIMIT : FAST_ENGINE_LIMIT;
+            int scaled = (int)used / FAST_SIZE_DIVISOR;
+            if (budget < scaled) budget = scaled;
+            int limit = bound < budget ? bound : budget;
+            if (policy == NMO_PATCH_PREFER_RAW)
                 bytes = compress_physics_lines(raw, used, (unsigned char *)compressed, (size_t)limit);
             else
                 bytes = LZ4_compress_fast((const char *)raw, compressed, (int)used, limit,
-                                          FAST_PHYSICS_ACCELERATION);
+                                          FAST_ENGINE_ACCELERATION);
         }
         if (!bytes)
             bytes = LZ4_compress_default((const char *)raw, compressed, (int)used, bound);

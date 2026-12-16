@@ -138,7 +138,7 @@ TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compression_fallb
 }
 
 TEST(memory_region, physics_word_matches_survive_partial_tails_and_window_wrap) {
-    enum { CAPACITY = 512 * 1024 + 1 };
+    enum { CAPACITY = 1024 * 1024 + 17 };
     unsigned char *base = calloc(1, CAPACITY), *target = malloc(CAPACITY), *copy = malloc(CAPACITY);
     ASSERT_NOT_NULL(base);
     ASSERT_NOT_NULL(target);
@@ -171,35 +171,50 @@ TEST(memory_region, physics_word_matches_survive_partial_tails_and_window_wrap) 
     free(base);
 }
 
-TEST(memory_region, large_physics_patch_retries_compression_without_losing_lines) {
-    /* Half of each tile is noise. The compressed patch cannot fit in the
-     * fast output budget, but normal compression still saves nearly half. */
-    enum { SIZE = 256 * 1024 };
-    unsigned char *base = calloc(1, SIZE), *target = malloc(SIZE), *rebuilt = malloc(SIZE);
+static void check_large_patch(nmo_patch_policy_t policy, size_t size, size_t limit) {
+    /* Half of each tile is noise. Exercise both sides of the fast output
+     * budget and require lossless decoding after the scratch is reused. */
+    unsigned char *base = calloc(1, size), *target = malloc(size), *rebuilt = malloc(size);
     ASSERT_NOT_NULL(base);
     ASSERT_NOT_NULL(target);
     ASSERT_NOT_NULL(rebuilt);
     uint32_t seed = 1;
-    for (size_t i = 0; i < SIZE; ++i) {
+    for (size_t i = 0; i < size; ++i) {
         seed = seed * 1664525u + 1013904223u;
         target[i] = i % 4096 < 2048 ? (unsigned char)(seed >> 24) : 17;
     }
     nmo_checkpoint_buffer_t raw = {0}, compressed = {0};
     nmo_region_patch_t patch = {0};
     ASSERT_TRUE(nmo_region_patch_encode_with_scratch(
-        &patch, base, SIZE, target, SIZE, NULL, 0, 0, NMO_PATCH_PREFER_RAW, &raw, &compressed));
+        &patch, base, size, target, size, NULL, 0, 0, policy, &raw, &compressed));
     ASSERT_EQ(NMO_REGION_PATCH_LZ4, patch.encoding);
-    ASSERT_TRUE(patch.stored_size > 80 * 1024 && patch.stored_size < SIZE);
+    ASSERT_TRUE(patch.stored_size < size);
+    if (size / 2 < limit)
+        ASSERT_TRUE(patch.stored_size < limit);
+    else
+        ASSERT_TRUE(patch.stored_size > limit);
     memset(raw.data, 0, raw.capacity);
-    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&patch, SIZE, SIZE, &raw));
-    nmo_region_patch_apply(&patch, &raw, rebuilt, SIZE);
-    ASSERT_EQ(0, memcmp(rebuilt, target, SIZE));
+    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&patch, size, size, &raw));
+    nmo_region_patch_apply(&patch, &raw, rebuilt, size);
+    ASSERT_EQ(0, memcmp(rebuilt, target, size));
     nmo_region_patch_free(&patch);
     free(raw.data);
     free(compressed.data);
     free(base);
     free(target);
     free(rebuilt);
+}
+
+TEST(memory_region, large_physics_patch_retries_compression_without_losing_lines) {
+    check_large_patch(NMO_PATCH_PREFER_RAW, 192 * 1024, 128 * 1024);
+    check_large_patch(NMO_PATCH_PREFER_RAW, 256 * 1024, 128 * 1024);
+    check_large_patch(NMO_PATCH_PREFER_RAW, 768 * 1024, 256 * 1024);
+}
+
+TEST(memory_region, large_engine_patch_retries_compression_without_losing_lines) {
+    check_large_patch(NMO_PATCH_PREFER_WORDS, 256 * 1024, 256 * 1024);
+    check_large_patch(NMO_PATCH_PREFER_WORDS, 512 * 1024, 256 * 1024);
+    check_large_patch(NMO_PATCH_PREFER_WORDS, 960 * 1024, 320 * 1024);
 }
 
 TEST(memory_region, word_encoding_checks_every_control_and_literal_tail) {
@@ -596,6 +611,7 @@ REGISTER_TEST(memory_region, patch_handles_empty_images_and_rejects_corrupt_payl
 REGISTER_TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compression_fallback);
 REGISTER_TEST(memory_region, physics_word_matches_survive_partial_tails_and_window_wrap);
 REGISTER_TEST(memory_region, large_physics_patch_retries_compression_without_losing_lines);
+REGISTER_TEST(memory_region, large_engine_patch_retries_compression_without_losing_lines);
 REGISTER_TEST(memory_region, word_encoding_checks_every_control_and_literal_tail);
 REGISTER_TEST(memory_region, sparse_patch_switches_siblings_with_different_watermarks);
 REGISTER_TEST(memory_region, arbitrary_writes_rollback_after_saved_and_unsaved_transitions);
