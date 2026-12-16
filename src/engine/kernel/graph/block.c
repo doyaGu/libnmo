@@ -686,6 +686,15 @@ static bool watch_parameters(const nmo_engine_block_t *b, const eng_vm_inputs_t 
         } else {
             if (i >= map->count) return false;
             source = map->source[i];
+            if (source.idx == ENG_HANDLE_NULL) {
+                /* An unconnected input has no slot to watch. Its default
+                   stays valid until a topology change drops this binding.
+                   A failed fast binding alone is not enough: computed
+                   inputs, arrays and shared chains still need resolution. */
+                const eng_param_t *pin = eng_block_pin(b, (int)i);
+                if (pin && pin->kind == ENG_PARAM_INPUT && pin->source < 0) continue;
+                return false;
+            }
         }
         if (source.idx >= e->params.count ||
             eng_param_size_tag(e, source) > sizeof(eng_param_hot_slot_t)) return false;

@@ -1160,6 +1160,63 @@ static int decode_block(nmo_engine_block_t *b)
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 
+TEST(engine_runtime_opt, decoder_reuses_unconnected_defaults_until_rebinding)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    nmo_object_id_t id = fixture_block(&f, GUID_NOP, "Optional input"), local, pin;
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, id, 0), 0);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Setting", &local));
+    for (int i = 0; i < 2; ++i)
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, id, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                        CKPGUID_INT, "Optional", &pin));
+    fixture_commit_bare(&f, NULL);
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Decode", .function = decode_block};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(f.engine, &desc, NMO_ENGINE_BLOCK_CHECKPOINT_SAFE));
+    uint32_t value = 17;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &value, sizeof(value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    resumed_decodes = decode_count = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, decode_count);
+    ASSERT_EQ(1u, resumed_decodes);
+    ASSERT_EQ(0u, decoded_words[0]);
+    ASSERT_EQ(value, decoded_words[1]);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &cp));
+#endif
+    value = 23;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &value, sizeof(value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(2u, decode_count);
+    ASSERT_EQ(0u, decoded_words[0]);
+    ASSERT_EQ(value, decoded_words[1]);
+
+    /* Simulate a topology edit that connects the optional pin. */
+    eng_param_t *params = NMO_ARRAY_DATA(eng_param_t, &f.engine->params);
+    int32_t input = eng_map_get(&f.engine->param_map, pin);
+    int32_t source = eng_map_get(&f.engine->param_map, local);
+    ASSERT_TRUE(input >= 0 && source >= 0);
+    params[input].source = source;
+    eng_bump_vm_epoch(f.engine);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(value, decoded_words[0]);
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(0u, decoded_words[0]);
+    ASSERT_EQ(17u, decoded_words[1]);
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+    fixture_end(&f);
+}
+
 TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_restore)
 {
     engine_fixture_t f;
@@ -1459,6 +1516,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_runtime_opt, nested_scalar_exit_forwards_only_the_matching_slot);
     REGISTER_TEST(engine_runtime_opt, nested_static_regions_resume_each_parent_once_on_invalidation);
     REGISTER_TEST(engine_runtime_opt, decoder_invalidates_only_readers_of_the_written_slot);
+    REGISTER_TEST(engine_runtime_opt, decoder_reuses_unconnected_defaults_until_rebinding);
     REGISTER_TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_restore);
     REGISTER_TEST(engine_runtime_opt, listener_group_requires_state_and_wakes_on_pending_output);
     REGISTER_TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_color_input);
