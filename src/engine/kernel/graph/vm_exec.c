@@ -558,27 +558,6 @@ static inline void account_word(nmo_engine_t *e, uint32_t graph, const eng_vm_pl
     e->block_executions += sub->accounting.blocks;
 }
 
-/* Fuse an armed nested program into the calling region. Its cold path
-   has already proved the entire group and projected it to one word.
-   Parent output routing stays live, including external pulses. */
-static inline bool fold_sleep(nmo_engine_t *e, uint32_t graph, const eng_vm_plan_t *sub)
-{
-    uint64_t set = sub->sleep.ready;
-    if (!set || set != sub->active || sub->sleep.dirty ||
-        sub->accounting.ready != set || !sub->accounting.nodes ||
-        sub->active_count || sub->pulses || sub->pulse_count || sub->scan_links ||
-        sub->sleep.iterations - 1 > (uint32_t)e->options.max_iterations ||
-        (sub->sleep.keys && sub->sleep.keyboard != e->vm_host->keyboard_epoch) ||
-        (sub->sleep.messages && e->messages.received.count) ||
-        eng_count_executions(e) || e->options.fail_on || e->options.max_iterations < 0 ||
-        e->failed || e->shutdown_requested || node_at(e, graph)->delayed_count ||
-        !eng_node_active(e, graph)) return false;
-    account_word(e, graph, sub);
-    e->vm_host->inline_calls += sub->sleep.iterations;
-    node_at(e, graph)->stack_count = 0;
-    return true;
-}
-
 static int run(eng_vm_frame_t *f, uint32_t base)
 {
     nmo_engine_t *e = f->e;
@@ -1055,8 +1034,7 @@ call_child:
         if (OP == VM_CALL_SUBGRAPH) {
             eng_vm_plan_t *sub = host->vm_cache[child].plan;
             if (sub && !sub->running && eng_vm_valid(e, &sub->proto)) {
-                if (fold_sleep(e, child, sub) ||
-                    (!(sub->active & ~sub->sleepers) && defer_graph(e, child, sub))) {
+                if (!(sub->active & ~sub->sleepers) && defer_graph(e, child, sub)) {
                     ++host->graphs;
                     if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
                     if (!node_at(e, child)->output_count) goto dispatch_next;
@@ -1394,6 +1372,18 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
            Execution statistics and CK stack bits are still observable. */
         e->vm_host->inline_calls += plan->sleep.iterations;
         account_polls(e, graph, plan, 0);
+    } else if (ready && ready == plan->tick.ready) {
+        /* bind_plan proved this single countdown's input and output pins
+           fit one bitmap word. Use that projection at both call sites;
+           after restore the binding is rebuilt before entering here.
+           Never cache the counter itself: another script may alias it. */
+        if (eng_bitmap_word(&e->hot.io_active_bits, plan->tick.first) & plan->tick.controls)
+            return false;
+        uint32_t left = eng_param_load_u32_fast(e, plan->tick.slot);
+        if (left <= 1 || left > INT32_MAX) return false;
+        ++e->vm_host->inline_calls;
+        account_polls(e, graph, plan, 0);
+        eng_param_store_u32_fast(e, plan->tick.slot, left - 1);
     } else if (ready & ~p->polls) {
         if (ready & (ready - 1)) return false;
         const eng_vm_child_t *c = &p->children[low_bit(ready)];
@@ -1525,25 +1515,6 @@ static int run_host_leaf(nmo_engine_t *e, uint32_t graph, const eng_vm_plan_t *p
     return eng_execute_graph_resume(e, graph, 1, true);
 }
 
-/* Fuse a recurring countdown into root dispatch after a regular pass
-   established its projection. Later scripts may alias the local word. */
-static inline bool tick_root(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *sub)
-{
-    if (!sub->tick.ready || sub->tick.ready != sub->active || sub->active_count ||
-        sub->accounting.ready != sub->active || !sub->accounting.nodes ||
-        sub->pulses || sub->pulse_count || sub->scan_links || eng_count_executions(e) ||
-        e->options.fail_on || e->options.max_iterations < 0 || e->failed || e->shutdown_requested ||
-        node_at(e, graph)->delayed_count || !eng_node_active(e, graph) ||
-        (eng_bitmap_word(&e->hot.io_active_bits, sub->tick.first) & sub->tick.controls)) return false;
-    uint32_t left = eng_param_load_u32_fast(e, sub->tick.slot);
-    if (left <= 1 || left > INT32_MAX) return false;
-    account_word(e, graph, sub);
-    ++e->vm_host->inline_calls;
-    eng_param_store_u32_fast(e, sub->tick.slot, left - 1);
-    node_at(e, graph)->stack_count = 0;
-    return true;
-}
-
 bool eng_vm_execute(nmo_engine_t *e, int32_t index, int *result)
 {
     if (!e->vm_host || e->trace || e->profile.enabled ||
@@ -1563,8 +1534,7 @@ bool eng_vm_execute(nmo_engine_t *e, int32_t index, int *result)
     if (ENG_UNLIKELY(!plan || plan->running || !eng_vm_valid(e, &plan->proto)))
         plan = eng_vm_compile(e, (uint32_t)index);
     if (!plan) return false;
-    if (tick_root(e, (uint32_t)index, plan) ||
-        (!(plan->active & ~plan->sleepers) && defer_graph(e, (uint32_t)index, plan))) {
+    if (!(plan->active & ~plan->sleepers) && defer_graph(e, (uint32_t)index, plan)) {
         ++h->graphs;
         *result = e->failed ? NMO_ENGINE_BR_BEHAVIORERROR : NMO_ENGINE_BR_OK;
         return true;

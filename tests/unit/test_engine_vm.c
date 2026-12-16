@@ -586,6 +586,9 @@ TEST(engine_vm, countdown_defers_only_without_input_pulses)
     for (int i = 0; i < 2; ++i) {
         engine_fixture_t *f = &pair[i];
         fixture_begin(f);
+#ifdef NMO_HAS_CHECKPOINTS
+        f->region_capacity = 8u * 1024u * 1024u;
+#endif
         block = fixture_block(f, NMO_GUID(0x2a2a63ca, 0x00826175), "Countdown");
         for (int pos = 0; pos < 8; ++pos) fixture_input_int(f, BLOCK_PIN(f, block, pos), 0);
         vm_start(f, i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
@@ -602,6 +605,11 @@ TEST(engine_vm, countdown_defers_only_without_input_pulses)
     ASSERT_EQ(65, value);
     uint32_t root = (uint32_t)eng_map_get(&pair->engine->node_map, pair->script_id);
     ASSERT_TRUE(pair->engine->vm_host->vm_cache[root].plan->sleepers != 0);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *saved[2] = {NULL, NULL};
+    for (int i = 0; i < 2; ++i)
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(pair[i].engine, 0, &saved[i]));
+#endif
     for (int i = 0; i < 2; ++i) {
         int32_t edit = 4;
         ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(pair[i].engine, delay, &edit, sizeof(edit)));
@@ -620,6 +628,17 @@ TEST(engine_vm, countdown_defers_only_without_input_pulses)
     ASSERT_EQ(3, value);
     ASSERT_TRUE(nmo_engine_io_is_active(pair->engine, BLOCK_IN(pair, block, 0)));
     ASSERT_FALSE(nmo_engine_behavior_is_active(pair->engine, block));
+#ifdef NMO_HAS_CHECKPOINTS
+    /* Restore after editing the aliased counter and waking both pins.
+       The next tick must use the restored value and rebuilt bindings. */
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(pair[i].engine, saved[i]));
+        nmo_engine_checkpoint_destroy(saved[i]);
+    }
+    vm_pair_step(pair);
+    read_value(pair, delay, &value, sizeof(value));
+    ASSERT_EQ(64, value);
+#endif
     fixture_end(pair);
     fixture_end(pair + 1);
 }
