@@ -15,7 +15,9 @@ enum {
     LINE = NMO_REGION_PATCH_LINE,
     TILE = LINE * 64,
     STACK_TILES = 256,
-    FAST_STORAGE_ALLOWANCE = 40 * 1024
+    FAST_STORAGE_ALLOWANCE = 40 * 1024,
+    FAST_PHYSICS_LIMIT = 80 * 1024,
+    FAST_PHYSICS_ACCELERATION = 16
 };
 
 static size_t span_at(size_t size, size_t offset, size_t limit) {
@@ -221,7 +223,18 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
         if (!ensure_buffer(comp_buf, lz4_offset + (size_t)bound))
             goto done;
         char *compressed = (char *)(comp_buf->data + lz4_offset);
-        int bytes = LZ4_compress_default((const char *)raw, compressed, (int)used, bound);
+        /* Physics snapshots are taken at every retained search branch. Bound
+         * the fast encoder's output so a large or sparse image falls back to
+         * the normal search instead of inflating the retained frontier. Both
+         * encoders produce the same LZ4 block format. */
+        int bytes = 0;
+        if (policy == NMO_PATCH_PREFER_RAW) {
+            int limit = bound < FAST_PHYSICS_LIMIT ? bound : FAST_PHYSICS_LIMIT;
+            bytes = LZ4_compress_fast((const char *)raw, compressed, (int)used, limit,
+                                      FAST_PHYSICS_ACCELERATION);
+        }
+        if (!bytes)
+            bytes = LZ4_compress_default((const char *)raw, compressed, (int)used, bound);
         if (have_words && bytes > 0 && (size_t)bytes < used &&
             word_size <= (size_t)bytes + FAST_STORAGE_ALLOWANCE) {
             unsigned char *words = malloc(word_size);
