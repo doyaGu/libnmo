@@ -1485,6 +1485,31 @@ static bool run_control_world(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_eng
     return ok;
 }
 
+/* Observe the same world-local clock and cells the Gameplay_Energy graph
+ * uses. No host-side counters need to be captured or undone at a fork. */
+static bool run_control_energy(yyjson_mut_doc *doc, yyjson_mut_val *play, nmo_engine_t *engine)
+{
+    const nmo_object_id_t id = nmo_engine_object_named(engine, "Energy", NMO_CID_DATAARRAY);
+    float elapsed;
+    if (!id || !nmo_bb_terratools_elapsed_ms(engine, &elapsed)) return true;
+    static const int columns[] = {0, 1, 5};
+    static const char *const names[] = {"Points", "Lifes", "LifeBonus"};
+    int32_t values[3];
+    for (int i = 0; i < 3; ++i) {
+        const char *name = nmo_engine_array_column_name(engine, id, columns[i]);
+        nmo_engine_cell_t cell;
+        if (!name || strcmp(name, names[i]) != 0 ||
+            nmo_engine_array_get_cell(engine, id, 0, columns[i], &cell) != NMO_OK ||
+            cell.type != CKARRAYTYPE_INT) return true;
+        values[i] = (int32_t)cell.value;
+    }
+    yyjson_mut_val *energy = yyjson_mut_obj_add_obj(doc, play, "energy");
+    return energy && yyjson_mut_obj_add_real(doc, energy, "elapsed_ms", elapsed) &&
+           yyjson_mut_obj_add_int(doc, energy, "points", values[0]) &&
+           yyjson_mut_obj_add_int(doc, energy, "lives", values[1]) &&
+           yyjson_mut_obj_add_int(doc, energy, "life_bonus", values[2]);
+}
+
 static bool run_snapshot_fields(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_engine_t *engine,
                                 const run_args_t *args, const run_state_t *state,
                                 const run_control_t *control, const run_steer_t *steer, const float *view)
@@ -1503,6 +1528,8 @@ static bool run_snapshot_fields(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_e
          yyjson_mut_obj_add_uint(doc, gameplay, "death_frame", state->progress.gameplay.death_frame) &&
          yyjson_mut_obj_add_uint(doc, gameplay, "checkpoints", state->progress.gameplay.checkpoints) &&
          yyjson_mut_obj_add_bool(doc, gameplay, "finished", state->progress.gameplay.finished);
+    if (ok && args->observe_arrays && strcmp(args->observe_arrays, "Energy") == 0)
+        ok = run_control_energy(doc, gameplay, engine);
     if (ok && control->has_grounded) {
         yyjson_mut_val *grounded = yyjson_mut_obj_add_arr(doc, gameplay, "grounded");
         ok = grounded != NULL;
@@ -2839,7 +2866,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
         {"--pool-cache", NULL, NMO_OPT_UINT,
          "Maximum resident children per parallel worker, excluding the pinned root (default 128)"},
         {"--observe", NULL, NMO_OPT_STRING, "Report final world matrices of named entities: NAME,NAME,..."},
-        {"--observe-array", NULL, NMO_OPT_STRING, "Report the final cells of named data arrays: NAME,NAME,..."},
+        {"--observe-array", NULL, NMO_OPT_STRING, "Report final array cells: NAME,NAME,... (Energy alone also reports control timing and score)"},
         {"--record-uses", NULL, NMO_OPT_STRING,
          "Write what blocks did at run time (messages sent and received, arrays their targets "
          "held) to a Lua file, by block path, for Model:annotate()"},

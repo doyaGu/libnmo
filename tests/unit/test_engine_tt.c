@@ -1,4 +1,5 @@
 #include "engine_fixture.h"
+#include "bb/nmo_bb_terratools.h"
 
 #include "engine/nmo_engine_render.h"
 #include "type/nmo_type_guids.h"
@@ -1041,7 +1042,12 @@ TEST(engine_tt, inactive_time_manager_preserves_timer_and_get_time_writes_zero)
     ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, timer_fn(&timer_block));
     nmo_engine_block_activate_output(&timer_block, 1, false);
 
+    float observed = 0.0f;
+    ASSERT_TRUE(nmo_bb_terratools_elapsed_ms(f.engine, &observed));
+    ASSERT_FLOAT_EQ(31.0f, observed, 0.0f);
     ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, manager, false));
+    ASSERT_FALSE(nmo_bb_terratools_elapsed_ms(f.engine, &observed));
+    ASSERT_FLOAT_EQ(31.0f, observed, 0.0f);
     const float sentinel = 73.0f;
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, elapsed, &sentinel, sizeof(sentinel)));
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, time, &sentinel, sizeof(sentinel)));
@@ -1169,6 +1175,9 @@ TEST(engine_tt, replaced_time_manager_preserves_each_clock_and_routes_timer_outp
         }
         read_value(&f, elapsed, &value, sizeof(value));
         ASSERT_FLOAT_EQ(times[phase] + 5.0f, value, 0.0f);
+        // A paused timer's output pin may advance while its manager clock stays frozen.
+        ASSERT_TRUE(nmo_bb_terratools_elapsed_ms(f.engine, &value));
+        ASSERT_FLOAT_EQ(phase == 1 ? 75.0f : 31.0f, value, 0.0f);
         ASSERT_FLOAT_EQ(31.0f, a->clock.elapsed, 0.0f);
         ASSERT_FALSE(a->clock.running);
     }

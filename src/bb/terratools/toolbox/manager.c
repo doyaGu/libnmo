@@ -1,6 +1,7 @@
 /** @file manager.c TT Toolbox and TT Time Manager state, residency and motor settings. */
 
 #include "toolbox_manager.h"
+#include "bb/nmo_bb_terratools.h"
 
 #include "core/nmo_allocator.h"
 #include "engine/nmo_engine_render.h"
@@ -123,6 +124,15 @@ tt_clock_t *tt_clock_active(nmo_engine_t *runtime)
     const tt_time_service_t *provider = (const tt_time_service_t *)
         nmo_engine_active_manager_service(runtime, TT_TIME_MANAGER_GUID, &state);
     return provider != NULL ? provider->clock(state) : NULL;
+}
+
+bool nmo_bb_terratools_elapsed_ms(nmo_engine_t *engine, float *elapsed)
+{
+    if (!engine || !elapsed) return false;
+    const tt_clock_t *clock = tt_clock_active(engine);
+    if (!clock) return false;
+    *elapsed = tt_clock_elapsed(clock);
+    return true;
 }
 
 void tt_clock_reset(tt_clock_t *clock)
