@@ -20,6 +20,86 @@ enum {
     FAST_PHYSICS_ACCELERATION = 16
 };
 
+/* IVP exports aligned structures. Search one 8-byte word per probe, then
+ * extend into the preceding literal to catch fields starting between words.
+ * Emit an ordinary LZ4 block, with no dictionary or state shared by images.
+ * Offsets are measured in bytes on the wire and in words in the hash table. */
+static inline uint64_t physics_word(const unsigned char *p) {
+    uint64_t value;
+    memcpy(&value, p, sizeof(value));
+    return value;
+}
+
+static unsigned char *write_length(unsigned char *dst, size_t extra) {
+    while (extra >= 255) {
+        *dst++ = 255;
+        extra -= 255;
+    }
+    *dst++ = (unsigned char)extra;
+    return dst;
+}
+
+static int compress_physics_lines(const unsigned char *src, size_t size,
+                                  unsigned char *dst, size_t limit) {
+    enum { HASH_BITS = 13, WORD = 8 };
+    uint16_t positions[1u << HASH_BITS] = {0};
+    unsigned char *out = dst, *end = dst + limit;
+    size_t anchor = 0, pos = WORD;
+    /* A match starts at least 16 bytes from the end. Leave at least 8
+     * trailing literals, including for an unaligned final partial line. */
+    while (pos + 2 * WORD <= size) {
+        uint64_t word = physics_word(src + pos);
+        unsigned hash = (unsigned)((word * UINT64_C(11400714819323198485)) >> (64 - HASH_BITS));
+        size_t ref = (size_t)positions[hash] * WORD;
+        positions[hash] = (uint16_t)(pos / WORD);
+        size_t offset = pos - ref;
+        if (offset > UINT16_MAX || physics_word(src + ref) != word) {
+            pos += WORD;
+            continue;
+        }
+        size_t length = WORD;
+        while (pos + length + 2 * WORD <= size &&
+               physics_word(src + pos + length) == physics_word(src + ref + length))
+            length += WORD;
+
+        size_t back = 0;
+        if (pos - anchor >= WORD && ref >= WORD) {
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+            uint64_t diff = physics_word(src + pos - WORD) ^ physics_word(src + ref - WORD);
+            back = diff ? (size_t)__builtin_clzll(diff) / 8 : WORD;
+#else
+            while (back < WORD && src[pos - back - 1] == src[ref - back - 1])
+                ++back;
+#endif
+        }
+        size_t literals = pos - anchor - back;
+        size_t match = length + back - 4; /* LZ4 stores match length minus four. */
+        /* Token, two offset bytes, and at most one extra byte per
+         * extended length in addition to its full runs of 255. */
+        if ((size_t)(end - out) < literals + 5 + (literals + match) / 255)
+            return 0;
+        *out++ = (unsigned char)(((literals < 15 ? literals : 15) << 4) |
+                                 (match < 15 ? match : 15));
+        if (literals >= 15) out = write_length(out, literals - 15);
+        if (literals) {
+            memcpy(out, src + anchor, literals);
+            out += literals;
+        }
+        *out++ = (unsigned char)offset;
+        *out++ = (unsigned char)(offset >> 8);
+        if (match >= 15) out = write_length(out, match - 15);
+        pos += length;
+        anchor = pos;
+    }
+    size_t tail = size - anchor;
+    if ((size_t)(end - out) < tail + 2 + tail / 255)
+        return 0;
+    *out++ = (unsigned char)((tail < 15 ? tail : 15) << 4);
+    if (tail >= 15) out = write_length(out, tail - 15);
+    memcpy(out, src + anchor, tail);
+    return (int)(out + tail - dst);
+}
+
 static size_t span_at(size_t size, size_t offset, size_t limit) {
     if (offset >= size)
         return 0;
@@ -230,8 +310,11 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
         int bytes = 0;
         if (policy == NMO_PATCH_PREFER_RAW) {
             int limit = bound < FAST_PHYSICS_LIMIT ? bound : FAST_PHYSICS_LIMIT;
-            bytes = LZ4_compress_fast((const char *)raw, compressed, (int)used, limit,
-                                      FAST_PHYSICS_ACCELERATION);
+            if (used <= 8u * (UINT16_MAX + 1u))
+                bytes = compress_physics_lines(raw, used, (unsigned char *)compressed, (size_t)limit);
+            else
+                bytes = LZ4_compress_fast((const char *)raw, compressed, (int)used, limit,
+                                          FAST_PHYSICS_ACCELERATION);
         }
         if (!bytes)
             bytes = LZ4_compress_default((const char *)raw, compressed, (int)used, bound);

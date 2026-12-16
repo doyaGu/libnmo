@@ -137,6 +137,40 @@ TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compression_fallb
     free(compressed.data);
 }
 
+TEST(memory_region, physics_word_matches_survive_partial_tails_and_window_wrap) {
+    enum { CAPACITY = 512 * 1024 + 1 };
+    unsigned char *base = calloc(1, CAPACITY), *target = malloc(CAPACITY), *copy = malloc(CAPACITY);
+    ASSERT_NOT_NULL(base);
+    ASSERT_NOT_NULL(target);
+    ASSERT_NOT_NULL(copy);
+    /* Repeated words with varying literal prefixes, runs longer than 255,
+     * and a second copy of a prefix beyond the 16-bit offset window. */
+    for (size_t i = 0; i < CAPACITY; ++i) {
+        size_t k = i % 4096;
+        target[i] = k < 257 ? (unsigned char)(1 + k % 251) : 23;
+        if (k == 310 + (i / 4096) % 8) target[i] = (unsigned char)(i / 4096);
+    }
+    nmo_checkpoint_buffer_t raw = {0}, compressed = {0};
+    for (size_t tail = 0; tail <= 16; ++tail) {
+        size_t size = CAPACITY - tail;
+        nmo_region_patch_t patch = {0};
+        ASSERT_TRUE(nmo_region_patch_encode_with_scratch(
+            &patch, base, size, target, size, NULL, 0, 0, NMO_PATCH_PREFER_RAW, &raw, &compressed));
+        ASSERT_EQ(NMO_REGION_PATCH_LZ4, patch.encoding);
+        memset(raw.data, 0, raw.capacity);
+        memset(copy, 0, size);
+        ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&patch, size, size, &raw));
+        nmo_region_patch_apply(&patch, &raw, copy, size);
+        ASSERT_EQ(0, memcmp(copy, target, size));
+        nmo_region_patch_free(&patch);
+    }
+    free(compressed.data);
+    free(raw.data);
+    free(copy);
+    free(target);
+    free(base);
+}
+
 TEST(memory_region, large_physics_patch_retries_compression_without_losing_lines) {
     /* Half of each tile is noise. The compressed patch cannot fit in the
      * fast output budget, but normal compression still saves nearly half. */
@@ -560,6 +594,7 @@ REGISTER_TEST(memory_region, first_child_and_sparse_dirty_groups_restore_every_b
 REGISTER_TEST(memory_region, tracking_a_small_root_releases_the_previous_overlay);
 REGISTER_TEST(memory_region, patch_handles_empty_images_and_rejects_corrupt_payloads);
 REGISTER_TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compression_fallback);
+REGISTER_TEST(memory_region, physics_word_matches_survive_partial_tails_and_window_wrap);
 REGISTER_TEST(memory_region, large_physics_patch_retries_compression_without_losing_lines);
 REGISTER_TEST(memory_region, word_encoding_checks_every_control_and_literal_tail);
 REGISTER_TEST(memory_region, sparse_patch_switches_siblings_with_different_watermarks);
