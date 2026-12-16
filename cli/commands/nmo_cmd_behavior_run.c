@@ -815,11 +815,40 @@ static void run_count_unknown(run_state_t *state, nmo_object_id_t id, const nmo_
     };
 }
 
+static void run_pickup_message(run_state_t *state, const nmo_engine_event_t *event, const char *message)
+{
+    const bool life = strcmp(message, "Life_Up") == 0;
+    const bool piece = strcmp(message, "Extrapoint_Pieces") == 0;
+    if (!life && !piece && strcmp(message, "Extrapoint_Hit") != 0) return;
+    run_gameplay_t *g = &state->progress.gameplay;
+    const nmo_object_id_t owner = nmo_engine_behavior_owner(state->engine, event->behavior_id);
+    float m[16];
+    if (!owner || !nmo_engine_entity_world_matrix(state->engine, owner, m)) {
+        g->pickup_overflow = true;
+        return;
+    }
+    for (unsigned i = 0; i < g->pickup_count; ++i) {
+        run_pickup_t *p = &g->pickups[i];
+        if (p->life != life || p->x != m[12] || p->y != m[13] || p->z != m[14]) continue;
+        /* Life_Up is sent to two receivers. Count it once. */
+        if (piece && p->pieces < 6) ++p->pieces;
+        else if (!life) g->pickup_overflow = true;
+        return;
+    }
+    if (piece || g->pickup_count == RUN_MAX_PICKUPS) {
+        g->pickup_overflow = true;
+        return;
+    }
+    g->pickups[g->pickup_count++] = (run_pickup_t){m[12], m[13], m[14], life, 0};
+}
+
 static void run_gameplay_trace(const nmo_engine_event_t *event, void *user_data)
 {
     run_state_t *state = user_data;
     if (event->kind == NMO_ENGINE_EVENT_MESSAGE_SENT) {
         const char *message = nmo_engine_message_type_name(state->engine, event->result);
+        if (message && state->args->observe_arrays && strcmp(state->args->observe_arrays, "Energy") == 0)
+            run_pickup_message(state, event, message);
         if (message != NULL && strcmp(message, "Ball Off") == 0) {
             state->progress.gameplay.deaths++;
             state->progress.gameplay.death_frame = event->frame;
@@ -1510,6 +1539,22 @@ static bool run_control_energy(yyjson_mut_doc *doc, yyjson_mut_val *play, nmo_en
            yyjson_mut_obj_add_int(doc, energy, "life_bonus", values[2]);
 }
 
+static bool run_control_pickups(yyjson_mut_doc *doc, yyjson_mut_val *play, const run_gameplay_t *g)
+{
+    if (g->pickup_overflow) return yyjson_mut_obj_add_null(doc, play, "pickups");
+    yyjson_mut_val *hits = yyjson_mut_obj_add_arr(doc, play, "pickups");
+    if (!hits) return false;
+    for (unsigned i = 0; i < g->pickup_count; ++i) {
+        const run_pickup_t *p = &g->pickups[i];
+        yyjson_mut_val *hit = yyjson_mut_arr(doc);
+        if (!hit || !yyjson_mut_arr_append(hits, hit) ||
+            !yyjson_mut_arr_add_real(doc, hit, p->x) || !yyjson_mut_arr_add_real(doc, hit, p->y) ||
+            !yyjson_mut_arr_add_real(doc, hit, p->z) || !yyjson_mut_arr_add_bool(doc, hit, p->life) ||
+            !yyjson_mut_arr_add_uint(doc, hit, p->pieces)) return false;
+    }
+    return true;
+}
+
 static bool run_snapshot_fields(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_engine_t *engine,
                                 const run_args_t *args, const run_state_t *state,
                                 const run_control_t *control, const run_steer_t *steer, const float *view)
@@ -1529,7 +1574,8 @@ static bool run_snapshot_fields(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_e
          yyjson_mut_obj_add_uint(doc, gameplay, "checkpoints", state->progress.gameplay.checkpoints) &&
          yyjson_mut_obj_add_bool(doc, gameplay, "finished", state->progress.gameplay.finished);
     if (ok && args->observe_arrays && strcmp(args->observe_arrays, "Energy") == 0)
-        ok = run_control_energy(doc, gameplay, engine);
+        ok = run_control_energy(doc, gameplay, engine) &&
+             run_control_pickups(doc, gameplay, &state->progress.gameplay);
     if (ok && control->has_grounded) {
         yyjson_mut_val *grounded = yyjson_mut_obj_add_arr(doc, gameplay, "grounded");
         ok = grounded != NULL;

@@ -41,7 +41,19 @@ typedef struct run_unknown {
     uint64_t count;
 } run_unknown_t;
 
+/* The game reuses the same master frames in subsequent sectors. Capture
+ * each hit's world position at delivery, never at snapshot display time. */
+enum { RUN_MAX_PICKUPS = 64 };
+typedef struct run_pickup {
+    float x, y, z;
+    bool life;
+    uint8_t pieces;
+} run_pickup_t;
+
 typedef struct run_gameplay {
+    run_pickup_t pickups[RUN_MAX_PICKUPS];
+    uint8_t pickup_count;
+    bool pickup_overflow;
     uint64_t deaths;
     uint64_t death_frame;
     uint64_t checkpoints;      /* frames a "Checkpoint reached" was sent in */

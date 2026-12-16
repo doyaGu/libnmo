@@ -70,6 +70,18 @@ bool run_digest_state(const run_node_world_t *world, const nmo_physics_ivp_t *ph
     run_digest_word(&h, g->checkpoints);
     run_digest_word(&h, g->checkpoint_frame);
     run_digest_word(&h, g->finished);
+    if (g->pickup_count || g->pickup_overflow) {
+        run_digest_word(&h, g->pickup_overflow);
+        run_digest_word(&h, g->pickup_count);
+        for (unsigned i = 0; i < g->pickup_count; ++i) {
+            const run_pickup_t *p = &g->pickups[i];
+            run_digest_f32(&h, p->x);
+            run_digest_f32(&h, p->y);
+            run_digest_f32(&h, p->z);
+            run_digest_word(&h, p->life);
+            run_digest_word(&h, p->pieces);
+        }
+    }
     run_digest_word(&h, c->has_grounded);
     if (c->has_grounded)
         for (int i = 0; i < 3; ++i) run_digest_f32(&h, c->grounded[i]);
