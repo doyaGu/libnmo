@@ -105,6 +105,9 @@ void nmo_world_storage_abort_name(nmo_world_t *world, nmo_world_staged_name_t *s
 
 /* The world's own storage (kernel/world/storage.c) */
 nmo_status_t nmo_world_storage_open(nmo_world_t *world);
+/* Runs removal hooks and releases owned state. Only a world whose entire
+   allocator is about to be discarded can omit the storage frees. */
+void nmo_world_storage_release_components(nmo_world_t *world);
 void nmo_world_storage_destroy(nmo_world_t *world);
 bool nmo_world_storage_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out);
 nmo_class_id_t nmo_world_storage_class_of(const nmo_world_t *world, nmo_object_id_t id);

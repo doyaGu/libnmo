@@ -1231,6 +1231,44 @@ TEST(engine_world, object_kinds_scale_past_thirty)
 }
 
 #ifdef NMO_HAS_CHECKPOINTS
+static void count_region_removal(void *user, nmo_world_t *world, nmo_object_id_t id, void *data)
+{
+    unsigned *seen = user;
+    if (nmo_world_has(world, id) && *(unsigned *)data == id) ++*seen;
+}
+
+TEST(engine_world, region_teardown_runs_remaining_component_hooks_once)
+{
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_engine_t *engine = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(document, NULL, 4u * 1024u * 1024u, &engine));
+    nmo_world_t *world = nmo_engine_world(engine);
+    unsigned seen = 0;
+    nmo_component_id_t component;
+    const nmo_component_desc_t desc = {
+        .kind = NMO_COMPONENT_SPARSE, .size = sizeof(unsigned), .align = _Alignof(unsigned),
+        .hooks = {.user = &seen, .remove = count_region_removal},
+    };
+    ASSERT_EQ(NMO_OK, nmo_world_register_component(world, &desc, &component));
+    nmo_object_id_t first;
+    ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 128, &first));
+    for (nmo_object_id_t id = first; id < first + 128; ++id) {
+        ASSERT_EQ(NMO_OK, nmo_world_add(world, id, NMO_CID_3DENTITY, "Repeated"));
+        unsigned *data = nmo_world_sparse_ensure(world, id, component);
+        ASSERT_NOT_NULL(data);
+        *data = id;
+    }
+    ASSERT_EQ(NMO_OK, nmo_world_remove(world, first + 63));
+    ASSERT_EQ(1u, seen);
+    nmo_engine_destroy(engine);
+    ASSERT_EQ(128u, seen);
+    nmo_document_release(document);
+    nmo_context_release(ctx);
+}
+
 TEST(engine_world, ten_thousand_cycle_churn_holds_steady_watermark)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
@@ -1312,6 +1350,7 @@ TEST(engine_world, ten_thousand_cycle_churn_holds_steady_watermark)
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_world, object_kinds_scale_past_thirty);
 #ifdef NMO_HAS_CHECKPOINTS
+    REGISTER_TEST(engine_world, region_teardown_runs_remaining_component_hooks_once);
     REGISTER_TEST(engine_world, ten_thousand_cycle_churn_holds_steady_watermark);
 #endif
     REGISTER_TEST(engine_world, effective_name_index_covers_inheritance_hide_renames_deletion_and_checkpoints);

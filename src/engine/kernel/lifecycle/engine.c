@@ -329,7 +329,18 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     nmo_array_dispose(&engine->dynamic.objects);
     eng_free_deferred_deletions(engine);
     eng_free_modules(engine);
-    nmo_world_destroy(engine->world);
+#ifdef NMO_HAS_CHECKPOINTS
+    /* eng_world_open places all persistent storage in this private region.
+       Run every component destructor, then reclaim the rows and name nodes
+       with the region instead of repeatedly walking its sorted free list. */
+    if (engine->runtime_region && engine->world &&
+        engine->world->allocator == nmo_memory_region_get_allocator(engine->runtime_region)) {
+        nmo_world_storage_release_components(engine->world);
+    } else
+#endif
+    {
+        nmo_world_destroy(engine->world);
+    }
     engine->world = NULL;
     nmo_allocator_t *host_allocator = engine->host_allocator;
 #ifdef NMO_HAS_CHECKPOINTS

@@ -817,7 +817,7 @@ nmo_status_t nmo_world_storage_remove(nmo_world_t *world, nmo_object_id_t id)
 
 /* The objects still there lose their components as a removal takes them: hooks first, with
    the structure locked */
-void nmo_world_storage_destroy(nmo_world_t *world)
+void nmo_world_storage_release_components(nmo_world_t *world)
 {
     ws_storage_t *st = storage_of(world);
     st->hook_depth++;
@@ -839,6 +839,12 @@ void nmo_world_storage_destroy(nmo_world_t *world)
                      sparse_data(component, e));
         }
     }
+}
+
+void nmo_world_storage_destroy(nmo_world_t *world)
+{
+    nmo_world_storage_release_components(world);
+    ws_storage_t *st = storage_of(world);
     for (uint32_t s = 0; s < st->segment_count; s++) free_segment(world, st->segments[s]);
     for (uint32_t t = 0; t < st->table_count; t++) {
         free_table_fields(world, st->tables[t].table);
