@@ -20,6 +20,7 @@ enum {
      * Keep their first pass, but still cap storage for sparse outliers. */
     FAST_PHYSICS_LIMIT = 128 * 1024,
     FAST_ENGINE_LIMIT = 256 * 1024,
+    WORD_INPUT_LIMIT = 256 * 1024,
     FAST_ENGINE_ACCELERATION = 12,
     FAST_SIZE_DIVISOR = 3
 };
@@ -285,7 +286,10 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
     if (!keep_raw && used <= LZ4_MAX_INPUT_SIZE) {
         size_t word_size = 0;
         bool have_words = false;
-        if (policy == NMO_PATCH_PREFER_WORDS && nmo_checkpoint_words_accelerated() && used >= 16) {
+        /* Word packing rarely wins on large engine deltas. Cap its input
+         * before allocating scratch or encoding a second representation. */
+        if (policy == NMO_PATCH_PREFER_WORDS && used <= WORD_INPUT_LIMIT &&
+            nmo_checkpoint_words_accelerated() && used >= 16) {
             size_t word_scratch_need = used + 4;
             if (!ensure_buffer(comp_buf, word_scratch_need))
                 goto done;

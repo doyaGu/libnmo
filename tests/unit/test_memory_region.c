@@ -217,6 +217,37 @@ TEST(memory_region, large_engine_patch_retries_compression_without_losing_lines)
     check_large_patch(NMO_PATCH_PREFER_WORDS, 960 * 1024, 320 * 1024);
 }
 
+TEST(memory_region, word_candidate_is_bounded_by_packed_line_bytes) {
+    /* One nonzero byte per line makes word coding fit the early-return
+     * budget. A trailing partial line puts the packed block over 256 KiB. */
+    enum { LIMIT = 256 * 1024, SIZE = LIMIT + 1 };
+    unsigned char *base = calloc(1, SIZE), *target = calloc(1, SIZE), *restored = malloc(SIZE);
+    ASSERT_NOT_NULL(base);
+    ASSERT_NOT_NULL(target);
+    ASSERT_NOT_NULL(restored);
+    for (size_t i = 0; i < SIZE; i += NMO_REGION_PATCH_LINE)
+        target[i] = 1;
+    nmo_checkpoint_buffer_t unpacked = {0};
+    for (size_t size = LIMIT; size <= SIZE; ++size) {
+        nmo_region_patch_t patch = {0};
+        ASSERT_TRUE(nmo_region_patch_encode_fast(&patch, base, SIZE, target, size, NULL, 0, 0));
+        ASSERT_EQ(size, patch.raw_size);
+        if (size == LIMIT && nmo_checkpoint_words_accelerated())
+            ASSERT_EQ(NMO_REGION_PATCH_WORDS, patch.encoding);
+        else
+            ASSERT_EQ(NMO_REGION_PATCH_LZ4, patch.encoding);
+        ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&patch, SIZE, size, &unpacked));
+        memset(restored, 0, SIZE);
+        nmo_region_patch_apply(&patch, &unpacked, restored, size);
+        ASSERT_EQ(0, memcmp(restored, target, size));
+        nmo_region_patch_free(&patch);
+    }
+    free(unpacked.data);
+    free(restored);
+    free(target);
+    free(base);
+}
+
 TEST(memory_region, word_encoding_checks_every_control_and_literal_tail) {
     enum { BLOCK = 256 * 16, CAPACITY = BLOCK + 15 };
     static const size_t length[] = {0, 1, 2, 4};
@@ -612,6 +643,7 @@ REGISTER_TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compress
 REGISTER_TEST(memory_region, physics_word_matches_survive_partial_tails_and_window_wrap);
 REGISTER_TEST(memory_region, large_physics_patch_retries_compression_without_losing_lines);
 REGISTER_TEST(memory_region, large_engine_patch_retries_compression_without_losing_lines);
+REGISTER_TEST(memory_region, word_candidate_is_bounded_by_packed_line_bytes);
 REGISTER_TEST(memory_region, word_encoding_checks_every_control_and_literal_tail);
 REGISTER_TEST(memory_region, sparse_patch_switches_siblings_with_different_watermarks);
 REGISTER_TEST(memory_region, arbitrary_writes_rollback_after_saved_and_unsaved_transitions);
