@@ -184,6 +184,71 @@ static bool push_tile(nmo_region_tile_t **tiles, size_t *count, size_t *capacity
     return true;
 }
 
+static bool store_lines(nmo_region_patch_t *patch, nmo_region_patch_encoding_t encoding,
+                        const unsigned char *data, size_t size) {
+    unsigned char *copy = malloc(size);
+    if (!copy)
+        return false;
+    memcpy(copy, data, size);
+    patch->data = copy;
+    patch->stored_size = size;
+    patch->encoding = encoding;
+    return true;
+}
+
+static int compress_lines(const unsigned char *raw, int size, nmo_patch_policy_t policy,
+                          unsigned char *dst, int bound) {
+    if (policy != NMO_PATCH_COMPACT) {
+        /* Allow a larger first pass only when it saves at least two thirds
+         * of the input. Retry with normal LZ4 if the block exceeds budget. */
+        int budget = policy == NMO_PATCH_PREFER_RAW ? FAST_PHYSICS_LIMIT : FAST_ENGINE_LIMIT;
+        if (budget < size / FAST_SIZE_DIVISOR)
+            budget = size / FAST_SIZE_DIVISOR;
+        int limit = bound < budget ? bound : budget;
+        int bytes = policy == NMO_PATCH_PREFER_RAW
+                        ? compress_physics_lines(raw, (size_t)size, dst, (size_t)limit)
+                        : LZ4_compress_fast((const char *)raw, (char *)dst, size, limit,
+                                            FAST_ENGINE_ACCELERATION);
+        if (bytes)
+            return bytes;
+    }
+    return LZ4_compress_default((const char *)raw, (char *)dst, size, bound);
+}
+
+static bool encode_lines(nmo_region_patch_t *patch, const unsigned char *raw,
+                         nmo_patch_policy_t policy, nmo_checkpoint_buffer_t *scratch) {
+    const size_t size = patch->raw_size;
+    if (size > LZ4_MAX_INPUT_SIZE ||
+        (policy == NMO_PATCH_PREFER_RAW && size <= FAST_STORAGE_ALLOWANCE))
+        return store_lines(patch, NMO_REGION_PATCH_RAW, raw, size);
+
+    /* Word packing rarely wins on large engine deltas. Only try it for
+     * bounded inputs, and keep the candidate at the front of scratch. */
+    size_t word_size = 0;
+    if (policy == NMO_PATCH_PREFER_WORDS && size >= 16 && size <= WORD_INPUT_LIMIT &&
+        nmo_checkpoint_words_accelerated()) {
+        if (!ensure_buffer(scratch, size + 4))
+            return false;
+        if (!nmo_checkpoint_words_encode_into(raw, size, size - 1, scratch->data,
+                                              scratch->capacity, &word_size))
+            word_size = 0;
+        /* A block within the allowance wins even against a zero-byte LZ4 block. */
+        if (word_size && word_size <= FAST_STORAGE_ALLOWANCE)
+            return store_lines(patch, NMO_REGION_PATCH_WORDS, scratch->data, word_size);
+    }
+
+    int bound = LZ4_compressBound((int)size);
+    if (!ensure_buffer(scratch, word_size + (size_t)bound))
+        return false;
+    unsigned char *compressed = scratch->data + word_size;
+    int bytes = compress_lines(raw, (int)size, policy, compressed, bound);
+    if (bytes <= 0 || (size_t)bytes >= size)
+        return store_lines(patch, NMO_REGION_PATCH_RAW, raw, size);
+    if (word_size && word_size <= (size_t)bytes + FAST_STORAGE_ALLOWANCE)
+        return store_lines(patch, NMO_REGION_PATCH_WORDS, scratch->data, word_size);
+    return store_lines(patch, NMO_REGION_PATCH_LZ4, compressed, (size_t)bytes);
+}
+
 bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsigned char *base,
                                           size_t base_size, const unsigned char *target,
                                           size_t size, const size_t *slots, size_t tracked_bytes,
@@ -278,96 +343,7 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
     memcpy(patch->tiles, tiles, tile_count * sizeof(*patch->tiles));
     patch->count = tile_count;
 
-    const unsigned char *raw = raw_buf->data;
-    /* Short physics branches spend more time compressing their changed lines
-     * than copying them. Keep the packed lines directly up to 40 KiB. Larger
-     * images retain compact storage for wide, long-lived search trees. */
-    bool keep_raw = policy == NMO_PATCH_PREFER_RAW && used <= FAST_STORAGE_ALLOWANCE;
-    if (!keep_raw && used <= LZ4_MAX_INPUT_SIZE) {
-        size_t word_size = 0;
-        bool have_words = false;
-        /* Word packing rarely wins on large engine deltas. Cap its input
-         * before allocating scratch or encoding a second representation. */
-        if (policy == NMO_PATCH_PREFER_WORDS && used <= WORD_INPUT_LIMIT &&
-            nmo_checkpoint_words_accelerated() && used >= 16) {
-            size_t word_scratch_need = used + 4;
-            if (!ensure_buffer(comp_buf, word_scratch_need))
-                goto done;
-            have_words = nmo_checkpoint_words_encode_into(raw, used, used - 1, comp_buf->data,
-                                                          comp_buf->capacity, &word_size);
-            /* If word coding is already <= 40 KiB, it is guaranteed <= lz4 + 40 KiB
-             * without paying for LZ4 compression at all. */
-            if (have_words && word_size <= FAST_STORAGE_ALLOWANCE) {
-                unsigned char *words = malloc(word_size);
-                if (!words)
-                    goto done;
-                memcpy(words, comp_buf->data, word_size);
-                patch->data = words;
-                patch->stored_size = word_size;
-                patch->encoding = NMO_REGION_PATCH_WORDS;
-                ok = true;
-                goto done;
-            }
-        }
-        int bound = LZ4_compressBound((int)used);
-        size_t lz4_offset = have_words ? word_size : 0;
-        if (!ensure_buffer(comp_buf, lz4_offset + (size_t)bound))
-            goto done;
-        char *compressed = (char *)(comp_buf->data + lz4_offset);
-        /* Physics snapshots are taken at every retained search branch. Bound
-         * the fast encoder's output so a large or sparse image falls back to
-         * the normal search instead of inflating the retained frontier. Both
-         * encoders produce the same LZ4 block format. */
-        int bytes = 0;
-        if (policy != NMO_PATCH_COMPACT) {
-            /* On large branches the fixed budget alone would almost
-             * always discard the first pass. Accept a larger block only
-             * if it still removes at least two thirds of the input. */
-            int budget = policy == NMO_PATCH_PREFER_RAW ? FAST_PHYSICS_LIMIT : FAST_ENGINE_LIMIT;
-            int scaled = (int)used / FAST_SIZE_DIVISOR;
-            if (budget < scaled) budget = scaled;
-            int limit = bound < budget ? bound : budget;
-            if (policy == NMO_PATCH_PREFER_RAW)
-                bytes = compress_physics_lines(raw, used, (unsigned char *)compressed, (size_t)limit);
-            else
-                bytes = LZ4_compress_fast((const char *)raw, compressed, (int)used, limit,
-                                          FAST_ENGINE_ACCELERATION);
-        }
-        if (!bytes)
-            bytes = LZ4_compress_default((const char *)raw, compressed, (int)used, bound);
-        if (have_words && bytes > 0 && (size_t)bytes < used &&
-            word_size <= (size_t)bytes + FAST_STORAGE_ALLOWANCE) {
-            unsigned char *words = malloc(word_size);
-            if (!words)
-                goto done;
-            memcpy(words, comp_buf->data, word_size);
-            patch->data = words;
-            patch->stored_size = word_size;
-            patch->encoding = NMO_REGION_PATCH_WORDS;
-            ok = true;
-            goto done;
-        }
-        if (bytes > 0 && (size_t)bytes < used) {
-            unsigned char *data = malloc((size_t)bytes);
-            if (!data)
-                goto done;
-            memcpy(data, compressed, (size_t)bytes);
-            patch->data = data;
-            patch->encoding = NMO_REGION_PATCH_LZ4;
-            patch->stored_size = (size_t)bytes;
-            ok = true;
-            goto done;
-        }
-    }
-
-    unsigned char *raw_copy = malloc(used);
-    if (!raw_copy)
-        goto done;
-    memcpy(raw_copy, raw, used);
-    patch->data = raw_copy;
-    patch->stored_size = used;
-    patch->encoding = NMO_REGION_PATCH_RAW;
-    ok = true;
+    ok = encode_lines(patch, raw_buf->data, policy, comp_buf);
 
 done:
     if (tiles != stack_tiles)
