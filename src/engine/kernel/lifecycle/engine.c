@@ -289,7 +289,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
         nmo_free(engine->host_allocator, NMO_ARRAY_DATA(eng_block_entry_t, &engine->blocks)[i].name);
     }
     for (size_t i = 0; i < engine->nodes.count; i++) {
-        nmo_free(engine->world_allocator, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i].state);
+        eng_blob_drop(engine, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i].state);
     }
     nmo_array_dispose(&engine->nodes);
     eng_free_managers(engine);
@@ -317,6 +317,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_free_saved_states(engine);
     eng_free_arrays(engine);
     eng_free_attributes(engine);
+    nmo_array_dispose(&engine->indirect_blobs);
     eng_map_release(&engine->node_map);
     eng_map_release(&engine->io_map);
     eng_map_release(&engine->link_map);

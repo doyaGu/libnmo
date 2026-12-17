@@ -1451,7 +1451,7 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
                 /* The group proof covers control and output pulses. State
                    allocation on the first call must remain observable. */
                 const eng_node_t *n = node_at(e, c->node.idx);
-                if (!n->state || n->state_size < sizeof(int32_t)) return false;
+                if (!n->state.value || n->state_size < sizeof(int32_t)) return false;
             } else {
                 eng_param_h state = {(uint32_t)(ins >> 32)};
                 bool down = e->vm_host->key_down(e, eng_param_load_u32_fast(e, eng_vm_key_slot(ins)));

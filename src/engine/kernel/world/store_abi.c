@@ -110,6 +110,46 @@ bool eng_page_image_fork(nmo_engine_t *owner, eng_paged_table_t *dst,
 }
 #endif
 
+bool eng_blob_bind(nmo_engine_t *engine, void *data, eng_blob_h *out)
+{
+    if (!data) {
+        *out = (eng_blob_h){0};
+        return true;
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    uintptr_t offset = (uintptr_t)data - (uintptr_t)engine;
+    if (engine->runtime_region && offset && offset < ENG_BLOB_INDIRECT) {
+        out->value = (uint32_t)offset;
+        return true;
+    }
+#endif
+    nmo_array_t *table = &engine->indirect_blobs;
+    uint32_t i;
+    if (engine->free_blob) {
+        i = engine->free_blob - 1u;
+        engine->free_blob = NMO_ARRAY_DATA(eng_blob_entry_t, table)[i].next;
+    } else {
+        if (table->count >= ENG_BLOB_INDIRECT ||
+            !NMO_ARRAY_RESERVE(eng_blob_entry_t, table, table->count + 1,
+                               engine->world_allocator)) return false;
+        i = (uint32_t)table->count++;
+    }
+    NMO_ARRAY_DATA(eng_blob_entry_t, table)[i].data = data;
+    out->value = ENG_BLOB_INDIRECT | i;
+    return true;
+}
+
+void eng_blob_drop(nmo_engine_t *engine, eng_blob_h handle)
+{
+    if (!handle.value) return;
+    nmo_free(engine->world_allocator, eng_blob_resolve(engine, handle));
+    if (handle.value & ENG_BLOB_INDIRECT) {
+        uint32_t i = handle.value & ~ENG_BLOB_INDIRECT;
+        NMO_ARRAY_DATA(eng_blob_entry_t, &engine->indirect_blobs)[i].next = engine->free_blob;
+        engine->free_blob = i + 1u;
+    }
+}
+
 bool eng_paged_reserve(nmo_engine_t *engine, eng_paged_table_t *tbl, size_t count,
                        uint16_t elem_size, uint16_t page_shift)
 {

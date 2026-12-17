@@ -273,7 +273,7 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
     if (!node->uses_function || !node->fn || node->version != version ||
         !nmo_guid_equals(node->prototype, prototype) || node->input_count != 1 ||
         node->output_count != 1 || node->pin_count != argc || node->pout_count || node->local_count ||
-        (node->target >= 0) != (target.instance != 0) || node->child_count || node->link_count || node->state || eng_node_in_stack(engine, selected) ||
+        (node->target >= 0) != (target.instance != 0) || node->child_count || node->link_count || node->state.value || eng_node_in_stack(engine, selected) ||
         (eng_node_flags(engine, node) & activity))
         return NMO_ERR_VALIDATION_FAILED;
     int32_t in = *eng_index(engine, node->first_input), out = *eng_index(engine, node->first_output);
@@ -319,7 +319,7 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
         memcpy(eng_param_bytes_mut(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[target_source]), &previous, sizeof(previous));
     node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[selected];
     bool completed = result == NMO_ENGINE_BR_OK && eng_io_active(engine, out) &&
-                     !eng_io_active(engine, in) && !(eng_node_flags(engine, node) & activity) && !node->state;
+                     !eng_io_active(engine, in) && !(eng_node_flags(engine, node) & activity) && !node->state.value;
     eng_set_io_active(engine, in, false);
     eng_set_io_active(engine, out, false);
     node->flags &= ~activity;
@@ -434,11 +434,18 @@ void nmo_engine_block_set_function_intrinsic(nmo_engine_block_t *block, nmo_engi
 void *nmo_engine_block_state(nmo_engine_block_t *block, size_t size)
 {
     eng_node_t *node = eng_block_node(block);
-    if (node->state == NULL && size > 0) {
-        node->state = nmo_alloc_zeroed_array(block->engine->world_allocator, 1, size, 0);
-        node->state_size = node->state != NULL ? size : 0u;
+    nmo_engine_t *engine = block->engine;
+    if (!node->state.value && size) {
+        void *data = nmo_alloc_zeroed_array(engine->world_allocator, 1, size, 0);
+        if (!data) return NULL;
+        if (!eng_blob_bind(engine, data, &node->state)) {
+            nmo_free(engine->world_allocator, data);
+            return NULL;
+        }
+        node->state_size = size;
+        return data;
     }
-    return size <= node->state_size ? node->state : NULL;
+    return size <= node->state_size ? eng_blob_resolve(engine, node->state) : NULL;
 }
 
 uint64_t nmo_engine_block_reset_generation(const nmo_engine_block_t *block)

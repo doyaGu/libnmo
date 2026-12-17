@@ -13,6 +13,18 @@ typedef struct { uint32_t idx; } eng_param_h;
 typedef struct { uint32_t idx; } eng_op_h;
 typedef struct { uint32_t idx; } eng_entity_h;
 
+/* A nonzero region handle is the byte offset of an owned allocation from
+ * the engine. Heap worlds and very large regions use a local side table. */
+typedef struct { uint32_t value; } eng_blob_h;
+#define ENG_BLOB_INDIRECT (UINT32_C(1) << 31)
+typedef union eng_blob_entry {
+    void *data;
+    uint32_t next;
+} eng_blob_entry_t;
+
+bool eng_blob_bind(nmo_engine_t *engine, void *data, eng_blob_h *out);
+void eng_blob_drop(nmo_engine_t *engine, eng_blob_h handle);
+
 #define ENG_HANDLE_NULL UINT32_MAX
 
 #ifndef ENG_HOT_PAGE_SHIFT

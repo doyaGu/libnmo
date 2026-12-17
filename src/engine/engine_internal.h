@@ -191,8 +191,21 @@ struct nmo_engine {
     size_t manager_bucket_count, native_manager_count;
     size_t manager_inactive_sequence;
     bool manager_changing;
+    nmo_array_t /* eng_blob_entry_t */ indirect_blobs;
+    uint32_t free_blob; /* one-based index */
 };
 
+
+static inline void *eng_blob_resolve(const nmo_engine_t *engine, eng_blob_h h)
+{
+    if (!h.value) return NULL;
+    if (h.value & ENG_BLOB_INDIRECT) {
+        uint32_t i = h.value & ~ENG_BLOB_INDIRECT;
+        return i < engine->indirect_blobs.count
+            ? NMO_ARRAY_DATA(eng_blob_entry_t, &engine->indirect_blobs)[i].data : NULL;
+    }
+    return (void *)((uintptr_t)engine + h.value);
+}
 
 #include "kernel/object/param_store.h"
 

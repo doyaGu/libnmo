@@ -158,7 +158,7 @@ typedef struct eng_node {
     uint32_t first_stack, stack_count;     /* sub-behaviors to execute this frame */
 
     uint64_t reset_generation;
-    void *state;            /* nmo_engine_block_state() */
+    eng_blob_h state;       /* nmo_engine_block_state() */
     size_t state_size;
 } eng_node_t;
 

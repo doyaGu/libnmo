@@ -56,7 +56,7 @@ static void clear_world_slot(nmo_engine_t *engine, int32_t node, size_t index)
 {
     eng_node_t *behavior = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node];
     if (behavior->state_size < sizeof(int32_t)) return;
-    int32_t *slot = behavior->state;
+    int32_t *slot = eng_blob_resolve(engine, behavior->state);
     if (*slot == (int32_t)index + 1) *slot = 0;
 }
 
