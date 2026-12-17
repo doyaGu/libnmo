@@ -1,4 +1,5 @@
 #include "geometry_cache.h"
+#include "../core/allocator_util.h"
 #include "../platform/platform.h"
 #include "../platform/threads.h"
 
@@ -125,6 +126,40 @@ geometry_entry_t *nmo_ivp_geometry_retain(nmo_physics_ivp_geometry_cache_t *cach
     nmo_platform_mutex_unlock(&cache->mutex);
     return entry;
 }
+
+#if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+bool nmo_ivp_geometry_pin(geometry_entry_t *entry)
+{
+    if (!entry) return false;
+    nmo_platform_mutex_lock(&entry->owner->mutex);
+    bool ok = entry->references < SIZE_MAX;
+    if (ok) ++entry->references;
+    nmo_platform_mutex_unlock(&entry->owner->mutex);
+    return ok;
+}
+
+nmo_ivp_shape_t *nmo_ivp_geometry_local(nmo_physics_ivp_t *p, geometry_entry_t *entry,
+                                        const char *name)
+{
+    if (entry->owner != nmo_ivp_geometry_cache(p)) return NULL;
+    nmo_ivp_shape_t *s = nmo_alloc_zeroed_array(&p->host, 1, sizeof(*s), IVP_STORAGE_ALIGNMENT);
+    if (!s) return NULL;
+    s->name = nmo_strdup(&p->host, name);
+    if (!s->name || !nmo_ivp_geometry_pin(entry)) {
+        nmo_free(&p->host, s->name);
+        nmo_free(&p->host, s);
+        return NULL;
+    }
+    s->allocator = p->host;
+    s->references = 1;
+    s->shared = entry;
+    ivp_surman_polygon_init(&s->surman, entry->surface);
+#ifdef NMO_IVP_QBVH
+    nmo_ivp_geometry_bind_qbvh(s);
+#endif
+    return s;
+}
+#endif
 
 void nmo_ivp_geometry_release(geometry_entry_t *entry)
 {
