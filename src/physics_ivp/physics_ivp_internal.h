@@ -99,7 +99,7 @@ struct nmo_physics_ivp {
     ivp_world_snapshot_t *empty;
     bool world_open, world_failed, in_event;
     ivp_time_t event_time;
-    ivp_body_t **by_slot;
+    uint32_t *by_slot; /* body creation-order index, UINT32_MAX if unbound */
     size_t slot_count, slot_capacity;
     ivp_body_h_t *awake;
     size_t awake_capacity;
@@ -136,6 +136,16 @@ bool nmo_ivp_world_init(nmo_physics_ivp_t *p);
 void nmo_ivp_world_dispose(nmo_physics_ivp_t *p);
 void nmo_ivp_world_reset(nmo_physics_ivp_t *p);
 void nmo_ivp_world_drain(nmo_physics_ivp_t *p);
+static inline ivp_body_t *nmo_ivp_world_lookup(const nmo_physics_ivp_t *p, ivp_body_h_t h)
+{
+    if (!ivp_body_h_is_valid(h) || h.slot >= p->slot_count) return NULL;
+    uint32_t index = p->by_slot[h.slot];
+    if (index >= p->body_count) return NULL;
+    ivp_body_t *body = p->bodies[index];
+    return ivp_body_h_eq(body->handle, h) ? body : NULL;
+}
+
+void nmo_ivp_world_reindex(nmo_physics_ivp_t *p, size_t first);
 bool nmo_ivp_world_add(ivp_body_t *body, const ivp_object_template_t *t);
 bool nmo_ivp_world_join(nmo_physics_ivp_t *p, ivp_joint_t *joint,
                         const nmo_engine_physics_constraint_t *c, ivp_body_t *a, ivp_body_t *b);

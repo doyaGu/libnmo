@@ -87,7 +87,7 @@ TEST(ivp_world, share_dynamics_without_adapter_pointers)
     nmo_ivp_world_reset(p);
     ASSERT_FALSE(ivp_body_h_is_valid(body->handle));
     ASSERT_TRUE(nmo_ivp_restore(p, parent));
-    ASSERT_TRUE(ivp_body_h_eq(body->handle, h) && p->by_slot[h.slot] == body);
+    ASSERT_TRUE(ivp_body_h_eq(body->handle, h) && nmo_ivp_world_lookup(p, h) == body);
     ASSERT_TRUE(nmo_ivp_checkpoint_ops.matches(p, parent));
     ASSERT_TRUE(nmo_ivp_restore(p, child));
     ASSERT_TRUE(nmo_ivp_checkpoint_ops.matches(p, child));
@@ -116,6 +116,49 @@ TEST(ivp_world, share_dynamics_without_adapter_pointers)
     ASSERT_TRUE(jobs[0].ok && jobs[1].ok);
 }
 
+TEST(ivp_world, reject_stale_generation_after_binding_compaction)
+{
+    nmo_physics_ivp_t *p = new_adapter();
+    ASSERT_NOT_NULL(p);
+    ASSERT_TRUE(nmo_reserve_items(p->allocator, (void **)&p->bodies, 0,
+                                  &p->body_capacity, 3, sizeof(*p->bodies)));
+    ivp_body_h_t handles[3];
+    for (size_t i = 0; i < 3; ++i) {
+        ivp_body_t *b = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(*b), IVP_STORAGE_ALIGNMENT);
+        ASSERT_NOT_NULL(b);
+        b->owner = p;
+        b->entity = (nmo_object_id_t)i + 1;
+        ivp_object_template_t desc;
+        ivp_object_template_init(&desc);
+        desc.type = IVP_OBJECT_BALL;
+        desc.ball_radius = 1;
+        ASSERT_TRUE(nmo_ivp_world_add(b, &desc));
+        handles[i] = b->handle;
+        p->bodies[p->body_count++] = b;
+    }
+    nmo_ivp_image_t *root = nmo_ivp_capture(p);
+    ASSERT_NOT_NULL(root);
+    ASSERT_EQ(IVP_OK, ivp_world_destroy_body(p->world, handles[0]));
+    p->by_slot[handles[0].slot] = UINT32_MAX;
+    p->bodies[0] = p->bodies[1];
+    p->bodies[1] = p->bodies[2];
+    p->body_count--;
+    nmo_ivp_world_reindex(p, 0);
+    ASSERT_NULL(nmo_ivp_world_lookup(p, handles[0]));
+    ASSERT_EQ(2u, nmo_ivp_world_lookup(p, handles[1])->entity);
+    ASSERT_EQ(3u, nmo_ivp_world_lookup(p, handles[2])->entity);
+    ivp_body_h_t stale = handles[2];
+    ++stale.gen;
+    ASSERT_NULL(nmo_ivp_world_lookup(p, stale));
+    ASSERT_TRUE(nmo_ivp_restore(p, root));
+    ASSERT_TRUE(nmo_ivp_checkpoint_ops.matches(p, root));
+    for (size_t i = 0; i < 3; ++i)
+        ASSERT_TRUE(nmo_ivp_world_lookup(p, handles[i]) == p->bodies[i]);
+    nmo_ivp_image_destroy(root);
+    drop_adapter(p);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(ivp_world, reject_stale_generation_after_binding_compaction);
     REGISTER_TEST(ivp_world, share_dynamics_without_adapter_pointers);
 TEST_MAIN_END()

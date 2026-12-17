@@ -33,9 +33,20 @@ void nmo_ivp_world_reset(nmo_physics_ivp_t *p)
     p->slot_count = 0;
 }
 
+/* The public body enumeration preserves creation order. A deletion shifts
+ * its suffix, including inert bindings retained across a close/reopen. */
+void nmo_ivp_world_reindex(nmo_physics_ivp_t *p, size_t first)
+{
+    for (size_t i = first; i < p->body_count; ++i) {
+        ivp_body_h_t h = p->bodies[i]->handle;
+        if (ivp_body_h_is_valid(h)) p->by_slot[h.slot] = (uint32_t)i;
+    }
+}
+
 bool nmo_ivp_world_add(ivp_body_t *body, const ivp_object_template_t *t)
 {
     nmo_physics_ivp_t *p = body->owner;
+    if (p->body_count >= UINT32_MAX) return false;
     if (!nmo_reserve_items(p->allocator, (void **)&p->awake, 0, &p->awake_capacity,
                            p->body_count + 1, sizeof(*p->awake))) return false;
     ivp_body_desc_t d;
@@ -73,8 +84,8 @@ bool nmo_ivp_world_add(ivp_body_t *body, const ivp_object_template_t *t)
         ivp_world_destroy_body(p->world, body->handle);
         return false;
     }
-    while (p->slot_count <= slot) p->by_slot[p->slot_count++] = NULL;
-    p->by_slot[slot] = body;
+    while (p->slot_count <= slot) p->by_slot[p->slot_count++] = UINT32_MAX;
+    p->by_slot[slot] = (uint32_t)p->body_count;
     return true;
 }
 
@@ -186,10 +197,9 @@ void nmo_ivp_world_publish(nmo_physics_ivp_t *p)
     }
     for (size_t i = 0; i < n; ++i) {
         ivp_body_h_t h = p->awake[i];
-        ivp_body_t *body = h.slot < p->slot_count ? p->by_slot[h.slot] : NULL;
+        ivp_body_t *body = nmo_ivp_world_lookup(p, h);
         ivp_transform_r_t m;
-        if (!body || !ivp_body_h_eq(body->handle, h) ||
-            ivp_world_body_get_transform_at(p->world, h, &m) != IVP_OK) {
+        if (!body || ivp_world_body_get_transform_at(p->world, h, &m) != IVP_OK) {
             p->world_failed = true;
             return;
         }

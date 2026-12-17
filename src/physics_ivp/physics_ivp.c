@@ -645,8 +645,9 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
 static void retire_body_object(nmo_physics_ivp_t *p, ivp_body_t *body)
 {
 #ifdef NMO_IVP_HANDLE_WORLD
-    if (p->world && ivp_body_h_is_valid(body->handle)) {
-        p->by_slot[body->handle.slot] = NULL;
+    if (p->world) {
+        if (!ivp_body_h_is_valid(body->handle)) return;
+        p->by_slot[body->handle.slot] = UINT32_MAX;
         ivp_world_body_set_listen_collisions(p->world, body->handle, false);
         ivp_world_destroy_body(p->world, body->handle);
         body->handle = ivp_body_invalid();
@@ -677,6 +678,9 @@ static void destroy_object(void *user_data, void *handle)
         if (p->bodies[i] == body) {
             memmove(&p->bodies[i], &p->bodies[i + 1], (p->body_count - i - 1u) * sizeof(*p->bodies));
             p->body_count--;
+#ifdef NMO_IVP_HANDLE_WORLD
+            if (p->world) nmo_ivp_world_reindex(p, i);
+#endif
             break;
         }
     }
