@@ -572,7 +572,7 @@ static bool call_buoyancy(nmo_engine_t *engine, eng_physics_call_t *call)
     return true;
 }
 
-static void release_physical_object(eng_physics_t *physics, size_t index,
+static void release_physical_object(nmo_engine_t *engine, eng_physics_t *physics, size_t index,
                                     const nmo_engine_physics_provider_t *provider)
 {
     eng_physics_object_t *record = &NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index];
@@ -585,7 +585,7 @@ static void release_physical_object(eng_physics_t *physics, size_t index,
     if (provider != NULL && provider->destroy_object != NULL) {
         provider->destroy_object(provider->user_data, object.handle);
     }
-    eng_physics_free_object(physics, &object);
+    eng_physics_free_object(engine, &object);
 }
 
 static void finish_resource_releases(nmo_engine_t *engine, eng_physics_t *physics)
@@ -603,7 +603,7 @@ static void finish_resource_releases(nmo_engine_t *engine, eng_physics_t *physic
         for (size_t i = 0; i < physics->objects.count && !physics->releases_pending;) {
             const eng_physics_object_t *object = &NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[i];
             if (object->retiring) {
-                release_physical_object(physics, i, eng_physics_provider_of(engine));
+                release_physical_object(engine, physics, i, eng_physics_provider_of(engine));
             } else {
                 if (object->listening && !physics_listened(engine, object->desc.entity)) {
                     physics_listen(engine, object->desc.entity, false);
@@ -749,10 +749,10 @@ void eng_physics_reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mod
         if (provider != NULL && provider->destroy_object != NULL) {
             provider->destroy_object(provider->user_data, object->handle);
         }
-        eng_physics_free_object(physics, object);
+        eng_physics_free_object(engine, object);
     }
     physics->objects.count = 0;
-    eng_physics_clear_collision_surfaces(physics, provider);
+    eng_physics_clear_collision_surfaces(engine, physics, provider);
     eng_physics_init(engine);
     physics->time = 0.0;
     if (reopen && !engine->shutdown_requested) {
@@ -1060,33 +1060,38 @@ int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_obje
         return valid_shape ? NMO_ENGINE_BR_GENERICERROR : -1; /* CKERR_INVALIDPARAMETER */
     }
     memset(object, 0, sizeof(*object));
-    object->meshes = meshes;
-    object->balls = spheres;
     object->ball_count = balls;
-    object->surface = nmo_strdup(physics->allocator, surface);
-    object->group = nmo_strdup(physics->allocator, group);
-    char *cache_name = NULL;
-    if (remember_surface) {
-        cache_name = nmo_strdup(physics->allocator, surface);
-        if (!NMO_ARRAY_RESERVE(char *, &physics->surfaces, physics->surfaces.count + 1u,
-                               physics->allocator)) {
-            nmo_free(physics->allocator, cache_name);
-            cache_name = NULL;
-        }
-    }
-    if (object->surface == NULL || object->group == NULL || (remember_surface && cache_name == NULL)) {
+    char *surface_copy = nmo_strdup(physics->allocator, surface);
+    char *group_copy = nmo_strdup(physics->allocator, group);
+    char *cache_name = remember_surface ? nmo_strdup(physics->allocator, surface) : NULL;
+    eng_blob_h cached = {0};
+    if (!surface_copy || !group_copy ||
+        (remember_surface && (!cache_name ||
+            !NMO_ARRAY_RESERVE(eng_blob_h, &physics->surfaces, physics->surfaces.count + 1u,
+                               physics->allocator))) ||
+        !eng_blob_bind(engine, meshes, &object->meshes) ||
+        !eng_blob_bind(engine, spheres, &object->balls) ||
+        !eng_blob_bind(engine, surface_copy, &object->surface) ||
+        !eng_blob_bind(engine, group_copy, &object->group) ||
+        !eng_blob_bind(engine, cache_name, &cached)) {
+        if (!object->meshes.value) nmo_free(physics->allocator, meshes);
+        if (!object->balls.value) nmo_free(physics->allocator, spheres);
+        if (!object->surface.value) nmo_free(physics->allocator, surface_copy);
+        if (!object->group.value) nmo_free(physics->allocator, group_copy);
         nmo_free(physics->allocator, cache_name);
-        eng_physics_free_object(physics, object);
-        eng_physics_of(engine)->objects.count--;
+        eng_physics_free_object(engine, object);
+        physics->objects.count--;
         return NMO_ENGINE_BR_GENERICERROR;
     }
-    desc.convex = meshes;
     desc.convex_count = convex;
-    desc.concave = meshes + convex;
     desc.concave_count = concave;
-    desc.collision_surface = object->surface;
-    desc.collision_group = object->group;
     object->desc = desc;
+    object->desc.convex = object->desc.concave = NULL;
+    object->desc.collision_surface = object->desc.collision_group = NULL;
+    desc.convex = meshes;
+    desc.concave = meshes + convex;
+    desc.collision_surface = surface_copy;
+    desc.collision_group = group_copy;
     if (provider != NULL && provider->create_object != NULL) {
         const nmo_engine_physics_provider_extensions_t *ext = &eng_physics_of(engine)->provider.extensions;
         if (desc.start_frozen && ext->push_world_f64 != NULL && ext->push_core == NULL &&
@@ -1095,18 +1100,18 @@ int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_obje
              * WakeUp only queues a revival before this frame's simulation. */
             remember_initial_fallback_pose(object, &eng_entity_at(engine, entity)->world, engine->frame);
         }
-        nmo_status_t status = provider->create_object(provider->user_data, &object->desc, &object->handle);
+        nmo_status_t status = provider->create_object(provider->user_data, &desc, &object->handle);
         if (status != NMO_OK) {
             if (object->handle != NULL && provider->destroy_object != NULL) {
                 provider->destroy_object(provider->user_data, object->handle);
             }
-            nmo_free(physics->allocator, cache_name);
-            eng_physics_free_object(physics, object);
+            eng_blob_drop(engine, cached);
+            eng_physics_free_object(engine, object);
             eng_physics_of(engine)->objects.count--;
             return -1; /* CKERR_INVALIDPARAMETER */
         }
     }
-    if (cache_name != NULL) NMO_ARRAY_DATA(char *, &physics->surfaces)[physics->surfaces.count++] = cache_name;
+    if (cached.value) NMO_ARRAY_DATA(eng_blob_h, &physics->surfaces)[physics->surfaces.count++] = cached;
     return NMO_ENGINE_BR_OK;
 }
 

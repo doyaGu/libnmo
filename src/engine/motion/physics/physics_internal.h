@@ -69,7 +69,7 @@ static inline void eng_physics_reset_profiler(eng_physics_t *physics)
 static inline bool eng_physics_has_surface(const nmo_engine_t *engine, const char *name)
 {
     for (size_t i = 0; i < eng_physics_of(engine)->surfaces.count; i++) {
-        if (strcmp(NMO_ARRAY_DATA(char *, &eng_physics_of(engine)->surfaces)[i], name) == 0) {
+        if (strcmp(eng_blob_resolve(engine, NMO_ARRAY_DATA(eng_blob_h, &eng_physics_of(engine)->surfaces)[i]), name) == 0) {
             return true;
         }
     }
@@ -101,7 +101,7 @@ static inline void eng_physics_set3(float out[3], eng_vector_t v)
 
 void eng_physics_discard_calls(nmo_engine_t *engine, eng_physics_t *physics);
 void eng_physics_clear_calls(nmo_engine_t *engine, eng_physics_t *physics, nmo_object_id_t behavior);
-void eng_physics_free_object(eng_physics_t *physics, eng_physics_object_t *object);
+void eng_physics_free_object(nmo_engine_t *engine, eng_physics_object_t *object);
 int32_t eng_physics_profiled_object(nmo_engine_t *engine, nmo_object_id_t entity);
 
 void eng_physics_cancel_calls_on(nmo_engine_t *engine, eng_physics_t *physics, nmo_object_id_t entity);
@@ -111,7 +111,7 @@ void eng_physics_clear_block_constraint(nmo_engine_t *engine, int32_t *slot);
 bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
                                  nmo_engine_physics_constraint_kind_t kind);
 bool eng_physics_call_wake_up(nmo_engine_t *engine, int32_t node);
-void eng_physics_clear_collision_surfaces(eng_physics_t *physics,
+void eng_physics_clear_collision_surfaces(nmo_engine_t *engine, eng_physics_t *physics,
                                           const nmo_engine_physics_provider_t *provider);
 bool eng_physics_call_delete_surfaces(nmo_engine_t *engine);
 

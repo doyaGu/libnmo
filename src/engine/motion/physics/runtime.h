@@ -8,12 +8,9 @@
 
 /* A physical object (Physicalize): its parameters and the provider's handle */
 typedef struct eng_physics_object {
-    nmo_engine_physics_object_t desc; /* its arrays and strings are the fields below */
-    nmo_object_id_t *meshes;          /* the convex, then the concave */
-    nmo_engine_physics_ball_t *balls;
+    nmo_engine_physics_object_t desc; /* pointer members stay NULL until export */
+    eng_blob_h meshes, balls, surface, group;
     int32_t ball_count;
-    char *surface;
-    char *group;
     void *handle;
     eng_matrix_t fallback_pose;
     uint64_t fallback_pose_frame;
@@ -115,7 +112,7 @@ typedef struct eng_physics {
     bool changing_provider;
     bool world_open;
     bool legacy_reset_on_play;
-    nmo_array_t /* char * */ surfaces; /* the polygon shapes made, by name */
+    nmo_array_t /* eng_blob_h */ surfaces; /* the polygon shapes made, by name */
     nmo_array_t /* eng_physics_listener_t */ listeners;
     nmo_array_t /* eng_physics_contacts_t */ contacts;
     nmo_array_t /* eng_contact_record_t */ records; /* PhysicsContactManager::m_Data */

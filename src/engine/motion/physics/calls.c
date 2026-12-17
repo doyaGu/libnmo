@@ -241,10 +241,10 @@ bool eng_physics_call_wake_up(nmo_engine_t *engine, int32_t node)
     return true;
 }
 
-void eng_physics_clear_collision_surfaces(eng_physics_t *physics, const nmo_engine_physics_provider_t *provider)
+void eng_physics_clear_collision_surfaces(nmo_engine_t *engine, eng_physics_t *physics, const nmo_engine_physics_provider_t *provider)
 {
     for (size_t i = 0; i < physics->surfaces.count; i++) {
-        nmo_free(physics->allocator, NMO_ARRAY_DATA(char *, &physics->surfaces)[i]);
+        eng_blob_drop(engine, NMO_ARRAY_DATA(eng_blob_h, &physics->surfaces)[i]);
     }
     physics->surfaces.count = 0;
     if (provider != NULL && provider->delete_surfaces != NULL) {
@@ -257,6 +257,6 @@ bool eng_physics_call_delete_surfaces(nmo_engine_t *engine)
 {
     eng_physics_t *physics = eng_physics_of(engine);
     if (physics->objects.count > 0) return false;
-    eng_physics_clear_collision_surfaces(physics, eng_physics_provider_of(engine));
+    eng_physics_clear_collision_surfaces(engine, physics, eng_physics_provider_of(engine));
     return true;
 }

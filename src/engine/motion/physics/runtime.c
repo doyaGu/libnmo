@@ -80,12 +80,12 @@ void eng_physics_clear_calls(nmo_engine_t *engine, eng_physics_t *physics, nmo_o
     eng_physics_discard_calls(engine, physics);
 }
 
-void eng_physics_free_object(eng_physics_t *physics, eng_physics_object_t *object)
+void eng_physics_free_object(nmo_engine_t *engine, eng_physics_object_t *object)
 {
-    nmo_free(physics->allocator, object->meshes);
-    nmo_free(physics->allocator, object->balls);
-    nmo_free(physics->allocator, object->surface);
-    nmo_free(physics->allocator, object->group);
+    eng_blob_drop(engine, object->meshes);
+    eng_blob_drop(engine, object->balls);
+    eng_blob_drop(engine, object->surface);
+    eng_blob_drop(engine, object->group);
 }
 
 void eng_physics_init(nmo_engine_t *engine)
@@ -102,13 +102,13 @@ static void physics_destroy(nmo_engine_t *engine)
 {
     eng_physics_t *physics = eng_physics_of(engine);
     for (size_t i = 0; i < physics->objects.count; i++) {
-        eng_physics_free_object(physics, &NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[i]);
+        eng_physics_free_object(engine, &NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[i]);
     }
     nmo_array_dispose(&physics->objects);
     nmo_array_dispose(&physics->constraints);
     eng_physics_clear_calls(engine, physics, 0);
     for (size_t i = 0; i < physics->surfaces.count; i++) {
-        nmo_free(physics->allocator, NMO_ARRAY_DATA(char *, &physics->surfaces)[i]);
+        eng_blob_drop(engine, NMO_ARRAY_DATA(eng_blob_h, &physics->surfaces)[i]);
     }
     nmo_array_dispose(&physics->surfaces);
     for (size_t i = 0; i < physics->contacts.count; i++) {
@@ -262,12 +262,22 @@ nmo_status_t nmo_engine_release_physics_provider(nmo_engine_t *engine, const voi
 }
 
 
+static void export_object(const nmo_engine_t *engine, const eng_physics_object_t *object,
+                          nmo_engine_physics_object_t *out)
+{
+    *out = object->desc;
+    out->convex = eng_blob_resolve(engine, object->meshes);
+    out->concave = out->convex ? out->convex + out->convex_count : NULL;
+    out->collision_surface = eng_blob_resolve(engine, object->surface);
+    out->collision_group = eng_blob_resolve(engine, object->group);
+}
+
 bool nmo_engine_physics_object(const nmo_engine_t *engine, nmo_object_id_t entity,
                                nmo_engine_physics_object_t *out)
 {
     int32_t index = eng_physics_of(engine) != NULL ? eng_physics_object_index(engine, entity) : -1;
     if (index >= 0 && out != NULL) {
-        *out = NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index].desc;
+        export_object(engine, &NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index], out);
     }
     return index >= 0;
 }
@@ -277,7 +287,7 @@ int32_t nmo_engine_physics_balls(const nmo_engine_t *engine, nmo_object_id_t ent
 {
     int32_t index = eng_physics_of(engine) != NULL ? eng_physics_object_index(engine, entity) : -1;
     const eng_physics_object_t *object = index >= 0 ? &NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index] : NULL;
-    if (out != NULL) *out = object != NULL ? object->balls : NULL;
+    if (out != NULL) *out = object != NULL ? eng_blob_resolve(engine, object->balls) : NULL;
     return object != NULL ? object->ball_count : 0;
 }
 
@@ -293,7 +303,7 @@ bool nmo_engine_physics_object_at(const nmo_engine_t *engine, int32_t index,
         return false;
     }
     if (out != NULL) {
-        *out = NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index].desc;
+        export_object(engine, &NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index], out);
     }
     return true;
 }
