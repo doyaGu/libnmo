@@ -43,11 +43,14 @@ void nmo_ivp_world_reindex(nmo_physics_ivp_t *p, size_t first)
     }
 }
 
+enum { INLINE_AWAKE = 128 };
+
 bool nmo_ivp_world_add(ivp_body_t *body, const ivp_object_template_t *t)
 {
     nmo_physics_ivp_t *p = body->owner;
     if (p->body_count >= UINT32_MAX) return false;
-    if (!nmo_reserve_items(p->allocator, (void **)&p->awake, 0, &p->awake_capacity,
+    if (p->body_count >= INLINE_AWAKE &&
+        !nmo_reserve_items(p->allocator, (void **)&p->awake, 0, &p->awake_capacity,
                            p->body_count + 1, sizeof(*p->awake))) return false;
     ivp_body_desc_t d;
     ivp_body_desc_init(&d);
@@ -190,13 +193,19 @@ void nmo_ivp_world_drain(nmo_physics_ivp_t *p)
 
 void nmo_ivp_world_publish(nmo_physics_ivp_t *p)
 {
-    size_t n = ivp_world_list_awake_bodies_revival_order(p->world, p->awake, p->awake_capacity);
-    if (n > p->awake_capacity) {
+    /* Revival order is a per-call scratch result, not simulation state.
+     * Keep the common case off the adapter's rollback pages. The query
+     * overwrites the entire consumed prefix before any transform callback. */
+    ivp_body_h_t local[INLINE_AWAKE];
+    ivp_body_h_t *awake = p->body_count <= INLINE_AWAKE ? local : p->awake;
+    size_t capacity = awake == local ? INLINE_AWAKE : p->awake_capacity;
+    size_t n = ivp_world_list_awake_bodies_revival_order(p->world, awake, capacity);
+    if (n > capacity) {
         p->world_failed = true;
         return;
     }
     for (size_t i = 0; i < n; ++i) {
-        ivp_body_h_t h = p->awake[i];
+        ivp_body_h_t h = awake[i];
         ivp_body_t *body = nmo_ivp_world_lookup(p, h);
         ivp_transform_r_t m;
         if (!body || ivp_world_body_get_transform_at(p->world, h, &m) != IVP_OK) {

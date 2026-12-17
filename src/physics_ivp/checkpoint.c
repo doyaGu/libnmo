@@ -207,7 +207,7 @@ static size_t changed_bytes(const void *a, const void *b, size_t size)
  * of the exported adapter. Equality of exact difference counts proves
  * no other byte changed, without relying on allocator header offsets. */
 static bool only_joint_changes(const nmo_physics_ivp_t *p, const nmo_ivp_image_t *root,
-                               const unsigned char *live)
+                               const unsigned char *live, const nmo_region_patch_t *patch)
 {
     size_t n = changed_bytes(&p->joint_count, &root->joint_count, sizeof(size_t));
     for (size_t i = 0; i < p->joint_slots; ++i) {
@@ -221,7 +221,22 @@ static bool only_joint_changes(const nmo_physics_ivp_t *p, const nmo_ivp_image_t
         n += changed_bytes(&root->bindings[i].local, &p->joints[i], sizeof(ivp_joint_t *));
         n += changed_bytes(&root->bindings[i].value, root->bindings[i].local, sizeof(ivp_joint_t));
     }
-    return n == changed_bytes(root->bytes, live, root->size);
+    /* The encoder has already proved equality outside the listed lines.
+     * Compare only those lines, including a possibly short final line. */
+    const size_t line = NMO_REGION_PATCH_LINE;
+    for (size_t i = 0; i < patch->count; ++i) {
+        const nmo_region_tile_t *tile = &patch->tiles[i];
+        size_t offset = (size_t)tile->index * 64u * line;
+        for (uint64_t mask = tile->lines; mask; mask >>= 1, offset += line) {
+            if (!(mask & 1u)) continue;
+            if (offset >= root->size) return false;
+            size_t left = root->size - offset;
+            size_t diff = changed_bytes(root->bytes + offset, live + offset, left < line ? left : line);
+            if (diff > n) return false;
+            n -= diff;
+        }
+    }
+    return !n;
 }
 #endif
 
@@ -288,7 +303,7 @@ static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_
         }
     } else if (root && image->patch.count && root->joint_slots &&
                root->joint_slots == p->joint_slots && root->size == image->size) {
-        image->bindings_only = only_joint_changes(p, root, export_buf);
+        image->bindings_only = only_joint_changes(p, root, export_buf, &image->patch);
     }
 #endif
 #endif
