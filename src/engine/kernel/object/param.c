@@ -297,7 +297,7 @@ const void *eng_param_value_ro(const nmo_engine_t *engine, eng_param_h h, uint32
     const eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[h.idx];
     if (p->array_value && eng_destroyed(engine, p->id)) return NULL;
     if (out_size) *out_size = p->value.size;
-    if (!p->slot_plus_one || p->value.data) return p->value.data;
+    if (!p->slot_plus_one || p->value.payload) return eng_param_payload(engine, p);
     return p->value.size ? eng_param_slot_ro(engine, h.idx) : NULL;
 }
 
@@ -308,17 +308,17 @@ void *eng_param_value_mut(nmo_engine_t *engine, eng_param_h h, uint32_t *out_siz
     eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[h.idx];
     if (p->array_value && eng_destroyed(engine, p->id)) return NULL;
     if (out_size) *out_size = p->value.size;
-    if (!p->slot_plus_one || p->value.data) return p->value.data;
+    if (!p->slot_plus_one || p->value.payload) return eng_param_payload(engine, p);
     return p->value.size ? eng_param_slot_mut(engine, h.idx) : NULL;
 }
 
 void eng_param_release_data(nmo_engine_t *engine, eng_param_t *param)
 {
-    nmo_free(engine->world_allocator, param->value.data);
+    nmo_free(engine->world_allocator, eng_param_payload(engine, param));
     param->value = (eng_owned_value_t){0};
     if (param->slot_plus_one) {
         eng_param_h h = {param->slot_plus_one - 1u};
-        uint8_t tag = param->array_value || param->deletion_shortcuts ? ENG_PARAM_TAG_OVERFLOW : 0;
+        uint8_t tag = param->array_value || param->deletion_shortcuts.value ? ENG_PARAM_TAG_OVERFLOW : 0;
         if (eng_param_size_tag(engine, h) != tag) eng_bump_param_epoch(engine);
         eng_param_set_tag(engine, h, tag);
     }
@@ -328,8 +328,8 @@ bool eng_param_resize(nmo_engine_t *engine, eng_param_t *param, size_t size)
 {
     if (size > UINT32_MAX) return false;
     const uint32_t old_size = param->value.size;
-    bool hot = param->slot_plus_one && size <= 16 && !param->array_value && !param->deletion_shortcuts;
-    if (size == old_size && (!size || hot == (param->value.data == NULL))) return true;
+    bool hot = param->slot_plus_one && size <= 16 && !param->array_value && !param->deletion_shortcuts.value;
+    if (size == old_size && (!size || hot == (eng_param_payload(engine, param) == NULL))) return true;
     eng_param_h h = {param->slot_plus_one - 1u};
 #ifdef NMO_COW_ENABLED
     /* Detach a changing tag before releasing the old payload. A failed
@@ -342,19 +342,22 @@ bool eng_param_resize(nmo_engine_t *engine, eng_param_t *param, size_t size)
         eng_param_release_data(engine, param);
         return true;
     }
+    if (!hot && param->slot_plus_one && !eng_param_reserve_payloads(engine, param->slot_plus_one))
+        return false;
     uint8_t *data = hot ? eng_param_slot_mut(engine, h.idx)
                         : nmo_alloc(engine->world_allocator, size, NMO_MAX_ALIGN);
     if (!data) return false;
-    if (size > old_size && param->deletion_shortcuts &&
-        !eng_reserve_array_shortcut_values(param->deletion_shortcuts, size)) {
+    if (size > old_size && param->deletion_shortcuts.value &&
+        !eng_reserve_array_shortcut_values(eng_blob_resolve(engine, param->deletion_shortcuts), size)) {
         nmo_free(engine->world_allocator, data);
         return false;
     }
     const uint8_t *old = eng_param_value(engine, param)->data;
     if (old && data != old) memcpy(data, old, size < old_size ? size : old_size);
     if (size > old_size) memset(data + old_size, 0, size - old_size);
-    nmo_free(engine->world_allocator, param->value.data);
-    param->value = (eng_owned_value_t){hot ? NULL : data, (uint32_t)size};
+    nmo_free(engine->world_allocator, eng_param_payload(engine, param));
+    eng_param_take_payload(engine, param, hot ? NULL : data);
+    param->value.size = (uint32_t)size;
     if (param->slot_plus_one) {
         uint8_t tag = hot ? (uint8_t)size : ENG_PARAM_TAG_OVERFLOW;
         /* Exact inline lengths participate in static DataChanged plans as well. */
@@ -412,7 +415,7 @@ static bool plan_publish(nmo_engine_t *engine, eng_param_h src, eng_publish_plan
     if (src.idx >= engine->params.count) return false;
     eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[src.idx];
     if (p->myself || p->array_value || p->kind == ENG_PARAM_INPUT || !p->slot_plus_one ||
-        p->deletion_shortcuts || eng_param_size_tag(engine, src) > 16) return false;
+        p->deletion_shortcuts.value || eng_param_size_tag(engine, src) > 16) return false;
     for (uint32_t i = 0; i < depth; ++i)
         if (path[i] == src.idx) return false;
     path[depth] = src.idx;
@@ -459,14 +462,14 @@ static nmo_status_t eng_param_data_changed(nmo_engine_t *engine, eng_param_t *pa
        can have other writers, so compare its live bits even on a repeated
        publication. Never prune a subtree based on its parent's value. */
     if (param->destination_count == 1 && !engine->param_delete_hooks.count &&
-        param->value.size == 4 && param->slot_plus_one && !param->value.data &&
-        !param->array_value && !param->deletion_shortcuts) {
+        param->value.size == 4 && param->slot_plus_one && !param->value.payload &&
+        !param->array_value && !param->deletion_shortcuts.value) {
         uint32_t index = (uint32_t)*eng_index(engine, param->first_destination);
         if (index < engine->params.count) {
             const eng_param_t *dest = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
             if (!dest->destination_count && dest->kind != ENG_PARAM_INPUT && !dest->myself &&
-                dest->slot_plus_one == index + 1u && !dest->value.data && dest->value.size == 4 &&
-                !dest->array_value && !dest->deletion_shortcuts && nmo_guid_equals(dest->type, param->type)) {
+                dest->slot_plus_one == index + 1u && !dest->value.payload && dest->value.size == 4 &&
+                !dest->array_value && !dest->deletion_shortcuts.value && nmo_guid_equals(dest->type, param->type)) {
                 eng_param_h slot = {index};
                 uint32_t bits = eng_param_load_u32_fast(engine, (eng_param_h){param->slot_plus_one - 1u});
                 if (eng_param_load_u32_fast(engine, slot) != bits) eng_param_store_u32_fast(engine, slot, bits);
@@ -534,8 +537,8 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
     }
     /* Snapshot all three components before detaching a page. Publishing
        an unchanged output is still required to repair independent leaves. */
-    if (size == 12 && param->value.size == 12 && data && !param->value.data &&
-        param->slot_plus_one && !param->array_value && !param->deletion_shortcuts) {
+    if (size == 12 && param->value.size == 12 && data && param->slot_plus_one &&
+        !param->value.payload && !param->array_value && !param->deletion_shortcuts.value) {
         uint32_t words[3];
         memcpy(words, data, sizeof(words));
         uint32_t index = param->slot_plus_one - 1u;
@@ -549,7 +552,7 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
     /* A stable inline word needs no resize. Read before taking the write
        barrier because data can be borrowed from this very page. */
     if (size == sizeof(uint32_t) && param->value.size == size && data &&
-        !param->value.data && param->slot_plus_one && !param->array_value && !param->deletion_shortcuts) {
+        param->slot_plus_one && !param->value.payload && !param->array_value && !param->deletion_shortcuts.value) {
         uint32_t word;
         memcpy(&word, data, sizeof(word));
         eng_param_h slot = {param->slot_plus_one - 1u};

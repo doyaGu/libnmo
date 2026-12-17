@@ -28,7 +28,10 @@ typedef enum eng_param_kind {
 /* A parameter's value as CK keeps it in memory (CKParameter's m_Buffer), owned
    by engine->world_allocator */
 typedef struct eng_owned_value {
-    uint8_t *data;
+    union {
+        uint8_t *data;     /* standalone values only, including borrowed operands */
+        size_t payload;    /* bound: region offset or one-based heap slot, zero if inline */
+    };
     uint32_t size;
 } eng_owned_value_t;
 
@@ -44,7 +47,7 @@ typedef struct eng_param {
     const nmo_type_descriptor_t *type_desc;
     eng_owned_value_t value;    /* overflow storage and size, also used by standalone values */
     uint32_t slot_plus_one;      /* zero for standalone values */
-    struct eng_array_shortcut_copy *deletion_shortcuts;
+    eng_blob_h deletion_shortcuts;
     int32_t source;             /* input: the parameter it reads, an input when shared */
     int32_t owner_node;         /* behavior that owns this input or local */
     bool shared;

@@ -317,6 +317,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_free_saved_states(engine);
     eng_free_arrays(engine);
     eng_free_attributes(engine);
+    nmo_array_dispose(&engine->heap_payloads);
     nmo_array_dispose(&engine->indirect_blobs);
     eng_map_release(&engine->node_map);
     eng_map_release(&engine->io_map);

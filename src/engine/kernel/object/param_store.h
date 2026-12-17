@@ -24,11 +24,54 @@ static inline void *eng_param_slot_mut(nmo_engine_t *engine, uint32_t i)
     return eng_paged_at_mut(engine, &engine->param_slots, i, ENG_HOT_PAGE_SHIFT, sizeof(eng_param_hot_slot_t));
 }
 
-/* A bound hot parameter has already been resolved to its world slot.
- * Array cells and unbound standalone values always use owned storage. */
+/* Region payloads always belong to the same allocation domain as their
+ * parameter. Heap worlds use the stable parameter ordinal instead. */
+static inline bool eng_param_reserve_payloads(nmo_engine_t *engine, size_t count)
+{
+#ifdef NMO_HAS_CHECKPOINTS
+    if (engine->runtime_region) return true;
+#endif
+    nmo_array_t *table = &engine->heap_payloads;
+    if (count <= table->count) return true;
+    if (!NMO_ARRAY_RESERVE(uint8_t *, table, count, engine->world_allocator)) return false;
+    table->count = count;
+    return true;
+}
+
+static inline uint8_t *eng_param_payload(const nmo_engine_t *engine, const eng_param_t *p)
+{
+    if (!p->slot_plus_one) return p->value.data;
+    if (!p->value.payload) return NULL;
+#ifdef NMO_HAS_CHECKPOINTS
+    if (engine->runtime_region) return (uint8_t *)((uintptr_t)engine + p->value.payload);
+#endif
+    return NMO_ARRAY_DATA(uint8_t *, &engine->heap_payloads)[p->value.payload - 1u];
+}
+
+/* The caller has reserved the slot and transferred ownership of data. */
+static inline void eng_param_take_payload(nmo_engine_t *engine, eng_param_t *p, uint8_t *data)
+{
+    if (!p->slot_plus_one) {
+        p->value.data = data;
+        return;
+    }
+    if (!data) {
+        p->value.payload = 0;
+        return;
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    if (engine->runtime_region) {
+        p->value.payload = (uintptr_t)data - (uintptr_t)engine;
+        return;
+    }
+#endif
+    NMO_ARRAY_DATA(uint8_t *, &engine->heap_payloads)[p->slot_plus_one - 1u] = data;
+    p->value.payload = p->slot_plus_one;
+}
+
 static inline eng_value_t eng_param_view(const nmo_engine_t *engine, const eng_param_t *param)
 {
-    const uint8_t *data = param->value.data;
+    const uint8_t *data = eng_param_payload(engine, param);
     if (!data && param->value.size && param->slot_plus_one)
         data = eng_param_slot_ro(engine, param->slot_plus_one - 1u);
     return (eng_value_t){data, param->value.size};
@@ -38,7 +81,8 @@ static inline eng_value_t eng_param_view(const nmo_engine_t *engine, const eng_p
 
 static inline uint8_t *eng_param_bytes_mut(nmo_engine_t *engine, eng_param_t *param)
 {
-    if (param->value.data || !param->value.size || !param->slot_plus_one) return param->value.data;
+    if (!param->slot_plus_one || param->value.payload || !param->value.size)
+        return eng_param_payload(engine, param);
     return eng_param_slot_mut(engine, param->slot_plus_one - 1u);
 }
 
@@ -49,7 +93,8 @@ static inline bool eng_param_bool_byte(const nmo_engine_t *engine, const eng_par
 
 static inline bool eng_param_reserve(nmo_engine_t *engine, size_t count)
 {
-    return eng_paged_reserve(engine, &engine->param_slots, count, sizeof(eng_param_hot_slot_t),
+    return count <= UINT32_MAX && eng_param_reserve_payloads(engine, count) &&
+           eng_paged_reserve(engine, &engine->param_slots, count, sizeof(eng_param_hot_slot_t),
                              ENG_HOT_PAGE_SHIFT) &&
            eng_paged_reserve(engine, &engine->param_tags, count, 1, ENG_HOT_PAGE_SHIFT);
 }
@@ -70,18 +115,20 @@ static inline void eng_param_set_tag(nmo_engine_t *engine, eng_param_h h, uint8_
 static inline void eng_param_bind(nmo_engine_t *engine, uint32_t index)
 {
     eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
-    p->slot_plus_one = index + 1;
+    uint8_t *data = p->value.data;
     uint8_t tag = ENG_PARAM_TAG_OVERFLOW;
-    if (!p->array_value && !p->deletion_shortcuts && p->value.size <= 16) {
+    if (!p->array_value && !p->deletion_shortcuts.value && p->value.size <= 16) {
         tag = (uint8_t)p->value.size;
         if (tag) {
             void *dst = eng_param_slot_mut(engine, index);
             if (!dst) return;
-            memcpy(dst, p->value.data, tag);
-            nmo_free(engine->world_allocator, p->value.data);
-            p->value.data = NULL;
+            memcpy(dst, data, tag);
+            nmo_free(engine->world_allocator, data);
+            data = NULL;
         }
     }
+    p->slot_plus_one = index + 1;
+    eng_param_take_payload(engine, p, data);
     eng_param_set_tag(engine, (eng_param_h){index}, tag);
 }
 

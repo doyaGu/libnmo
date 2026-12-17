@@ -688,7 +688,7 @@ static bool watch_parameters(const nmo_engine_block_t *b, const eng_vm_inputs_t 
         eng_param_h source;
         if (local) {
             const eng_param_t *p = eng_block_local(b, (int)i);
-            if (!p || !p->slot_plus_one || p->value.data) return false;
+            if (!p || !p->slot_plus_one || p->value.payload) return false;
             source.idx = p->slot_plus_one - 1;
         } else {
             if (i >= map->count) return false;
@@ -972,7 +972,7 @@ nmo_status_t nmo_engine_block_get_local_value(const nmo_engine_block_t *block, i
                                               void *buffer, size_t size)
 {
     const eng_param_t *param = eng_block_local(block, pos);
-    if (size == 4 && buffer && param && param->value.size == 4 && !param->value.data && param->slot_plus_one) {
+    if (size == 4 && buffer && param && param->value.size == 4 && param->slot_plus_one && !param->value.payload) {
         memcpy(buffer, eng_param_slot_ro(block->engine, param->slot_plus_one - 1u), 4);
         return NMO_OK;
     }
@@ -1046,7 +1046,7 @@ nmo_status_t nmo_engine_block_set_local_value(nmo_engine_block_t *block, int pos
        on the publishing path, even if their source bytes are unchanged. */
     if (param && param->kind == ENG_PARAM_LOCAL && !param->myself && data &&
         (size == 4 || size == 12) && param->value.size == size &&
-        param->slot_plus_one && !param->value.data && !param->array_value && !param->deletion_shortcuts) {
+        param->slot_plus_one && !param->value.payload && !param->array_value && !param->deletion_shortcuts.value) {
         eng_param_h slot = {param->slot_plus_one - 1u};
         nmo_engine_t *e = block->engine;
         if (size == 4) {

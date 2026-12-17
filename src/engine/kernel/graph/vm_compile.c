@@ -102,8 +102,8 @@ static eng_param_h handle(const eng_param_t *p)
 
 static bool hot(const eng_param_t *p)
 {
-    return p && p->slot_plus_one && !p->array_value && !p->deletion_shortcuts &&
-           !p->value.data && p->value.size >= 4 && p->value.size <= 16;
+    return p && p->slot_plus_one && !p->array_value && !p->deletion_shortcuts.value &&
+           !p->value.payload && p->value.size >= 4 && p->value.size <= 16;
 }
 
 static bool store(eng_vm_ir_t *ir, eng_param_t *p, uint8_t reg, eng_vm_opcode_t op)

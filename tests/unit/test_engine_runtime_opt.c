@@ -624,6 +624,66 @@ TEST(engine_runtime_opt, eng_map_flat_table_churn_backward_shift_and_rollback)
     fixture_end(&f);
 }
 
+TEST(engine_runtime_opt, overflow_and_block_handles_survive_writes_and_rollback)
+{
+    for (unsigned region = 0; region < 2; ++region) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        nmo_object_id_t id = fixture_block(&f, GUID_NOP, "Nop");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, id, 0), 0);
+#ifdef NMO_HAS_CHECKPOINTS
+        if (region) f.region_capacity = 8u * 1024u * 1024u;
+#endif
+        fixture_commit(&f, NULL);
+        nmo_engine_t *e = f.engine;
+        ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+        nmo_engine_block_t block = {e, eng_map_get(&e->node_map, id)};
+        uint32_t *private_data = nmo_engine_block_state(&block, 48);
+        ASSERT_NOT_NULL(private_data);
+        *private_data = 19;
+        uint32_t index = (uint32_t)e->params.count;
+        ASSERT_TRUE(eng_param_reserve(e, index + 1u));
+        ASSERT_TRUE(NMO_ARRAY_RESERVE(eng_param_t, &e->params, index + 1u, e->world_allocator));
+        eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &e->params)[e->params.count++];
+        *param = (eng_param_t){.kind = ENG_PARAM_OUTPUT};
+        eng_param_bind(e, index);
+        uint32_t words[16] = {7, 8, 9, 10, 11, 12, 13, 14};
+        ASSERT_EQ(NMO_OK, eng_param_write(e, param, words, 32));
+        ASSERT_NE(0u, param->value.payload);
+        ASSERT_EQ(0, memcmp(eng_param_payload(e, param), words, 32));
+#ifdef NMO_HAS_CHECKPOINTS
+        nmo_engine_checkpoint_t *image = NULL;
+        if (region) {
+            ASSERT_EQ(0u, e->heap_payloads.count);
+            ASSERT_EQ(0u, e->indirect_blobs.count);
+            ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(e, 0u, &image));
+        }
+#endif
+        *private_data = 77;
+        ASSERT_EQ(NMO_OK, eng_param_write(e, param, words, 4));
+        ASSERT_EQ(0u, param->value.payload);
+        ASSERT_EQ(NMO_OK, eng_param_write(e, param, words, sizeof(words)));
+        ASSERT_EQ(0, memcmp(eng_param_payload(e, param), words, sizeof(words)));
+#ifdef NMO_HAS_CHECKPOINTS
+        if (region) {
+            ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, image));
+            nmo_engine_checkpoint_destroy(image);
+        }
+#endif
+        ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+        param = &NMO_ARRAY_DATA(eng_param_t, &e->params)[index];
+        ASSERT_EQ(region ? 32u : sizeof(words), param->value.size);
+        ASSERT_EQ(0, memcmp(eng_param_payload(e, param), words, param->value.size));
+        ASSERT_EQ(region ? 19u : 77u, *(uint32_t *)nmo_engine_block_state(&block, 48));
+        fixture_end(&f);
+#ifndef NMO_HAS_CHECKPOINTS
+        break;
+#endif
+    }
+}
+
 TEST(engine_runtime_opt, manager_handles_resolve_private_state_after_restore)
 {
     static const eng_manager_desc_t desc = {.state_size = sizeof(uint32_t)};
@@ -961,6 +1021,7 @@ TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_col
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_runtime_opt, overflow_and_block_handles_survive_writes_and_rollback);
     REGISTER_TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_color_input);
     REGISTER_TEST(engine_runtime_opt, manager_handles_resolve_private_state_after_restore);
     REGISTER_TEST(engine_runtime_opt, entity_slots_follow_column_growth_and_rollback);

@@ -76,6 +76,7 @@ typedef struct param_worker {
 
 static void destroy_params(nmo_engine_t *engine)
 {
+    nmo_array_dispose(&engine->heap_payloads);
     eng_paged_destroy(engine, &engine->param_slots);
     eng_paged_destroy(engine, &engine->param_tags);
 }
@@ -92,10 +93,10 @@ static void run_param_fork(void *arg)
     eng_param_store_u32_fast(&engine, h, job->word);
     eng_param_set_tag(&engine, h, 4);
     bool ok = slots != engine.param_slots.pages[0] && tags == engine.param_tags.pages[0] &&
-              eng_param_resize(&engine, &param, 32) && param.value.data &&
+              eng_param_resize(&engine, &param, 32) && param.value.payload &&
               eng_param_size_tag(&engine, h) == ENG_PARAM_TAG_OVERFLOW &&
               tags != engine.param_tags.pages[0] && eng_param_resize(&engine, &param, 8) &&
-              !param.value.data && eng_param_size_tag(&engine, h) == 8 &&
+              !param.value.payload && eng_param_size_tag(&engine, h) == 8 &&
               eng_param_load_u32_fast(&engine, h) == job->word;
     eng_param_snapshot_t *child = eng_param_snapshot_capture(&engine, job->image);
     eng_param_release_data(&engine, &param);

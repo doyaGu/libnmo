@@ -241,7 +241,7 @@ static bool eng_param_load_value(nmo_engine_t *engine, const eng_module_t *modul
         return false;
     }
     eng_param_release_data(engine, param);
-    param->value = (eng_owned_value_t){data, size};
+    param->value = (eng_owned_value_t){.data = data, .size = size};
     eng_param_bind(engine, (uint32_t)(param - NMO_ARRAY_DATA(eng_param_t, &engine->params)));
     return true;
 }

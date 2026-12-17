@@ -1032,7 +1032,7 @@ static void publish_column_parameter(nmo_engine_t *engine, column_cell_change_t 
     if (param != NULL && (create || (type != NULL && param->type_desc != type))) {
         if (create || change->replace_value) {
             eng_param_release_data(engine, param);
-            param->value.data = cell->data;
+            eng_param_take_payload(engine, param, cell->data);
             if (param->slot_plus_one)
                 eng_param_set_tag(engine, (eng_param_h){param->slot_plus_one - 1u}, ENG_PARAM_TAG_OVERFLOW);
             eng_bump_vm_epoch(engine);
@@ -1276,6 +1276,7 @@ void eng_prune_deleted_array_refs(nmo_engine_t *engine)
 }
 
 struct eng_array_shortcut_copy {
+    eng_blob_h handle;
     eng_array_shortcut_copy_t *next;
     eng_array_shortcut_copy_t *next_for_source;
     nmo_allocator_t *allocator;
@@ -1327,7 +1328,7 @@ static void release_shortcut_copies(nmo_engine_t *engine, eng_array_shortcut_cop
         eng_array_shortcut_copy_t *next = copies->next;
         if (copies->replacement != 0) discard_shortcut_object(engine, copies->replacement);
         nmo_free(copies->allocator, copies->data);
-        nmo_free(copies->allocator, copies);
+        eng_blob_drop(engine, copies->handle);
         copies = next;
     }
 }
@@ -1363,6 +1364,10 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
                     if (copy == NULL) goto failed;
                     *copy = (eng_array_shortcut_copy_t){.allocator = engine->world_allocator,
                         .array = array->id, .offset = i, .source = cell->parameter};
+                    if (!eng_blob_bind(engine, copy, &copy->handle)) {
+                        nmo_free(engine->world_allocator, copy);
+                        goto failed;
+                    }
                     *tail = copy;
                     tail = &copy->next;
                     if (!eng_reserve_array_shortcut_values(copy, eng_param_value(engine, source)->size)) goto failed;
@@ -1389,8 +1394,8 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
         eng_param_t *source = eng_live_value_parameter(engine, copy->source);
         eng_param_bind(engine, (uint32_t)(engine->params.count - 1u));
         eng_bump_vm_epoch(engine);
-        copy->next_for_source = source->deletion_shortcuts;
-        source->deletion_shortcuts = copy;
+        copy->next_for_source = eng_blob_resolve(engine, source->deletion_shortcuts);
+        source->deletion_shortcuts = copy->handle;
     }
     *out = copies;
     return NMO_OK;
@@ -1404,7 +1409,7 @@ void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *
 {
     for (eng_array_shortcut_copy_t *copy = copies; copy != NULL; copy = copy->next) {
         int32_t source_index = eng_map_get(&engine->param_map, copy->source);
-        if (source_index >= 0) NMO_ARRAY_DATA(eng_param_t, &engine->params)[source_index].deletion_shortcuts = NULL;
+        if (source_index >= 0) NMO_ARRAY_DATA(eng_param_t, &engine->params)[source_index].deletion_shortcuts = (eng_blob_h){0};
         const eng_param_t *source = eng_live_value_parameter(engine, copy->source);
         eng_array_t *array = eng_find_array(engine, copy->array);
         eng_cell_t *cell = array != NULL && copy->offset < array->row_count * array->column_count
@@ -1418,7 +1423,7 @@ void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *
             continue;
         }
 
-        replacement->value.data = copy->data;
+        eng_param_take_payload(engine, replacement, copy->data);
         replacement->value.size = eng_param_value(engine, source)->size;
         replacement->type = source->type;
         replacement->type_desc = source->type_desc;

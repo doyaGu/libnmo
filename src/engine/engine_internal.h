@@ -191,6 +191,7 @@ struct nmo_engine {
     size_t manager_bucket_count, native_manager_count;
     size_t manager_inactive_sequence;
     bool manager_changing;
+    nmo_array_t /* uint8_t * */ heap_payloads;
     nmo_array_t /* eng_blob_entry_t */ indirect_blobs;
     uint32_t free_blob; /* one-based index */
 };
