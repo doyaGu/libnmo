@@ -627,6 +627,49 @@ TEST(engine_runtime_opt, eng_map_flat_table_churn_backward_shift_and_rollback)
 #ifdef NMO_COW_ENABLED
 #include "engine/nmo_engine_checkpoint_provider.h"
 
+TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_local_root)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t id = fixture_block(&f, GUID_NOP, "Nop");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, id, 0), 0);
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    nmo_engine_t *e = f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    nmo_engine_block_t block = {e, eng_map_get(&e->node_map, id)};
+    uint32_t *private = nmo_engine_block_state(&block, sizeof(*private));
+    ASSERT_NOT_NULL(private);
+    *private = 37;
+    nmo_engine_checkpoint_t *root = NULL, *child = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
+    (void)nmo_engine_block_random(&block);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(e, root, &child));
+    size_t bytes = 0;
+    nmo_engine_transfer_t *packet = nmo_engine_transfer_capture(e, child, 17, NULL, &bytes);
+    ASSERT_NOT_NULL(packet);
+    *private = 38;
+    ASSERT_FALSE(nmo_engine_checkpoint_matches(e, child));
+    ASSERT_NULL(nmo_engine_transfer_capture(e, child, 17, NULL, &bytes));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    *private = 39;
+    ASSERT_FALSE(nmo_engine_transfer_apply(e, root, 17, packet));
+    ASSERT_EQ(39u, *private);
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+        ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 17, packet));
+        ASSERT_TRUE(nmo_engine_checkpoint_matches(e, child));
+        ASSERT_EQ(37u, *private);
+    }
+    nmo_engine_transfer_release(packet);
+    nmo_engine_checkpoint_destroy(child);
+    nmo_engine_checkpoint_destroy(root);
+    fixture_end(&f);
+}
+
 TEST(engine_runtime_opt, transfer_rejects_wrong_root_and_undeclared_private_bytes)
 {
     engine_fixture_t f;
@@ -1075,6 +1118,7 @@ TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_col
 
 TEST_MAIN_BEGIN()
 #ifdef NMO_COW_ENABLED
+    REGISTER_TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_local_root);
     REGISTER_TEST(engine_runtime_opt, transfer_rejects_wrong_root_and_undeclared_private_bytes);
 #endif
     REGISTER_TEST(engine_runtime_opt, overflow_and_block_handles_survive_writes_and_rollback);

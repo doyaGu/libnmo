@@ -62,6 +62,11 @@ NMO_API nmo_engine_transfer_t *nmo_engine_transfer_capture(
     const nmo_engine_transfer_codec_t *codec, size_t *bytes);
 NMO_API bool nmo_engine_transfer_apply(nmo_engine_t *engine,
     const nmo_engine_checkpoint_t *root, uint64_t lineage, const nmo_engine_transfer_t *packet);
+/* Same contract as checkpoint_restore_timed's exact source. The exclusive
+ * owner must know that all live stores still equal this saved root. Use
+ * transfer_apply after any intervening mutation, even without a frame. */
+NMO_API bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *engine,
+    const nmo_engine_checkpoint_t *root, uint64_t lineage, const nmo_engine_transfer_t *packet);
 NMO_API void nmo_engine_transfer_release(nmo_engine_transfer_t *packet);
 #endif
 
