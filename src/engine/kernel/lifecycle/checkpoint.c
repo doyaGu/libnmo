@@ -1128,8 +1128,11 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     size_t total = sizeof(nmo_engine_transfer_t) + s.count * sizeof(transfer_record_t) +
                    s.bytes * (root->origin ? 1 : 2);
     nmo_allocator_t heap = nmo_allocator_default();
-    nmo_engine_transfer_t *t = nmo_alloc_zeroed_array(&heap, 1, total, _Alignof(nmo_engine_transfer_t));
+    /* Records and payload are written once below. Only the ownership
+     * header and opaque binding holes need zero initialization. */
+    nmo_engine_transfer_t *t = nmo_alloc(&heap, total, _Alignof(nmo_engine_transfer_t));
     if (!t) return NULL;
+    *t = (nmo_engine_transfer_t){0};
     if (root->origin) {
         if (!eng_shared_page_retain(root->origin)) goto fail;
         t->origin = root->origin;
@@ -1170,6 +1173,8 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
             void *handle = *(void **)fields[i].data;
             /* In-place proxy replacement requires a separately declared binding. */
             if (before && handle) goto fail;
+            memset(data + pos, 0, fields[i].size);
+            if (!t->origin) memset(data + s.bytes + pos, 0, fields[i].size);
             t->records[i].value = UINT32_MAX;
             *status = NMO_ENGINE_TRANSFER_STORAGE;
         } else {
