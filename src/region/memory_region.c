@@ -1,5 +1,8 @@
 #include "memory_region_internal.h"
 #include "region_patch.h"
+#ifdef NMO_COW_ENABLED
+#include "../../deps/lz4/lz4.h"
+#endif
 #include "../platform/platform.h"
 
 #include <stdlib.h>
@@ -276,6 +279,39 @@ static bool matches_root(const root_view_t *v, size_t pos, size_t end)
 }
 
 #ifdef NMO_COW_ENABLED
+static void *value_buffer(nmo_memory_region_t *region, size_t bytes)
+{
+    nmo_checkpoint_buffer_t *buf = &region->encode_scratch;
+    if (buf->capacity < bytes) {
+        void *next = realloc(buf->data, bytes);
+        if (!next) return NULL;
+        buf->data = next;
+        buf->capacity = bytes;
+    }
+    return buf->data;
+}
+
+const void *nmo_region_pack_values(nmo_memory_region_t *region, const void *raw,
+                                    size_t bytes, size_t *packed)
+{
+    if (!region || !raw || !packed || bytes < 2 || bytes > LZ4_MAX_INPUT_SIZE) return NULL;
+    void *dst = value_buffer(region, bytes);
+    if (!dst) return NULL;
+    int n = LZ4_compress_fast(raw, dst, (int)bytes, (int)bytes - 1, 6);
+    if (n <= 0) return NULL;
+    *packed = (size_t)n;
+    return dst;
+}
+
+const void *nmo_region_unpack_values(nmo_memory_region_t *region, const void *src,
+                                      size_t packed, size_t bytes)
+{
+    if (!region || !src || !packed || packed >= bytes || bytes > LZ4_MAX_INPUT_SIZE) return NULL;
+    void *dst = value_buffer(region, bytes);
+    if (!dst || LZ4_decompress_safe(src, dst, (int)packed, (int)bytes) != (int)bytes) return NULL;
+    return dst;
+}
+
 bool nmo_region_visit_saved_changes(const nmo_region_image_t *image,
                                     nmo_region_change_fn visit, void *ctx)
 {

@@ -463,7 +463,7 @@ typedef struct transfer_record {
 struct nmo_engine_transfer {
     uint64_t lineage, layout;
     uint32_t types, operations;
-    size_t bytes, count;
+    size_t bytes, count, packed, raw;
     const nmo_engine_transfer_codec_t *codec;
     void *dynamics;
     unsigned char *origin;
@@ -942,6 +942,26 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(nmo_engine_t *e,
         }
         pos += fields[i].size;
     }
+    /* Keep directly readable bitmap pages separate. Only compress the
+     * dense stream of typed values, never local addresses or bindings. */
+    if (t->origin && pos >= 4096) {
+        size_t packed;
+        const void *block = nmo_region_pack_values(e->runtime_region, data, pos, &packed);
+        if (block) {
+            size_t header = (size_t)(data - (unsigned char *)t);
+            nmo_engine_transfer_t *small = nmo_alloc(&heap, header + packed,
+                                                       _Alignof(nmo_engine_transfer_t));
+            if (small) {
+                memcpy(small, t, header);
+                memcpy((unsigned char *)small + header, block, packed);
+                small->raw = pos;
+                small->packed = packed;
+                nmo_free(&heap, t);
+                t = small;
+                total -= pos - packed;
+            }
+        }
+    }
     if (child->provider_count) {
         eng_checkpoint_bindings_t b;
         if (!codec || !codec->capture || !codec->apply || !codec->release ||
@@ -1004,6 +1024,10 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
         pos += fields[i].size;
     }
     eng_checkpoint_bindings_t b;
+    if (t->packed) {
+        data = nmo_region_unpack_values(e->runtime_region, data, t->packed, t->raw);
+        if (!data) return false;
+    }
     if (checkpoint_status(e, root->flags, false, &b) != NMO_OK) return false;
     bool ok = root_compatible(e, &b, root);
     eng_page_view_t *views = NULL;

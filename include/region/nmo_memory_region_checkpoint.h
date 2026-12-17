@@ -28,6 +28,12 @@ typedef bool (*nmo_region_change_fn)(void *ctx, const unsigned char *live,
                                      const unsigned char *before, size_t length);
 NMO_API bool nmo_region_visit_saved_changes(const nmo_region_image_t *image,
                                              nmo_region_change_fn visit, void *ctx);
+/* Borrowed codec workspace, invalidated by the next capture or codec call
+ * on this region. Pack only returns a block when it saves space. */
+NMO_API const void *nmo_region_pack_values(nmo_memory_region_t *region, const void *raw,
+                                            size_t bytes, size_t *packed);
+NMO_API const void *nmo_region_unpack_values(nmo_memory_region_t *region, const void *src,
+                                              size_t packed, size_t bytes);
 /* Borrow a field of the owner's full image for comparison only. */
 NMO_API const void *nmo_region_root_field(const nmo_region_image_t *root, const void *data, size_t size);
 NMO_API bool nmo_region_project_fields(const nmo_memory_region_t *region,
