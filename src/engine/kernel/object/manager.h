@@ -111,6 +111,20 @@ typedef struct nmo_engine_checkpoint_binding {
 } nmo_engine_checkpoint_binding_t;
 #endif
 
+#ifdef NMO_COW_ENABLED
+/* Register only pointer-free storage, in the same order in sibling worlds.
+ * Neither visitor nor field addresses may escape this call. */
+typedef struct eng_transfer_visitor {
+    void (*visit)(struct eng_transfer_visitor *v, const void *data, size_t bytes);
+    /* Wall-clock samples differ at equivalent roots. Copy the sender's
+     * observation even when its value did not change on this edge. */
+    void (*sample)(struct eng_transfer_visitor *v, const void *data, size_t bytes);
+    /* Use only for provider-owned bindings. Never copied as raw bytes. */
+    void (*constraint)(struct eng_transfer_visitor *v, void *const *handle);
+} eng_transfer_visitor_t;
+#define ENG_TRANSFER(v, field) (v)->visit((v), &(field), sizeof(field))
+#endif
+
 struct eng_manager_desc {
     const char *name;
     nmo_guid_t guid; /* native CKBaseManager identity, if one is modeled */
@@ -118,6 +132,7 @@ struct eng_manager_desc {
 #ifdef NMO_COW_ENABLED
     /* Only pointer-free scalar ranges, in declaration order. */
     struct { size_t offset, size; } transfer_fields[2];
+    void (*visit_transfer)(const nmo_engine_t *, const void *, eng_transfer_visitor_t *);
 #endif
     eng_manager_slot_t slot; /* fixed built-in slot for O(1) lookup, or ENG_MANAGER_SLOT_NONE */
     eng_manager_hook_t init; /* OnCKInit after registration */

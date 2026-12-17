@@ -23,7 +23,21 @@ static void scene_effects_render(nmo_engine_t *engine, void *state, eng_render_s
     }
 }
 
+#ifdef NMO_COW_ENABLED
+static void visit_floor_shadows(const nmo_engine_t *engine, const void *state, eng_transfer_visitor_t *v)
+{
+    (void)engine;
+    const scene_effects_t *effects = state;
+    const scene_floor_shadow_t *items = NMO_ARRAY_DATA(scene_floor_shadow_t, &effects->floor_shadows);
+    for (size_t i = 0; i < effects->floor_shadows.count; ++i)
+        v->visit(v, &items[i], offsetof(scene_floor_shadow_t, read));
+}
+#endif
+
 static const eng_manager_desc_t scene_effects_manager = {
+#ifdef NMO_COW_ENABLED
+    .visit_transfer = visit_floor_shadows,
+#endif
     .name = "Scene Effects",
     .state_size = sizeof(scene_effects_t),
     .slot = ENG_MANAGER_SLOT_SCENE_EFFECTS,

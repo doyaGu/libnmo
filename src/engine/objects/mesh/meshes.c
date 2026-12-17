@@ -1445,7 +1445,31 @@ bool eng_mesh_fill_colors(nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t a
     return true;
 }
 
+#ifdef NMO_COW_ENABLED
+static void visit_mesh_values(const nmo_engine_t *engine, const void *state, eng_transfer_visitor_t *v)
+{
+    const eng_meshes_t *meshes = state;
+    ENG_TRANSFER(v, meshes->version);
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world,
+                          &(nmo_world_query_desc_t){.class_id = NMO_CID_MESH, .derived = true}, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; ++i) {
+            const eng_mesh_handle_t *mesh = nmo_world_get(engine->world, it.ids[i], meshes->handle_cid);
+            if (!mesh) continue;
+            ENG_TRANSFER(v, mesh->version);
+            const nmo_mesh_state_t *data = nmo_world_get(engine->world, it.ids[i], NMO_CID_MESH);
+            if (data && mesh->vertices && mesh->vertices == data->vertices)
+                v->visit(v, mesh->vertices, data->vertex_count * sizeof(nmo_vertex_t));
+        }
+    }
+}
+#endif
+
 const eng_manager_desc_t eng_meshes_desc = {
+#ifdef NMO_COW_ENABLED
+    .visit_transfer = visit_mesh_values,
+#endif
     .name = "meshes",
     .state_size = sizeof(eng_meshes_t),
     .slot = ENG_MANAGER_SLOT_MESHES,

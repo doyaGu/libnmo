@@ -46,7 +46,28 @@ static void particle_manager_render(nmo_engine_t *engine, void *state, eng_rende
 }
 
 /* ParticleManager */
+#ifdef NMO_COW_ENABLED
+static void visit_particles(const nmo_engine_t *engine, const void *state, eng_transfer_visitor_t *v)
+{
+    (void)engine;
+    const eng_particles_t *systems = state;
+    const eng_emitter_t *items = NMO_ARRAY_DATA(eng_emitter_t, &systems->emitters);
+    for (size_t i = 0; i < systems->emitters.count; ++i) {
+        const eng_emitter_t *em = &items[i];
+        v->visit(v, em, offsetof(eng_emitter_t, particles));
+        ENG_TRANSFER(v, em->particles.count);
+        v->visit(v, em->particles.data, em->particles.capacity * sizeof(eng_particle_t));
+        ENG_TRANSFER(v, em->impacts.count);
+        v->visit(v, em->impacts.data, em->impacts.capacity * sizeof(nmo_engine_particle_impact_t));
+        ENG_TRANSFER(v, em->current_impact);
+    }
+}
+#endif
+
 static const eng_manager_desc_t particle_manager = {
+#ifdef NMO_COW_ENABLED
+    .visit_transfer = visit_particles,
+#endif
     .name = "Particle Manager",
     .state_size = sizeof(eng_particles_t),
     .slot = ENG_MANAGER_SLOT_PARTICLES,

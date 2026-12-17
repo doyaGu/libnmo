@@ -61,6 +61,9 @@ static const nmo_engine_manager_desc_t tt_time_manager_desc = {
     .name = "TT Time Manager",
     .guid = TT_TIME_MANAGER_GUID_INIT,
     .state_size = sizeof(tt_clock_t),
+#ifdef NMO_COW_ENABLED
+    .transfer_value = true,
+#endif
     .service = &tt_time_service.base,
 };
 

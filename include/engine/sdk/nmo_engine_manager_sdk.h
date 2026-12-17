@@ -102,6 +102,10 @@ typedef struct nmo_engine_manager_desc {
     void (*shared_stats)(const void *data, const void *root,
                          nmo_engine_checkpoint_stats_t *stats);
 #endif
+#ifdef NMO_COW_ENABLED
+    /* Opt in only when the complete state is a pointer-free value. */
+    bool transfer_value;
+#endif
 } nmo_engine_manager_desc_t;
 
 /** Allocator for rollback-owned manager state inside this engine's runtime world. */

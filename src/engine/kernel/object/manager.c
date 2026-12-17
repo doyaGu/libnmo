@@ -414,6 +414,9 @@ nmo_status_t nmo_engine_register_manager(nmo_engine_t *engine,
     adapter->name = desc->name;
     adapter->guid = desc->guid;
     adapter->state_size = desc->state_size;
+#ifdef NMO_COW_ENABLED
+    if (desc->transfer_value) adapter->transfer_fields[0].size = desc->state_size;
+#endif
     adapter->slot = ENG_MANAGER_SLOT_NONE;
     adapter->init = desc->init;
     adapter->end = desc->end;
