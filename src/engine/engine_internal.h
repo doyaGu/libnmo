@@ -162,12 +162,12 @@ struct nmo_engine {
     const eng_manager_desc_t *manager_slot_descs[ENG_MANAGER_MAX_SLOTS];
     uint32_t next_dynamic_slot;
     nmo_array_t /* uint32_t */ engine_hook_order;
-    nmo_array_t /* uint32_t */ stage_begin_frame;
-    nmo_array_t /* uint32_t */ stage_after_pre;
-    nmo_array_t /* uint32_t */ stage_after_post;
-    nmo_array_t /* uint32_t */ stage_end_frame;
-    nmo_array_t /* uint32_t */ ck_pre_process_order;
-    nmo_array_t /* uint32_t */ ck_post_process_order;
+    nmo_array_t /* eng_frame_call_t */ stage_begin_frame;
+    nmo_array_t /* eng_frame_call_t */ stage_after_pre;
+    nmo_array_t /* eng_frame_call_t */ stage_after_post;
+    nmo_array_t /* eng_frame_call_t */ stage_end_frame;
+    nmo_array_t /* eng_frame_call_t */ ck_pre_process_order;
+    nmo_array_t /* eng_frame_call_t */ ck_post_process_order;
     /* The object kinds the modules added, in order; fixed once the engine starts */
     nmo_array_t /* const eng_object_kind_t * */ object_kinds;
     uint64_t *object_kind_bits; /* cached per-class kind bitsets (kernel/object/object_kind.c) */
