@@ -331,5 +331,8 @@ const eng_manager_desc_t eng_input_desc = {
     .name = "input",
     .state_size = sizeof(eng_input_t),
     .slot = ENG_MANAGER_SLOT_INPUT,
+#ifdef NMO_COW_ENABLED
+    .transfer_fields = {{0, sizeof(eng_input_t)}},
+#endif
     .engine_hooks = &input_engine_hooks,
 };

@@ -38,6 +38,29 @@ typedef struct nmo_engine_checkpoint_provider {
     void (*destroy)(void *image);
 } nmo_engine_checkpoint_provider_t;
 
+#ifdef NMO_COW_ENABLED
+/* Optional codec for immutable worker transfers. Kept separate from the
+ * same-world provider ABI. Import must be transactional on rejection. */
+typedef struct nmo_engine_transfer_codec {
+    const nmo_engine_checkpoint_provider_t *ops;
+    void *(*capture)(void *provider, const void *base, const void *child,
+                     uint64_t lineage, size_t *bytes);
+    bool (*apply)(void *provider, uint64_t lineage, const void *packet);
+    void (*release)(void *packet);
+} nmo_engine_transfer_codec_t;
+
+typedef struct nmo_engine_transfer nmo_engine_transfer_t;
+/* Workers must have established the same immutable logical root. Freeze
+ * immediately after capturing a local relative child. Apply only while
+ * the receiving world still matches its own full root. */
+NMO_API nmo_engine_transfer_t *nmo_engine_transfer_capture(
+    nmo_engine_t *engine, const nmo_engine_checkpoint_t *child, uint64_t lineage,
+    const nmo_engine_transfer_codec_t *codec, size_t *bytes);
+NMO_API bool nmo_engine_transfer_apply(nmo_engine_t *engine,
+    const nmo_engine_checkpoint_t *root, uint64_t lineage, const nmo_engine_transfer_t *packet);
+NMO_API void nmo_engine_transfer_release(nmo_engine_transfer_t *packet);
+#endif
+
 #else
 typedef struct nmo_engine_checkpoint_provider nmo_engine_checkpoint_provider_t;
 #endif

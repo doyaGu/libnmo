@@ -406,6 +406,188 @@ bool nmo_engine_checkpoint_matches(nmo_engine_t *engine, const nmo_engine_checkp
     return ok;
 }
 
+#ifdef NMO_COW_ENABLED
+/* The receiver resolves the same field identifiers in its own world.
+ * No source address, raw image or manager instance enters the packet. */
+enum { TRANSFER_FIELDS = 128, TRANSFER_LIMIT = 262144 };
+typedef struct transfer_schema {
+    size_t bytes, count;
+    struct { size_t size; uint32_t id; } fields[TRANSFER_FIELDS];
+} transfer_schema_t;
+
+struct nmo_engine_transfer {
+    uint64_t lineage;
+    uint32_t types, operations;
+    transfer_schema_t schema;
+    const nmo_engine_transfer_codec_t *codec;
+    void *dynamics;
+    unsigned char data[];
+};
+
+static bool add_field(transfer_schema_t *s, nmo_region_field_t *fields,
+                      uint32_t id, void *data, size_t size) {
+    if (!data || !size || size > TRANSFER_LIMIT - s->bytes || s->count == TRANSFER_FIELDS)
+        return false;
+    size_t i = s->count++;
+    /* Region order may differ from manager registration order. */
+    while (i && (uintptr_t)fields[i - 1].data > (uintptr_t)data) {
+        s->fields[i] = s->fields[i - 1];
+        fields[i] = fields[i - 1];
+        --i;
+    }
+    s->fields[i].id = id;
+    s->fields[i].size = size;
+    fields[i] = (nmo_region_field_t){.data = data, .size = size};
+    s->bytes += size;
+    return true;
+}
+
+static bool transfer_schema(nmo_engine_t *e, transfer_schema_t *s, nmo_region_field_t *fields) {
+    if (!add_field(s, fields, 0, &e->frame, offsetof(nmo_engine_t, stepping) - offsetof(nmo_engine_t, frame)) ||
+        !add_field(s, fields, 1, &e->random_state, sizeof(e->random_state)) ||
+        !add_field(s, fields, 2, &e->profile, sizeof(e->profile)) ||
+        !add_field(s, fields, 3, &e->block_executions, sizeof(e->block_executions)) ||
+        !add_field(s, fields, 4, &e->trace_events, sizeof(e->trace_events))) return false;
+    for (uint32_t i = 1; i < ENG_MANAGER_BUILTIN_SLOT_COUNT; ++i) {
+        const eng_manager_desc_t *d = e->manager_slot_descs[i];
+        if (!d) continue;
+        for (uint32_t j = 0; j < 2; ++j) {
+            size_t n = d->transfer_fields[j].size;
+            if (!n) continue;
+            size_t at = d->transfer_fields[j].offset;
+            unsigned char *state = eng_manager_slot_state(e, i);
+            if (!state || at > d->state_size || n > d->state_size - at ||
+                !add_field(s, fields, 8 + 2 * i + j, state + at, n)) return false;
+        }
+    }
+    /* These pages contain only scheduler bits, delays and execution counts.
+     * Borrowed pages require detachment, so reject them before any write. */
+    const eng_paged_table_t *tables[] = {
+        &e->hot.node_active_bits, &e->hot.node_wait_msg_bits, &e->hot.node_in_stack_bits,
+        &e->hot.node_exec_last_bits, &e->hot.io_active_bits, &e->hot.link_delay_hot,
+        &e->hot.node_executions_hot
+    };
+    for (size_t i = 0; i < sizeof(tables) / sizeof(tables[0]); ++i) {
+        const eng_paged_table_t *table = tables[i];
+        for (uint32_t j = 0; j < table->page_count; ++j) {
+            uint32_t id = 1024u + (uint32_t)i * TRANSFER_FIELDS + j;
+            if ((table->page_shared && table->page_shared[j]) ||
+                !add_field(s, fields, id, table->pages[j],
+                           (size_t)table->elem_size << table->page_shift)) return false;
+        }
+    }
+    return true;
+}
+
+void nmo_engine_transfer_release(nmo_engine_transfer_t *t) {
+    if (!t) return;
+    if (t->dynamics) t->codec->release(t->dynamics);
+    nmo_allocator_t heap = nmo_allocator_default();
+    nmo_free(&heap, t);
+}
+
+nmo_engine_transfer_t *nmo_engine_transfer_capture(nmo_engine_t *e,
+        const nmo_engine_checkpoint_t *child, uint64_t lineage,
+        const nmo_engine_transfer_codec_t *codec, size_t *bytes) {
+    if (!e || !lineage || !child || !child->root || !bytes || !eng_engine_on_owner_thread(e))
+        return NULL;
+    const nmo_engine_checkpoint_t *root = child->root;
+    if (!root->topology_epoch || child->topology_epoch != root->topology_epoch ||
+        child->topology_epoch != e->vm_host->topology_epoch ||
+        child->module_cache != root->module_cache || child->share_count != root->share_count ||
+        child->provider_count > 1 || !nmo_region_image_belongs(child->engine, e->runtime_region))
+        return NULL;
+    for (size_t i = 0; i < child->share_count; ++i)
+        if (child->shares[i].data != share_of(root, child->shares[i].desc)) return NULL;
+    transfer_schema_t s = {0};
+    nmo_region_field_t fields[TRANSFER_FIELDS];
+    if (!transfer_schema(e, &s, fields) ||
+        !nmo_region_project_fields(e->runtime_region, child->engine, fields, s.count) ||
+        !nmo_engine_checkpoint_matches(e, child)) return NULL;
+    /* Keep both versions of changed fields only. Unchanged pages stay local. */
+    size_t changed = 0, used = 0;
+    for (size_t i = 0; i < s.count; ++i) {
+        if (memcmp(fields[i].before, fields[i].data, fields[i].size)) {
+            used += fields[i].size;
+            fields[changed] = fields[i];
+            s.fields[changed] = s.fields[i];
+            ++changed;
+        }
+    }
+    s.count = changed;
+    s.bytes = used;
+    size_t total = sizeof(nmo_engine_transfer_t) + 2 * s.bytes;
+    nmo_allocator_t heap = nmo_allocator_default();
+    nmo_engine_transfer_t *t = nmo_alloc_zeroed_array(&heap, 1, total, _Alignof(nmo_engine_transfer_t));
+    if (!t) return NULL;
+    t->lineage = lineage;
+    t->schema = s;
+    t->types = child->type_version;
+    t->operations = child->operation_version;
+    size_t pos = 0;
+    for (size_t i = 0; i < s.count; ++i) {
+        memcpy(t->data + pos, fields[i].before, fields[i].size);
+        memcpy(t->data + s.bytes + pos, fields[i].data, fields[i].size);
+        pos += fields[i].size;
+    }
+    if (child->provider_count) {
+        eng_checkpoint_bindings_t b;
+        if (!codec || !codec->capture || !codec->apply || !codec->release ||
+            codec->ops != child->inline_provider.ops ||
+            checkpoint_status(e, child->flags, true, &b) != NMO_OK) goto fail;
+        size_t cost = 0;
+        t->codec = codec;
+        if (root_compatible(e, &b, root))
+            t->dynamics = codec->capture(b.entries[0].provider, root->inline_provider.image,
+                                          child->inline_provider.image, lineage, &cost);
+        release_bindings(e->host_allocator, &b);
+        if (!t->dynamics || cost > SIZE_MAX - total) goto fail;
+        total += cost;
+    }
+    *bytes = total;
+    return t;
+fail:
+    nmo_engine_transfer_release(t);
+    return NULL;
+}
+
+bool nmo_engine_transfer_apply(nmo_engine_t *e, const nmo_engine_checkpoint_t *root,
+                               uint64_t lineage, const nmo_engine_transfer_t *t) {
+    if (!t || lineage != t->lineage || !root || root->root ||
+        root->type_version != t->types || root->operation_version != t->operations ||
+        root->provider_count != (size_t)(t->dynamics != NULL) ||
+        !nmo_engine_checkpoint_matches(e, root)) return false;
+    transfer_schema_t s = {0};
+    nmo_region_field_t fields[TRANSFER_FIELDS];
+    if (!transfer_schema(e, &s, fields)) return false;
+    size_t pos = 0, next = 0;
+    for (size_t i = 0; i < s.count && next < t->schema.count; ++i) {
+        if (s.fields[i].id != t->schema.fields[next].id) continue;
+        if (fields[i].size != t->schema.fields[next].size ||
+            memcmp(fields[i].data, t->data + pos, fields[i].size)) return false;
+        pos += fields[i].size;
+        fields[next++] = fields[i];
+    }
+    if (next != t->schema.count || pos != t->schema.bytes) return false;
+    eng_checkpoint_bindings_t b;
+    if (checkpoint_status(e, root->flags, false, &b) != NMO_OK) return false;
+    bool ok = root_compatible(e, &b, root) && (!t->dynamics ||
+        (b.entries[0].ops == t->codec->ops &&
+         t->codec->apply(b.entries[0].provider, lineage, t->dynamics)));
+    release_bindings(e->host_allocator, &b);
+    if (!ok) return false;
+    /* All remaining writes are infallible, after root and provider validation. */
+    for (size_t i = 0; i < next; ++i) {
+        memcpy(fields[i].data, t->data + pos, fields[i].size);
+        pos += fields[i].size;
+    }
+    e->vm_host->binding_epoch = ++e->vm_host->vm_epoch;
+    ++e->vm_host->keyboard_epoch;
+    e->vm_host->verification_size = 0;
+    return true;
+}
+#endif
+
 nmo_status_t nmo_engine_checkpoint_restore(nmo_engine_t *engine,
                                            const nmo_engine_checkpoint_t *image) {
     return nmo_engine_checkpoint_restore_timed(engine, image, NULL, NULL);

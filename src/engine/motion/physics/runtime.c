@@ -25,6 +25,12 @@ static const eng_manager_desc_t physics_manager = {
     .name = "Ipion Manager",
     .state_size = sizeof(eng_physics_t),
     .slot = ENG_MANAGER_SLOT_PHYSICS,
+#ifdef NMO_COW_ENABLED
+    .transfer_fields = {
+        {offsetof(eng_physics_t, time), sizeof(double)},
+        {offsetof(eng_physics_t, gravity), offsetof(eng_physics_t, callbacks) - offsetof(eng_physics_t, gravity)}
+    },
+#endif
     .end = physics_manager_end,
     .destroy = physics_manager_destroy,
     .post_process = physics_manager_post_process,

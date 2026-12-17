@@ -115,6 +115,10 @@ struct eng_manager_desc {
     const char *name;
     nmo_guid_t guid; /* native CKBaseManager identity, if one is modeled */
     size_t state_size; /* the zeroed state the engine keeps for it */
+#ifdef NMO_COW_ENABLED
+    /* Only pointer-free scalar ranges, in declaration order. */
+    struct { size_t offset, size; } transfer_fields[2];
+#endif
     eng_manager_slot_t slot; /* fixed built-in slot for O(1) lookup, or ENG_MANAGER_SLOT_NONE */
     eng_manager_hook_t init; /* OnCKInit after registration */
     eng_manager_hook_t end;  /* OnCKEnd before manager state is destroyed */

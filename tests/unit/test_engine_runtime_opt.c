@@ -624,6 +624,57 @@ TEST(engine_runtime_opt, eng_map_flat_table_churn_backward_shift_and_rollback)
     fixture_end(&f);
 }
 
+#ifdef NMO_COW_ENABLED
+#include "engine/nmo_engine_checkpoint_provider.h"
+
+TEST(engine_runtime_opt, transfer_rejects_wrong_root_and_undeclared_private_bytes)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t id = fixture_block(&f, GUID_NOP, "Nop");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, id, 0), 0);
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    nmo_engine_t *e = f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    nmo_engine_block_t block = {e, eng_map_get(&e->node_map, id)};
+    uint32_t *data = nmo_engine_block_state(&block, sizeof(uint32_t));
+    ASSERT_NOT_NULL(data);
+    *data = 37;
+    nmo_engine_checkpoint_t *root = NULL, *child = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(e, 0, &root));
+    *data = 41;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(e, root, &child));
+    size_t bytes = 0;
+    ASSERT_NULL(nmo_engine_transfer_capture(e, child, 9, NULL, &bytes));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, child));
+    nmo_engine_checkpoint_destroy(child);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    ASSERT_EQ(37u, *data);
+    (void)nmo_engine_block_random(&block);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(e, root, &child));
+    nmo_engine_transfer_t *packet = nmo_engine_transfer_capture(e, child, 9, NULL, &bytes);
+    ASSERT_NOT_NULL(packet);
+    ASSERT_TRUE(bytes > 0);
+    ASSERT_FALSE(nmo_engine_transfer_apply(e, root, 9, packet));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, child));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    ASSERT_FALSE(nmo_engine_transfer_apply(e, root, 10, packet));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, root));
+    ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 9, packet));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, child));
+    nmo_engine_transfer_release(packet);
+    nmo_engine_checkpoint_destroy(child);
+    nmo_engine_checkpoint_destroy(root);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    ASSERT_EQ(2u, nmo_engine_frame(e));
+    fixture_end(&f);
+}
+#endif
+
 TEST(engine_runtime_opt, overflow_and_block_handles_survive_writes_and_rollback)
 {
     for (unsigned region = 0; region < 2; ++region) {
@@ -1023,6 +1074,9 @@ TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_col
 }
 
 TEST_MAIN_BEGIN()
+#ifdef NMO_COW_ENABLED
+    REGISTER_TEST(engine_runtime_opt, transfer_rejects_wrong_root_and_undeclared_private_bytes);
+#endif
     REGISTER_TEST(engine_runtime_opt, overflow_and_block_handles_survive_writes_and_rollback);
     REGISTER_TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_color_input);
     REGISTER_TEST(engine_runtime_opt, manager_handles_resolve_private_state_after_restore);
