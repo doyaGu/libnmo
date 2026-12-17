@@ -31,6 +31,31 @@ static inline uint32_t word_code(const unsigned char *p) {
     return p[0] != 0;
 }
 
+#if defined(NMO_WORDS_NEON) && defined(__AARCH64EL__)
+/* A pair is packed by shifting its second word just past the significant
+ * bytes of the first. The next store overwrites any unused bytes. */
+static const uint8_t pack_pair[4][8] = {
+    {4,5,6,7, 0,0,0,0}, {0,4,5,6, 7,0,0,0},
+    {0,1,4,5, 6,7,0,0}, {0,1,2,3, 4,5,6,7}
+};
+static const uint8_t pair_size[16] = {0,1,2,4, 1,2,3,5, 2,3,4,6, 4,5,6,8};
+
+static inline unsigned pack_group(uint8x16_t bytes, uint8_t *control, uint8_t *out)
+{
+    uint32x4_t w = vreinterpretq_u32_u8(bytes);
+    /* Each comparison contributes -1 for a crossed size threshold. */
+    uint32x4_t levels = vaddq_u32(vcgtq_u32(w, vdupq_n_u32(0)),
+                                  vcgtq_u32(w, vdupq_n_u32(255)));
+    levels = vaddq_u32(levels, vcgtq_u32(w, vdupq_n_u32(65535)));
+    unsigned code = 0u - vaddvq_u32(vshlq_u32(levels, (int32x4_t){0, 2, 4, 6}));
+    *control = (uint8_t)code;
+    unsigned left = pair_size[code & 15], right = pair_size[code >> 4];
+    vst1_u8(out, vtbl1_u8(vget_low_u8(bytes), vld1_u8(pack_pair[code & 3])));
+    vst1_u8(out + left, vtbl1_u8(vget_high_u8(bytes), vld1_u8(pack_pair[(code >> 4) & 3])));
+    return left + right;
+}
+#endif
+
 bool nmo_checkpoint_words_encode_into(const unsigned char *raw, size_t raw_size, size_t limit,
                                       unsigned char *scratch, size_t scratch_capacity,
                                       size_t *stored_size) {
@@ -52,7 +77,14 @@ bool nmo_checkpoint_words_encode_into(const unsigned char *raw, size_t raw_size,
     unsigned char *data = payload_start;
     unsigned char *payload_end = payload_start + max_payload;
     const unsigned char *src = raw;
-    for (size_t g = 0; g < groups; ++g, src += 16) {
+    size_t g = 0;
+#if defined(NMO_WORDS_NEON) && defined(__AARCH64EL__)
+    while (groups - g >= 4 && (size_t)(payload_end - data) >= 64) {
+        for (unsigned j = 0; j < 4; ++j, src += 16, ++g)
+            data += pack_group(vld1q_u8(src), scratch + g, data);
+    }
+#endif
+    for (; g < groups; ++g, src += 16) {
         uint32_t c0 = word_code(src);
         uint32_t c1 = word_code(src + 4);
         uint32_t c2 = word_code(src + 8);
