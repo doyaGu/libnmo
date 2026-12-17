@@ -17,7 +17,7 @@ static eng_shared_page_t *page_header(void *data)
     return (eng_shared_page_t *)((unsigned char *)data - offsetof(eng_shared_page_t, data));
 }
 
-void *eng_shared_page_new(const void *data, size_t bytes)
+static void *eng_shared_page_new(const void *data, size_t bytes)
 {
     if (bytes > SIZE_MAX - sizeof(eng_shared_page_t)) return NULL;
     nmo_allocator_t heap = nmo_allocator_default();
@@ -28,7 +28,7 @@ void *eng_shared_page_new(const void *data, size_t bytes)
     return p->data;
 }
 
-bool eng_shared_page_retain(void *data)
+static bool eng_shared_page_retain(void *data)
 {
     eng_shared_page_t *p = page_header(data);
     uint32_t refs = atomic_load_explicit(&p->refs, memory_order_relaxed);
@@ -39,13 +39,74 @@ bool eng_shared_page_retain(void *data)
     return true;
 }
 
-void eng_shared_page_release(void *data)
+static void eng_shared_page_release(void *data)
 {
     eng_shared_page_t *p = page_header(data);
     if (atomic_fetch_sub_explicit(&p->refs, 1, memory_order_acq_rel) == 1) {
         nmo_allocator_t heap = nmo_allocator_default();
         nmo_free(&heap, p);
     }
+}
+
+void eng_page_image_clear(eng_paged_table_t *t)
+{
+    nmo_allocator_t heap = nmo_allocator_default();
+    for (uint32_t j = 0; j < t->page_count; ++j) eng_shared_page_release(t->pages[j]);
+    nmo_free(&heap, t->pages);
+    *t = (eng_paged_table_t){0};
+}
+
+bool eng_page_image_capture(eng_paged_table_t *dst, const eng_paged_table_t *src,
+                            const eng_paged_table_t *base, size_t *shared)
+{
+    nmo_allocator_t heap = nmo_allocator_default();
+    if (!src->page_count) return true;
+    dst->elem_size = src->elem_size;
+    dst->page_shift = src->page_shift;
+    dst->count = src->count;
+    dst->pages = nmo_alloc_zeroed_array(&heap, src->page_count, sizeof(void *), _Alignof(void *));
+    if (!dst->pages) return false;
+    size_t bytes = (size_t)src->elem_size << src->page_shift;
+    for (uint32_t j = 0; j < src->page_count; ++j) {
+        void *page = NULL;
+        if (src->page_shared && src->page_shared[j]) {
+            page = src->pages[j];
+        } else if (base && j < base->page_count && base->elem_size == src->elem_size &&
+                   base->page_shift == src->page_shift &&
+                   memcmp(src->pages[j], base->pages[j], bytes) == 0) {
+            page = base->pages[j];
+        }
+        if (page) {
+            if (!eng_shared_page_retain(page)) return false;
+            ++*shared;
+        } else {
+            page = eng_shared_page_new(src->pages[j], bytes);
+            if (!page) return false;
+        }
+        dst->pages[dst->page_count++] = page;
+    }
+    return true;
+}
+
+bool eng_page_image_fork(nmo_engine_t *owner, eng_paged_table_t *dst,
+                         const eng_paged_table_t *src)
+{
+    if (owner->runtime_region) return false;
+    if (!src->page_count) return true;
+    dst->count = src->count;
+    dst->elem_size = src->elem_size;
+    dst->page_shift = src->page_shift;
+    dst->page_cap = src->page_count;
+    dst->pages = nmo_alloc_zeroed_array(owner->world_allocator, dst->page_cap,
+                                         sizeof(void *), _Alignof(void *));
+    dst->page_shared = nmo_alloc_zeroed_array(owner->world_allocator, dst->page_cap, 1, 1);
+    if (!dst->pages || !dst->page_shared) return false;
+    for (uint32_t j = 0; j < src->page_count; ++j) {
+        if (!eng_shared_page_retain(src->pages[j])) return false;
+        dst->page_shared[j] = 1;
+        dst->pages[dst->page_count++] = src->pages[j];
+    }
+    return true;
 }
 #endif
 
@@ -97,15 +158,33 @@ void *eng_paged_cow_clone_page(nmo_engine_t *engine, eng_paged_table_t *tbl, uin
     }
     memcpy(copy, tbl->pages[page], (size_t)tbl->elem_size << tbl->page_shift);
 #ifdef NMO_COW_ENABLED
-    eng_shared_page_release(tbl->pages[page]);
+    if (tbl == &engine->param_slots && engine->param_borrows)
+        engine->param_borrows[engine->param_borrow_count++] = tbl->pages[page];
+    else
+        eng_shared_page_release(tbl->pages[page]);
 #endif
     tbl->pages[page] = copy;
     tbl->page_shared[page] = 0;
     return copy;
 }
 
+#ifdef NMO_COW_ENABLED
+void eng_param_release_borrows(nmo_engine_t *engine)
+{
+    while (engine->param_borrow_count)
+        eng_shared_page_release(engine->param_borrows[--engine->param_borrow_count]);
+}
+#endif
+
 void eng_paged_destroy(nmo_engine_t *engine, eng_paged_table_t *tbl)
 {
+#ifdef NMO_COW_ENABLED
+    if (tbl == &engine->param_slots && engine->param_borrows) {
+        eng_param_release_borrows(engine);
+        nmo_free(engine->world_allocator, engine->param_borrows);
+        engine->param_borrows = NULL;
+    }
+#endif
     for (uint32_t p = 0; p < tbl->page_count; ++p)
         if (!tbl->page_shared || !tbl->page_shared[p])
             nmo_free(engine->world_allocator, tbl->pages[p]);

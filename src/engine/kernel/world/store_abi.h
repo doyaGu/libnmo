@@ -36,9 +36,13 @@ bool eng_paged_reserve(nmo_engine_t *engine, eng_paged_table_t *tbl, size_t coun
 void eng_paged_destroy(nmo_engine_t *engine, eng_paged_table_t *tbl);
 
 #ifdef NMO_COW_ENABLED
-void *eng_shared_page_new(const void *data, size_t bytes);
-bool eng_shared_page_retain(void *data);
-void eng_shared_page_release(void *data);
+/* Zero-initialized destinations. On failure clear partial captures with
+ * eng_page_image_clear and partial forks with eng_paged_destroy. */
+void eng_page_image_clear(eng_paged_table_t *t);
+bool eng_page_image_capture(eng_paged_table_t *dst, const eng_paged_table_t *src,
+                            const eng_paged_table_t *base, size_t *shared);
+bool eng_page_image_fork(nmo_engine_t *owner, eng_paged_table_t *dst,
+                         const eng_paged_table_t *src);
 #endif
 void *eng_paged_cow_clone_page(nmo_engine_t *engine, eng_paged_table_t *tbl, uint32_t page_idx);
 

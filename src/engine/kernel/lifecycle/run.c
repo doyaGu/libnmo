@@ -870,6 +870,9 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
         engine->vm_host->verification_size = 0;
         if (status == NMO_OK && !engine->shutdown_requested) status = eng_vm_capture(engine);
     }
+#ifdef NMO_COW_ENABLED
+    if (ENG_UNLIKELY(engine->param_borrow_count)) eng_param_release_borrows(engine);
+#endif
     engine->stepping = false;
     eng_engine_finish_shutdown(engine);
     return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : status;

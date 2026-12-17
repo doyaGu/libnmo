@@ -61,6 +61,7 @@ static inline uint8_t eng_param_size_tag(const nmo_engine_t *engine, eng_param_h
 
 static inline void eng_param_set_tag(nmo_engine_t *engine, eng_param_h h, uint8_t tag)
 {
+    if (eng_param_size_tag(engine, h) == tag) return;
     uint8_t *dst = eng_paged_mut(engine, &engine->param_tags, h.idx);
     if (dst) *dst = tag;
 }
@@ -97,4 +98,15 @@ static inline void eng_param_store_u32_fast(nmo_engine_t *engine, eng_param_h h,
     if (dst) memcpy(dst, &word, sizeof(word));
 }
 
+#ifdef NMO_COW_ENABLED
+/* The matching cold parameter records and overflow buffers stay with the
+ * caller. Only pointer-free bytes and their tags belong to this image. */
+typedef struct eng_param_snapshot eng_param_snapshot_t;
+eng_param_snapshot_t *eng_param_snapshot_capture(const nmo_engine_t *engine,
+                                                 const eng_param_snapshot_t *parent);
+void eng_param_release_borrows(nmo_engine_t *engine);
+void eng_param_snapshot_release(eng_param_snapshot_t *image);
+size_t eng_param_snapshot_shared_pages(const eng_param_snapshot_t *image);
+bool eng_param_snapshot_fork(nmo_engine_t *owner, const eng_param_snapshot_t *image);
+#endif
 #endif

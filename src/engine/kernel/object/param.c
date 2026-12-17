@@ -330,11 +330,18 @@ bool eng_param_resize(nmo_engine_t *engine, eng_param_t *param, size_t size)
     const uint32_t old_size = param->value.size;
     bool hot = param->slot_plus_one && size <= 16 && !param->array_value && !param->deletion_shortcuts;
     if (size == old_size && (!size || hot == (param->value.data == NULL))) return true;
+    eng_param_h h = {param->slot_plus_one - 1u};
+#ifdef NMO_COW_ENABLED
+    /* Detach a changing tag before releasing the old payload. A failed
+     * second allocation may leave a private page but never a stale tag. */
+    uint8_t next_tag = hot ? (uint8_t)size : ENG_PARAM_TAG_OVERFLOW;
+    if (param->slot_plus_one && eng_param_size_tag(engine, h) != next_tag &&
+        !eng_paged_mut(engine, &engine->param_tags, h.idx)) return false;
+#endif
     if (!size) {
         eng_param_release_data(engine, param);
         return true;
     }
-    eng_param_h h = {param->slot_plus_one - 1u};
     uint8_t *data = hot ? eng_param_slot_mut(engine, h.idx)
                         : nmo_alloc(engine->world_allocator, size, NMO_MAX_ALIGN);
     if (!data) return false;
@@ -387,7 +394,9 @@ nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest,
         if (!eng_param_resize(engine, dest, eng_param_value(engine, source)->size)) {
             return NMO_ERR_NOMEM;
         }
-        eng_param_copy_bytes(engine, dest->id, eng_param_bytes_mut(engine, dest), eng_param_value(engine, dest)->size,
+        uint8_t *dst = eng_param_bytes_mut(engine, dest);
+        if (!dst && dest->value.size) return NMO_ERR_NOMEM;
+        eng_param_copy_bytes(engine, dest->id, dst, eng_param_value(engine, dest)->size,
                              source->id, eng_param_value(engine, source)->data, eng_param_value(engine, source)->size, dest->type);
     }
 #ifdef NMO_KERNEL_PROBE_COPIES
@@ -555,7 +564,9 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
         return NMO_ERR_NOMEM;
     }
     if (size > 0 && data != NULL) {
-        memmove(eng_param_bytes_mut(engine, param), data, size);
+        void *dst = eng_param_bytes_mut(engine, param);
+        if (!dst) return NMO_ERR_NOMEM;
+        memmove(dst, data, size);
     }
     return eng_param_data_changed(engine, param);
 }

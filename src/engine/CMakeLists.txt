@@ -209,10 +209,12 @@ list(TRANSFORM NMO_ENGINE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 # checkpoint images of it, which the IVP adapter's images reuse the patches of.
 if(NMO_ENABLE_CHECKPOINTS)
     option(NMO_COMPACT_CHECKPOINTS "Use compact encoding for large engine checkpoints" OFF)
-    option(NMO_COW_ENABLED "Enable cross-thread graph hot-page forks (experimental)" OFF)
+    option(NMO_COW_ENABLED "Enable cross-thread graph and parameter hot-page forks (experimental)" OFF)
     if(NMO_COW_ENABLED)
         target_compile_definitions(nmo PUBLIC NMO_COW_ENABLED=1)
-        list(APPEND NMO_ENGINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/kernel/graph/graph_snapshot.c")
+        list(APPEND NMO_ENGINE_SOURCES
+            "${CMAKE_CURRENT_SOURCE_DIR}/kernel/graph/graph_snapshot.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/kernel/object/param_snapshot.c")
     endif()
     list(APPEND NMO_ENGINE_SOURCES
         "${PROJECT_SOURCE_DIR}/src/region/memory_region.c"

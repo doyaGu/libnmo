@@ -1,3 +1,4 @@
+#include "fail_once_allocator.h"
 #include "test_framework.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/kernel/graph/graph_snapshot.h"
@@ -67,6 +68,98 @@ TEST(graph_snapshot, worker_writes_detach_only_touched_pages)
     eng_hot_destroy(&engine, &engine.hot);
 }
 
+typedef struct param_worker {
+    eng_param_snapshot_t *image;
+    uint32_t word;
+    bool ok;
+} param_worker_t;
+
+static void destroy_params(nmo_engine_t *engine)
+{
+    eng_paged_destroy(engine, &engine->param_slots);
+    eng_paged_destroy(engine, &engine->param_tags);
+}
+
+static void run_param_fork(void *arg)
+{
+    param_worker_t *job = arg;
+    nmo_allocator_t heap = nmo_allocator_default();
+    nmo_engine_t engine = {.world_allocator = &heap};
+    eng_param_h h = {1};
+    eng_param_t param = {.slot_plus_one = 2, .value.size = 4};
+    if (!eng_param_snapshot_fork(&engine, job->image)) return;
+    void *slots = engine.param_slots.pages[0], *tags = engine.param_tags.pages[0];
+    eng_param_store_u32_fast(&engine, h, job->word);
+    eng_param_set_tag(&engine, h, 4);
+    bool ok = slots != engine.param_slots.pages[0] && tags == engine.param_tags.pages[0] &&
+              eng_param_resize(&engine, &param, 32) && param.value.data &&
+              eng_param_size_tag(&engine, h) == ENG_PARAM_TAG_OVERFLOW &&
+              tags != engine.param_tags.pages[0] && eng_param_resize(&engine, &param, 8) &&
+              !param.value.data && eng_param_size_tag(&engine, h) == 8 &&
+              eng_param_load_u32_fast(&engine, h) == job->word;
+    eng_param_snapshot_t *child = eng_param_snapshot_capture(&engine, job->image);
+    eng_param_release_data(&engine, &param);
+    destroy_params(&engine);
+    if (!child) return;
+    job->ok = ok && eng_param_snapshot_shared_pages(child) == 2 &&
+              eng_param_snapshot_fork(&engine, child);
+    eng_param_snapshot_release(child);
+    if (job->ok)
+        job->ok = eng_param_reserve(&engine, 10 * ENG_HOT_PAGE_SIZE) &&
+                  eng_param_size_tag(&engine, h) == 8 &&
+                  eng_param_load_u32_fast(&engine, h) == job->word;
+    destroy_params(&engine);
+}
+
+TEST(graph_snapshot, parameter_slots_and_tags_detach_independently)
+{
+    nmo_allocator_t heap = nmo_allocator_default();
+    nmo_engine_t engine = {.world_allocator = &heap};
+    ASSERT_TRUE(eng_param_reserve(&engine, 2 * ENG_HOT_PAGE_SIZE));
+    eng_param_h h = {1};
+    eng_param_set_tag(&engine, h, 4);
+    eng_param_store_u32_fast(&engine, h, 17);
+    eng_param_snapshot_t *parent = eng_param_snapshot_capture(&engine, NULL);
+    ASSERT_NOT_NULL(parent);
+    ASSERT_FALSE(eng_param_snapshot_fork(&engine, parent));
+    destroy_params(&engine);
+    param_worker_t jobs[] = {{parent, 31, false}, {parent, 59, false}};
+    nmo_platform_thread_t threads[2];
+    size_t n = 0;
+    for (; n < 2; ++n)
+        if (!nmo_platform_thread_start(&threads[n], run_param_fork, &jobs[n])) break;
+    for (size_t i = 0; i < n; ++i) nmo_platform_thread_join(&threads[i]);
+    ASSERT_EQ(2u, n);
+    ASSERT_TRUE(jobs[0].ok && jobs[1].ok);
+
+    fail_once_state_t fault = {.fail_at = 4};
+    nmo_allocator_t allocator = fail_once_allocator(&fault);
+    engine.world_allocator = &allocator;
+    ASSERT_FALSE(eng_param_snapshot_fork(&engine, parent));
+    ASSERT_TRUE(!engine.param_slots.pages && !engine.param_tags.pages);
+    ASSERT_TRUE(eng_param_snapshot_fork(&engine, parent));
+    eng_param_snapshot_release(parent);
+    fault.fail_at = fault.calls + 2;
+    eng_param_t param = {.slot_plus_one = 2, .value.size = 4};
+    ASSERT_FALSE(eng_param_resize(&engine, &param, 8));
+    ASSERT_TRUE(engine.failed);
+    ASSERT_EQ(4u, param.value.size);
+    ASSERT_EQ(4u, eng_param_size_tag(&engine, h));
+    ASSERT_EQ(17u, eng_param_load_u32_fast(&engine, h));
+    engine.failed = false;
+    /* The image has already gone away. Both slots are in its last shared
+     * page and the source borrow must survive the destination barrier. */
+    const uint8_t *borrow = eng_param_slot_ro(&engine, h.idx);
+    eng_param_t dest = {.slot_plus_one = 3, .kind = ENG_PARAM_OUTPUT};
+    ASSERT_EQ(NMO_OK, eng_param_write(&engine, &dest, borrow, 8));
+    ASSERT_EQ(17u, eng_param_load_u32_fast(&engine, (eng_param_h){2}));
+    ASSERT_EQ(1u, engine.param_borrow_count);
+    eng_param_release_borrows(&engine);
+    ASSERT_EQ(0u, engine.param_borrow_count);
+    destroy_params(&engine);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(graph_snapshot, parameter_slots_and_tags_detach_independently);
     REGISTER_TEST(graph_snapshot, worker_writes_detach_only_touched_pages);
 TEST_MAIN_END()

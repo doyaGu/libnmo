@@ -71,6 +71,11 @@ struct nmo_engine {
     nmo_array_t /* eng_listed_t */ listed; /* objects in the behavior manager's list, by priority */
     eng_graph_hot_state_t hot;
     eng_paged_table_t param_slots, param_tags;
+#ifdef NMO_COW_ENABLED
+    /* Heap forks only. A write can detach a page still borrowed by a BB. */
+    void **param_borrows;
+    size_t param_borrow_count;
+#endif
     nmo_array_t /* int32_t */ scratch_io; /* CheckIOsActivation's IO lists */
     eng_map_t node_map, io_map, link_map, param_map, operation_map;
     nmo_component_id_t beobject_cid;

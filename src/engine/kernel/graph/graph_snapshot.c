@@ -24,9 +24,7 @@ void eng_graph_snapshot_release(eng_graph_snapshot_t *image)
     if (!image) return;
     nmo_allocator_t heap = nmo_allocator_default();
     for (size_t i = 0; i < COLUMN_COUNT; ++i) {
-        eng_paged_table_t *t = &image->columns[i];
-        for (uint32_t j = 0; j < t->page_count; ++j) eng_shared_page_release(t->pages[j]);
-        nmo_free(&heap, t->pages);
+        eng_page_image_clear(&image->columns[i]);
     }
     nmo_free(&heap, image);
 }
@@ -47,32 +45,7 @@ eng_graph_snapshot_t *eng_graph_snapshot_capture(const eng_graph_hot_state_t *ho
     for (size_t i = 0; i < COLUMN_COUNT; ++i) {
         const eng_paged_table_t *src = column(&view, i);
         const eng_paged_table_t *base = parent ? &parent->columns[i] : NULL;
-        if (!src->page_count) continue;
-        eng_paged_table_t *dst = &image->columns[i];
-        dst->elem_size = src->elem_size;
-        dst->page_shift = src->page_shift;
-        dst->count = src->count;
-        dst->pages = nmo_alloc_zeroed_array(&heap, src->page_count, sizeof(void *), _Alignof(void *));
-        if (!dst->pages) goto fail;
-        size_t bytes = (size_t)src->elem_size << src->page_shift;
-        for (uint32_t j = 0; j < src->page_count; ++j) {
-            void *page = NULL;
-            if (src->page_shared && src->page_shared[j]) {
-                page = src->pages[j];
-            } else if (base && j < base->page_count && base->elem_size == src->elem_size &&
-                       base->page_shift == src->page_shift &&
-                       memcmp(src->pages[j], base->pages[j], bytes) == 0) {
-                page = base->pages[j];
-            }
-            if (page) {
-                if (!eng_shared_page_retain(page)) goto fail;
-                ++image->shared;
-            } else {
-                page = eng_shared_page_new(src->pages[j], bytes);
-                if (!page) goto fail;
-            }
-            dst->pages[dst->page_count++] = page;
-        }
+        if (!eng_page_image_capture(&image->columns[i], src, base, &image->shared)) goto fail;
     }
     return image;
 fail:
@@ -87,22 +60,7 @@ bool eng_graph_snapshot_fork(nmo_engine_t *owner, const eng_graph_snapshot_t *im
     eng_graph_hot_state_t next = {0};
     for (size_t i = 0; i < COLUMN_COUNT; ++i) {
         if (column(out, i)->pages) goto fail;
-        const eng_paged_table_t *src = &image->columns[i];
-        if (!src->page_count) continue;
-        eng_paged_table_t *dst = column(&next, i);
-        dst->count = src->count;
-        dst->elem_size = src->elem_size;
-        dst->page_shift = src->page_shift;
-        dst->page_cap = src->page_count;
-        dst->pages = nmo_alloc_zeroed_array(owner->world_allocator, dst->page_cap,
-                                             sizeof(void *), _Alignof(void *));
-        dst->page_shared = nmo_alloc_zeroed_array(owner->world_allocator, dst->page_cap, 1, 1);
-        if (!dst->pages || !dst->page_shared) goto fail;
-        for (uint32_t j = 0; j < src->page_count; ++j) {
-            if (!eng_shared_page_retain(src->pages[j])) goto fail;
-            dst->page_shared[j] = 1;
-            dst->pages[dst->page_count++] = src->pages[j];
-        }
+        if (!eng_page_image_fork(owner, column(&next, i), &image->columns[i])) goto fail;
     }
     *out = next;
     return true;
