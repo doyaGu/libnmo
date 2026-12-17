@@ -848,7 +848,11 @@ bool nmo_engine_block_try_read_inputs(const nmo_engine_block_t *block, uint32_t 
     if ((bits & need) != need) return false;
     /* Only the gaps after the first pin matter. Split linear spans at page
        boundaries so no borrow can cross a world allocation. */
-    if (width == 4 && count >= 8 && ((map->contiguous | (UINT64_C(1) << first)) & need) == need) {
+    if (width == 4 && count >= 8 &&
+#ifdef NMO_COW_ENABLED
+        !e->param_delta &&
+#endif
+        ((map->contiguous | (UINT64_C(1) << first)) & need) == need) {
         uint32_t slot = map->source[first].idx;
         size_t page_size = 1u << ENG_HOT_PAGE_SHIFT;
         uint8_t *dst = scratch;

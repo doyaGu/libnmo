@@ -10,8 +10,53 @@ typedef struct eng_param_hot_slot {
 
 #define ENG_PARAM_TAG_OVERFLOW 0xffu
 
+#ifdef NMO_COW_ENABLED
+/* One immutable page stores 32 scattered slots in first-write order. The
+ * lookup directory is local to the receiver and never travels with it. */
+enum { ENG_PARAM_GROUP = 32, ENG_PARAM_GROUPS = 64 };
+typedef struct eng_param_group {
+    eng_param_hot_slot_t values[ENG_PARAM_GROUP];
+    uint32_t indices[ENG_PARAM_GROUP];
+} eng_param_group_t;
+
+typedef struct eng_param_batch {
+    uint32_t count;
+    eng_param_group_t *groups[];
+} eng_param_batch_t;
+
+typedef struct eng_param_delta {
+    uint32_t limit, count;
+    eng_param_group_t *pages[ENG_PARAM_GROUPS], *pinned[ENG_PARAM_GROUPS];
+    bool shared[ENG_PARAM_GROUPS];
+    /* 0 = untouched, UINT16_MAX = local until the next boundary. */
+    uint16_t positions[];
+} eng_param_delta_t;
+
+eng_param_delta_t *eng_param_delta_open(uint32_t limit);
+void *eng_param_delta_mut(nmo_engine_t *e, eng_param_delta_t *d, uint32_t i);
+bool eng_param_delta_filter(nmo_engine_t *e, eng_param_delta_t *d, const uint8_t *widths, uint32_t count);
+void eng_param_delta_drop(eng_param_delta_t *d);
+void eng_param_delta_close(nmo_engine_t *e, bool materialize);
+eng_param_batch_t *eng_param_delta_publish(eng_param_delta_t *d, size_t *cost);
+void eng_param_batch_release(eng_param_batch_t *batch);
+eng_param_delta_t *eng_param_delta_stage(const nmo_engine_t *e, const eng_param_batch_t *batch,
+                                         const uint8_t *widths, const unsigned char *origin,
+                                         const unsigned char *local);
+static inline const eng_param_hot_slot_t *eng_param_delta_at(const eng_param_delta_t *d, uint32_t pos)
+{
+    return &d->pages[pos / ENG_PARAM_GROUP]->values[pos % ENG_PARAM_GROUP];
+}
+#endif
+
 static inline const void *eng_param_slot_ro(const nmo_engine_t *engine, uint32_t i)
 {
+#ifdef NMO_COW_ENABLED
+    const eng_param_delta_t *d = engine->param_delta;
+    if (ENG_UNLIKELY(d && i < d->limit)) {
+        uint16_t pos = d->positions[i];
+        if (pos && pos != UINT16_MAX) return eng_param_delta_at(d, pos - 1u);
+    }
+#endif
     return eng_paged_at_ro(&engine->param_slots, i, ENG_HOT_PAGE_SHIFT, sizeof(eng_param_hot_slot_t));
 }
 
@@ -21,6 +66,10 @@ static inline void *eng_param_slot_mut(nmo_engine_t *engine, uint32_t i)
     if (ENG_UNLIKELY(h && i < h->watched_count && h->watched[i])) {
         for (eng_vm_reader_t *r = h->watched[i]; r; r = r->next) *r->dirty = true;
     }
+#ifdef NMO_COW_ENABLED
+    if (ENG_UNLIKELY(engine->param_delta && i < engine->param_delta->limit))
+        return eng_param_delta_mut(engine, engine->param_delta, i);
+#endif
     return eng_paged_at_mut(engine, &engine->param_slots, i, ENG_HOT_PAGE_SHIFT, sizeof(eng_param_hot_slot_t));
 }
 

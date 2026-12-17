@@ -70,6 +70,9 @@ struct nmo_engine {
     eng_graph_hot_state_t hot;
     eng_paged_table_t param_slots, param_tags;
 #ifdef NMO_COW_ENABLED
+    /* Worker-local overlay. Suspended before region projection, closed
+     * before ordinary capture or restore. Never stored in an image. */
+    struct eng_param_delta *param_delta;
     /* Heap forks only. A write can detach a page still borrowed by a BB. */
     void **param_borrows;
     size_t param_borrow_count;

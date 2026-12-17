@@ -305,6 +305,9 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     nmo_hash_table_destroy(engine->block_map);
     engine->block_map = NULL;
     nmo_array_dispose(&engine->blocks);
+#ifdef NMO_COW_ENABLED
+    eng_param_delta_close(engine, false);
+#endif
     eng_hot_destroy(engine, &engine->hot);
     eng_paged_destroy(engine, &engine->param_slots);
     eng_paged_destroy(engine, &engine->param_tags);
