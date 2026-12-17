@@ -73,6 +73,8 @@ struct nmo_engine_checkpoint {
     uint32_t range_count, sample_count;
     uint32_t sample_slots[8];
     uint32_t column_first[TRANSFER_COLUMNS];
+    uint32_t param_count;
+    uint8_t *param_widths;
     uint64_t page_materializations;
     bool projected;
     uint32_t slot_count;
@@ -359,12 +361,21 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
         providers[i].ops = bindings.entries[i].ops;
     }
 #ifdef NMO_COW_ENABLED
+    /* Unregistered slots and noncanonical padding must be checked by
+     * the ordinary region proof, never exposed to a different worker. */
+    if (engine->param_delta &&
+        (!project || !root->ranges || !root->origin ||
+         !eng_param_delta_filter(engine, engine->param_delta, root->param_widths, root->param_count)))
+        eng_param_delta_close(engine, true);
     if (project && root->ranges && root->origin) {
         /* The region retains its local page addresses. Owned pages stay
          * outside both the region delta and the rollback directory. */
+        eng_param_delta_t *delta = engine->param_delta;
+        engine->param_delta = NULL;
         eng_page_view_t *views = eng_page_view_suspend(engine);
         image->engine = nmo_region_project_changes(engine->runtime_region, root->engine);
         eng_page_view_install(engine, views);
+        engine->param_delta = delta;
         image->projected = true;
         image->page_materializations = engine->vm_host->page_materializations;
     } else {
@@ -483,6 +494,7 @@ bool nmo_engine_checkpoint_matches(nmo_engine_t *engine, const nmo_engine_checkp
         return false;
 #ifdef NMO_COW_ENABLED
     if (engine->vm_host->page_view) eng_page_view_close(engine, true);
+    eng_param_delta_close(engine, true);
 #endif
     bool ok = bindings_match_image(&bindings, image) &&
               nmo_region_image_matches(engine->runtime_region, image->engine);
@@ -526,6 +538,8 @@ struct nmo_engine_transfer {
     unsigned char *origin;
     transfer_page_t *pages;
     size_t page_count;
+    uint32_t param_count;
+    eng_param_batch_t *params;
     transfer_record_t records[];
 };
 
@@ -565,7 +579,7 @@ static void visit_field(eng_transfer_visitor_t *visitor, const void *data, size_
     if (s->failed || !n) return;
     if (!s->indexed)
         s->layout = (s->layout ^ ((uint64_t)id << 32) ^ n ^ s->binding ^
-                     ((uint64_t)s->sample << 63)) * UINT64_C(1099511628211);
+                     ((uint64_t)s->page << 10) ^ ((uint64_t)s->sample << 63)) * UINT64_C(1099511628211);
     if (s->index) {
         if (s->index->slots) {
             if (id > s->index->slot_count) s->failed = true;
@@ -757,6 +771,7 @@ static bool transfer_schema(nmo_engine_t *e, transfer_schema_t *s)
         }
     }
     s->column = 0;
+    s->page = 0;
     for (size_t i = 0; i < eng_entity_count(e); ++i) {
         const eng_entity_slot_t *slot = eng_entity_slot(e, i);
         if (slot->transform_offset) ENG_TRANSFER(v, *eng_entity_at(e, i));
@@ -788,7 +803,9 @@ static bool transfer_schema(nmo_engine_t *e, transfer_schema_t *s)
             uint32_t page = i >> ENG_HOT_PAGE_SHIFT;
             if (e->param_slots.page_shared && e->param_slots.page_shared[page]) return false;
             ENG_TRANSFER(v, p->value.size);
+            s->page = i + 1u;
             visit_field(v, eng_param_slot_ro(e, i), sizeof(eng_param_hot_slot_t));
+            s->page = 0;
             continue;
         }
         if (p->slot_plus_one != i + 1 || p->value.payload || p->array_value ||
@@ -806,7 +823,9 @@ static bool transfer_schema(nmo_engine_t *e, transfer_schema_t *s)
             nmo_guid_equals(type, CKPGUID_3DENTITY) || nmo_guid_equals(type, CKPGUID_WAVESOUND)) {
             uint32_t page = i >> ENG_HOT_PAGE_SHIFT;
             if (e->param_slots.page_shared && e->param_slots.page_shared[page]) return false;
+            s->page = i + 1u;
             visit_field(v, eng_param_slot_ro(e, i), p->value.size);
+            s->page = 0;
         }
     }
     visit_execution(e, v);
@@ -851,6 +870,14 @@ static bool index_ranges(nmo_engine_checkpoint_t *image)
     for (uint32_t i = 0; i < image->range_count; ++i) {
         transfer_slot_t *slot = &image->slots[image->ranges[i].ordinal - 1];
         if (slot->binding || slot->sample) continue;
+        if (!slot->column && slot->page && slot->page <= image->param_count) {
+            uint32_t idx = slot->page - 1u;
+            static const unsigned char zero[16] = {0};
+            if (!memcmp((const unsigned char *)slot->data + slot->extent, zero, 16 - slot->extent))
+                image->param_widths[idx] = (uint8_t)slot->extent;
+            slot->origin = idx * sizeof(eng_param_hot_slot_t);
+            continue;
+        }
         slot->origin = (uint32_t)image->origin_size;
         image->origin_size += slot->extent;
     }
@@ -872,6 +899,13 @@ static void index_transfer_root(nmo_engine_t *engine, nmo_engine_checkpoint_t *i
     transfer_schema_t s = {.index = image};
     if (!image->topology_epoch || !transfer_schema(engine, &s) || !s.ordinal ||
         s.ordinal > 131072) return;
+    if (engine->param_slots.count && engine->param_slots.count <= 131072u) {
+        image->param_widths = nmo_alloc_zeroed_array(&image->allocator, engine->param_slots.count, 1, 1);
+        if (image->param_widths) {
+            image->param_count = engine->param_slots.count;
+            image->origin_size = (size_t)image->param_count * sizeof(eng_param_hot_slot_t);
+        }
+    }
     image->slot_count = s.ordinal;
     image->layout = s.layout;
     image->slots = nmo_alloc_zeroed_array(&image->allocator, s.ordinal, sizeof(*image->slots),
@@ -890,6 +924,7 @@ static void index_transfer_root(nmo_engine_t *engine, nmo_engine_checkpoint_t *i
 typedef struct projection {
     const nmo_engine_checkpoint_t *root;
     transfer_schema_t *schema;
+    const eng_param_delta_t *params;
     uint32_t cursor, last;
     eng_paged_table_t *columns[TRANSFER_COLUMNS];
 } projection_t;
@@ -942,6 +977,10 @@ static void select_slot(projection_t *p, uint32_t ordinal)
             memcmp(slot->data, p->root->origin + slot->origin, slot->extent))
             add_page(p, ordinal, NULL);
         return;
+    }
+    if (!slot->column && slot->page && p->params) {
+        uint16_t pos = p->params->positions[slot->page - 1u];
+        if (pos && pos != UINT16_MAX) return;
     }
     s->ordinal = ordinal - 1;
     s->binding = slot->binding;
@@ -1022,6 +1061,7 @@ void nmo_engine_transfer_release(nmo_engine_transfer_t *t) {
     if (!t) return;
     for (size_t i = 0; i < t->page_count; ++i) eng_shared_page_release(t->pages[i].data);
     if (t->origin) eng_shared_page_release(t->origin);
+    eng_param_batch_release(t->params);
     if (t->dynamics) t->codec->release(t->dynamics);
     nmo_allocator_t heap = nmo_allocator_default();
     nmo_free(&heap, t->pages);
@@ -1047,6 +1087,8 @@ void nmo_engine_transfer_begin(nmo_engine_t *engine)
     eng_paged_table_t *tables[TRANSFER_COLUMNS];
     transfer_columns(engine, tables);
     eng_page_view_begin(engine, tables, TRANSFER_COLUMNS);
+    if (engine->runtime_region && !engine->param_delta)
+        engine->param_delta = eng_param_delta_open(engine->param_slots.count);
 }
 
 nmo_engine_transfer_t *nmo_engine_transfer_publish(nmo_engine_t *engine,
@@ -1088,7 +1130,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     if (!status) status = &ignored;
     *status = NMO_ENGINE_TRANSFER_BOUNDARY;
     if (!e || !lineage || !child || !child->root || !bytes || !eng_engine_on_owner_thread(e) ||
-        (e->vm_host->page_view && !child->projected))
+        ((e->vm_host->page_view || e->param_delta) && !child->projected))
         return NULL;
     const nmo_engine_checkpoint_t *root = child->root;
     *status = NMO_ENGINE_TRANSFER_TOPOLOGY;
@@ -1110,7 +1152,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     s.root = root->engine;
     if (root->ranges) {
         s.indexed = root->slots;
-        projection_t p = {.root = root, .schema = &s};
+        projection_t p = {.root = root, .schema = &s, .params = e->param_delta};
         transfer_columns(e, p.columns);
         if (e->vm_host->page_view) project_pages(&p);
         if (!nmo_region_visit_saved_changes(child->engine, project_run, &p)) {
@@ -1141,6 +1183,14 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     if (root->origin) {
         if (!eng_shared_page_retain(root->origin)) goto fail;
         t->origin = root->origin;
+    }
+    eng_param_delta_t *delta = e->param_delta;
+    if (delta && delta->count) {
+        if (!t->origin || delta->count * sizeof(eng_param_hot_slot_t) >
+            TRANSFER_LIMIT - s.bytes - s.page_bytes) goto fail;
+        t->param_count = delta->limit;
+        t->params = eng_param_delta_publish(delta, &total);
+        if (!t->params) goto fail;
     }
     if (s.page_count) {
         t->pages = nmo_alloc_zeroed_array(&heap, s.page_count, sizeof(*t->pages), _Alignof(transfer_page_t));
@@ -1253,7 +1303,7 @@ bool nmo_engine_transfer_apply(nmo_engine_t *e, const nmo_engine_checkpoint_t *r
 bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_checkpoint_t *root,
                                           uint64_t lineage, const nmo_engine_transfer_t *t) {
     if (!e || !t || lineage != t->lineage || !root || root->root ||
-        !eng_engine_on_owner_thread(e) || !e->runtime_region || e->vm_host->page_view ||
+        !eng_engine_on_owner_thread(e) || !e->runtime_region || e->vm_host->page_view || e->param_delta ||
         !nmo_region_image_belongs(root->engine, e->runtime_region) ||
         nmo_memory_region_used(e->runtime_region) != nmo_region_image_size(root->engine) ||
         root->type_version != t->types || root->operation_version != t->operations ||
@@ -1301,6 +1351,13 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
                  eng_page_view_stage(&views, columns[slot->column - 1], slot->page, page->data);
         }
     }
+    eng_param_delta_t *params = NULL;
+    if (ok && t->params) {
+        if (root->ranges && t->origin && root->param_count == t->param_count &&
+            root->param_count == e->param_slots.count)
+            params = eng_param_delta_stage(e, t->params, root->param_widths, t->origin, root->origin);
+        ok = params != NULL;
+    }
     if (ok && t->dynamics) {
         ok = b.entries[0].ops == t->codec->ops;
         for (size_t i = 0; ok && i < s.count; ++i) {
@@ -1317,10 +1374,12 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
     }
     release_bindings(e->host_allocator, &b);
     if (!ok) {
+        eng_param_delta_drop(params);
         eng_page_view_cancel(views);
         return false;
     }
     eng_page_view_install(e, views);
+    e->param_delta = params;
     /* All remaining writes are infallible, after root and provider validation. */
     pos = 0;
     for (size_t i = 0; i < s.count; ++i) {
@@ -1452,6 +1511,7 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
     if (source && source->projected && source->page_materializations != host->page_materializations)
         source = NULL;
     if (host->page_view) eng_page_view_close(engine, false);
+    eng_param_delta_close(engine, false);
 #endif
     nmo_memory_region_commit(region, image->engine, source ? source->engine : NULL);
     /* Always invalidate the live dispatch indexes. A direct region restore or
@@ -1492,6 +1552,7 @@ void nmo_engine_checkpoint_destroy(nmo_engine_checkpoint_t *image) {
     }
 #ifdef NMO_COW_ENABLED
     if (image->origin) eng_shared_page_release(image->origin);
+    nmo_free(&image->allocator, image->param_widths);
     nmo_free(&image->allocator, image->ranges);
     nmo_free(&image->allocator, image->slots);
 #endif
