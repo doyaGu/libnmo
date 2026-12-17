@@ -22,6 +22,12 @@ typedef struct nmo_region_field {
     size_t size;
     const void *before; /* borrowed until the local root is released */
 } nmo_region_field_t;
+/* Walk only changed cache-line runs of a saved, equal-size relative image.
+ * The owner guarantees that the live world still equals the image. */
+typedef bool (*nmo_region_change_fn)(void *ctx, const unsigned char *live,
+                                     const unsigned char *before, size_t length);
+NMO_API bool nmo_region_visit_saved_changes(const nmo_region_image_t *image,
+                                             nmo_region_change_fn visit, void *ctx);
 /* Borrow a field of the owner's full image for comparison only. */
 NMO_API const void *nmo_region_root_field(const nmo_region_image_t *root, const void *data, size_t size);
 NMO_API bool nmo_region_project_fields(const nmo_memory_region_t *region,

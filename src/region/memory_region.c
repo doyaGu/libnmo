@@ -276,6 +276,35 @@ static bool matches_root(const root_view_t *v, size_t pos, size_t end)
 }
 
 #ifdef NMO_COW_ENABLED
+bool nmo_region_visit_saved_changes(const nmo_region_image_t *image,
+                                    nmo_region_change_fn visit, void *ctx)
+{
+    if (!image || !visit || !image->root || !image->root->bytes ||
+        image->root->owner != image->owner || image->size != image->root->size ||
+        image->size != nmo_memory_region_used(image->owner)) return false;
+    for (size_t i = 0; i < image->patch.count; ++i) {
+        const nmo_region_tile_t *tile = &image->patch.tiles[i];
+        size_t at = (size_t)tile->index * 64 * NMO_REGION_PATCH_LINE;
+        uint64_t mask = tile->lines;
+        while (mask) {
+            while (!(mask & 1)) {
+                at += NMO_REGION_PATCH_LINE;
+                mask >>= 1;
+            }
+            size_t first = at;
+            do {
+                at += NMO_REGION_PATCH_LINE;
+                mask >>= 1;
+            } while (mask & 1);
+            if (first >= image->size) return false;
+            size_t end = at < image->size ? at : image->size;
+            if (!visit(ctx, image->owner->base + first, image->root->bytes + first, end - first))
+                return false;
+        }
+    }
+    return true;
+}
+
 const void *nmo_region_root_field(const nmo_region_image_t *root, const void *data, size_t size) {
     if (!root || root->root || !root->bytes) return NULL;
     size_t at = (uintptr_t)data - (uintptr_t)root->owner->base;
