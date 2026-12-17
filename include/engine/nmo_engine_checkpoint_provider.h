@@ -51,6 +51,9 @@ typedef struct nmo_engine_transfer_codec {
      * callback mutates the world. Resolve before committing the provider. */
     uint32_t (*constraint_key)(void *provider, const void *handle);
     void *(*constraint_at)(void *provider, const void *packet, uint32_t key);
+    /* Optional short-lived capture for publication. The provider's bytes
+     * and destroy callbacks apply, but the image is never restored. */
+    void *(*project)(void *provider, const void *root);
 } nmo_engine_transfer_codec_t;
 
 /* Track local deltas without building the optional worker transfer index. */
@@ -85,6 +88,14 @@ typedef enum nmo_engine_transfer_status {
 NMO_API nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(
     nmo_engine_t *engine, const nmo_engine_checkpoint_t *child, uint64_t lineage,
     const nmo_engine_transfer_codec_t *codec, size_t *bytes, nmo_engine_transfer_status_t *status);
+/* Publish directly at the current frame boundary. On rejection the owner may
+ * still take a regular local checkpoint. Optional undo receives an owned
+ * directory usable ONLY as restore_timed's source until the next mutation.
+ * It cannot be restored as a destination. Release with checkpoint_destroy. */
+NMO_API nmo_engine_transfer_t *nmo_engine_transfer_publish(nmo_engine_t *engine,
+    nmo_engine_checkpoint_t *root, uint64_t lineage, const nmo_engine_transfer_codec_t *codec,
+    size_t *bytes, nmo_engine_transfer_status_t *status, nmo_engine_checkpoint_stats_t *stats,
+    nmo_engine_checkpoint_t **undo);
 NMO_API bool nmo_engine_transfer_apply(nmo_engine_t *engine,
     const nmo_engine_checkpoint_t *root, uint64_t lineage, const nmo_engine_transfer_t *packet);
 /* Same contract as checkpoint_restore_timed's exact source. The exclusive

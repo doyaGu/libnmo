@@ -42,7 +42,7 @@ typedef struct transfer_slot {
 
 typedef struct transfer_range {
     uintptr_t start;
-    uint32_t ordinal;
+    uint32_t ordinal, extent;
 } transfer_range_t;
 
 static void index_transfer_root(nmo_engine_t *engine, nmo_engine_checkpoint_t *image);
@@ -286,8 +286,13 @@ static bool root_compatible(const nmo_engine_t *engine, const eng_checkpoint_bin
     return true;
 }
 
+typedef struct checkpoint_projection {
+    const nmo_engine_checkpoint_provider_t *ops;
+    void *(*project)(void *provider, const void *root);
+} checkpoint_projection_t;
+
 static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_checkpoint_t *root,
-                            nmo_engine_checkpoint_t **out) {
+                            nmo_engine_checkpoint_t **out, const checkpoint_projection_t *project) {
     if (!out)
         return NMO_ERR_INVALID_ARGUMENT;
     *out = NULL;
@@ -336,9 +341,10 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
     }
 #ifdef NMO_COW_ENABLED
     if (engine->vm_host->page_view) eng_page_view_close(engine, true);
+    if (project) image->engine = nmo_region_project_changes(engine->runtime_region, root->engine);
 #endif
-    image->engine =
-        nmo_memory_region_capture_relative(engine->runtime_region, root ? root->engine : NULL);
+    if (!project)
+        image->engine = nmo_memory_region_capture_relative(engine->runtime_region, root ? root->engine : NULL);
     if (!image->engine) {
         release_bindings(engine->host_allocator, &bindings);
         nmo_engine_checkpoint_destroy(image);
@@ -347,7 +353,9 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
     const eng_checkpoint_provider_image_t *root_providers = root ? image_providers(root) : NULL;
     for (size_t i = 0; i < bindings.count; ++i) {
         void *root_image = root_providers ? root_providers[i].image : NULL;
-        providers[i].image = providers[i].ops->capture(bindings.entries[i].provider, root_image);
+        void *provider = bindings.entries[i].provider;
+        providers[i].image = project && project->ops == providers[i].ops && project->project
+            ? project->project(provider, root_image) : providers[i].ops->capture(provider, root_image);
         if (!providers[i].image) {
             release_bindings(engine->host_allocator, &bindings);
             nmo_engine_checkpoint_destroy(image);
@@ -370,12 +378,12 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
 
 nmo_status_t nmo_engine_checkpoint_capture(nmo_engine_t *engine, uint32_t flags,
                                            nmo_engine_checkpoint_t **out) {
-    return capture(engine, flags, NULL, out);
+    return capture(engine, flags, NULL, out, NULL);
 }
 
 static nmo_status_t capture_tracked_root(nmo_engine_t *engine, uint32_t flags,
                                          nmo_engine_checkpoint_t **out) {
-    nmo_status_t status = capture(engine, flags, NULL, out);
+    nmo_status_t status = capture(engine, flags, NULL, out, NULL);
     if (status == NMO_OK) nmo_region_image_track_root((*out)->engine);
     return status;
 }
@@ -404,7 +412,7 @@ nmo_status_t nmo_engine_checkpoint_capture_relative(nmo_engine_t *engine,
             *out = NULL;
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return capture(engine, root->flags, root, out);
+    return capture(engine, root->flags, root, out, NULL);
 }
 
 nmo_engine_checkpoint_stats_t nmo_engine_checkpoint_stats(const nmo_engine_checkpoint_t *image) {
@@ -793,7 +801,7 @@ static bool index_ranges(nmo_engine_checkpoint_t *image)
                 return false;
             image->sample_slots[image->sample_count++] = i + 1;
         }
-        image->ranges[image->range_count++] = (transfer_range_t){(uintptr_t)slot->data, i + 1};
+        image->ranges[image->range_count++] = (transfer_range_t){(uintptr_t)slot->data, i + 1, slot->extent};
     }
     qsort(image->ranges, image->range_count, sizeof(*image->ranges), range_order);
     for (uint32_t i = 1; i < image->range_count; ++i) {
@@ -868,11 +876,20 @@ static bool project_run(void *ctx, const unsigned char *live,
     projection_t *p = ctx;
     const nmo_engine_checkpoint_t *root = p->root;
     uintptr_t start = (uintptr_t)live, end = start + length;
-    uint32_t lo = p->cursor, hi = root->range_count;
+    /* Runs arrive in address order. Bracket the next range from the
+     * cursor, keeping the search on the compact range array. */
+    uint32_t lo = p->cursor, hi = lo;
+    for (uint32_t step = 1; hi < root->range_count; step *= 2) {
+        const transfer_range_t *r = &root->ranges[hi];
+        if (r->start + r->extent > start) break;
+        lo = hi + 1;
+        hi += step;
+    }
+    if (hi > root->range_count) hi = root->range_count;
     while (lo < hi) {
         uint32_t mid = lo + (hi - lo) / 2;
         const transfer_range_t *r = &root->ranges[mid];
-        if (r->start + root->slots[r->ordinal - 1].extent <= start) lo = mid + 1;
+        if (r->start + r->extent <= start) lo = mid + 1;
         else hi = mid;
     }
     size_t pos = 0;
@@ -934,6 +951,38 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(nmo_engine_t *e,
         const nmo_engine_checkpoint_t *child, uint64_t lineage,
         const nmo_engine_transfer_codec_t *codec, size_t *bytes) {
     return nmo_engine_transfer_capture_saved_ex(e, child, lineage, codec, bytes, NULL);
+}
+
+nmo_engine_transfer_t *nmo_engine_transfer_publish(nmo_engine_t *engine,
+    nmo_engine_checkpoint_t *root, uint64_t lineage, const nmo_engine_transfer_codec_t *codec,
+    size_t *bytes, nmo_engine_transfer_status_t *status, nmo_engine_checkpoint_stats_t *stats,
+    nmo_engine_checkpoint_t **undo) {
+    if (status) *status = NMO_ENGINE_TRANSFER_BOUNDARY;
+    nmo_engine_checkpoint_t *image;
+    if (undo) *undo = NULL;
+    checkpoint_projection_t projection = {0};
+    if (codec) projection = (checkpoint_projection_t){codec->ops, codec->project};
+    if (!root || !stats || !lineage || !bytes ||
+        capture(engine, root->flags, root, &image, &projection) != NMO_OK) return NULL;
+    nmo_engine_transfer_t *t = nmo_engine_transfer_capture_saved_ex(
+        engine, image, lineage, codec, bytes, status);
+    if (t) {
+        *stats = nmo_engine_checkpoint_stats(image);
+        /* Only the packet owns node data. The optional undo directory is worker scratch. */
+        stats->engine_bytes = 0;
+        if (undo) {
+            /* A source needs only the root and the changed line masks.
+             * Drop the short-lived provider image and its native pins. */
+            if (image->provider_count) {
+                image->inline_provider.ops->destroy(image->inline_provider.image);
+                image->provider_count = 0;
+            }
+            *undo = image;
+            return t;
+        }
+    }
+    nmo_engine_checkpoint_destroy(image);
+    return t;
 }
 
 nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,

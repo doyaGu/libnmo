@@ -713,15 +713,40 @@ TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_loca
     size_t bytes = 0;
     nmo_engine_transfer_t *packet = nmo_engine_transfer_capture(e, child, 17, NULL, &bytes);
     ASSERT_NOT_NULL(packet);
+    nmo_engine_transfer_status_t status;
+    nmo_engine_checkpoint_stats_t projected;
+    nmo_engine_checkpoint_t *undo = NULL;
+    nmo_engine_transfer_t *direct = nmo_engine_transfer_publish(e, root, 17, NULL, &bytes,
+                                                               &status, &projected, &undo);
+    ASSERT_NOT_NULL(direct);
+    ASSERT_EQ(NMO_ENGINE_TRANSFER_OK, status);
+    ASSERT_EQ(0u, projected.engine_bytes);
+    ASSERT_NOT_NULL(undo);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_restore(e, undo));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, child));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore_timed(e, root, undo, NULL));
+    nmo_engine_checkpoint_destroy(undo);
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, root));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, child));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, child));
     *private = 38;
     ASSERT_FALSE(nmo_engine_checkpoint_matches(e, child));
     ASSERT_NULL(nmo_engine_transfer_capture(e, child, 17, NULL, &bytes));
+    /* A rejected projection must still permit a full local fallback at
+     * precisely the same boundary, including private bytes. */
+    ASSERT_NULL(nmo_engine_transfer_publish(e, root, 17, NULL, &bytes, &status, &projected, NULL));
+    ASSERT_EQ(NMO_ENGINE_TRANSFER_UNMAPPED, status);
+    ASSERT_EQ(38u, *private);
     nmo_engine_checkpoint_t *undeclared = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(e, root, &undeclared));
-    nmo_engine_transfer_status_t status;
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, undeclared));
     ASSERT_NULL(nmo_engine_transfer_capture_saved_ex(e, undeclared, 17, NULL, &bytes, &status));
     ASSERT_EQ(NMO_ENGINE_TRANSFER_UNMAPPED, status);
     nmo_engine_checkpoint_destroy(undeclared);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 17, direct));
+    nmo_engine_transfer_release(direct);
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, child));
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
     *private = 39;
     ASSERT_FALSE(nmo_engine_transfer_apply(e, root, 17, packet));
