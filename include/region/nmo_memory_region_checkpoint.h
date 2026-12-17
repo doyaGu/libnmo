@@ -22,6 +22,8 @@ typedef struct nmo_region_field {
     size_t size;
     const void *before; /* borrowed until the local root is released */
 } nmo_region_field_t;
+/* Borrow a field of the owner's full image for comparison only. */
+NMO_API const void *nmo_region_root_field(const nmo_region_image_t *root, const void *data, size_t size);
 NMO_API bool nmo_region_project_fields(const nmo_memory_region_t *region,
     const nmo_region_image_t *child, nmo_region_field_t *fields, size_t count);
 #endif

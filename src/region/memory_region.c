@@ -248,7 +248,41 @@ nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *r,
     return image;
 }
 
+/* Zero slots are the platform's proof that this page is still mapped
+ * to the root. Check every other byte, including an untracked tail. */
+typedef struct root_view {
+    const unsigned char *live, *base;
+    const size_t *slots;
+    size_t tracked, page;
+} root_view_t;
+
+static root_view_t root_view(nmo_memory_region_t *r, const unsigned char *base)
+{
+    root_view_t view = {.live = r->base, .base = base, .page = r->page};
+    view.slots = nmo_platform_capture_page_set(&r->overlay, r->base, base, &view.tracked);
+    return view;
+}
+
+static bool matches_root(const root_view_t *v, size_t pos, size_t end)
+{
+    while (pos < end && pos < v->tracked) {
+        size_t page = pos / v->page;
+        size_t next = (page + 1) * v->page;
+        if (next > end) next = end;
+        if (v->slots[page] && memcmp(v->live + pos, v->base + pos, next - pos)) return false;
+        pos = next;
+    }
+    return pos == end || !memcmp(v->live + pos, v->base + pos, end - pos);
+}
+
 #ifdef NMO_COW_ENABLED
+const void *nmo_region_root_field(const nmo_region_image_t *root, const void *data, size_t size) {
+    if (!root || root->root || !root->bytes) return NULL;
+    size_t at = (uintptr_t)data - (uintptr_t)root->owner->base;
+    if (at > root->size || size > root->size - at) return NULL;
+    return root->bytes + at;
+}
+
 /* Verify every gap against the sender's own root. This proof deliberately
  * includes allocator metadata, unused capacity and bytes after the last
  * field. An unmodelled mutation must never turn into a portable patch. */
@@ -259,16 +293,17 @@ bool nmo_region_project_fields(const nmo_memory_region_t *r, const nmo_region_im
         nmo_memory_region_used(r) != child->size)
         return false;
     const unsigned char *root = child->root->bytes;
+    root_view_t view = root_view(child->owner, root);
     size_t pos = 0;
     for (size_t i = 0; i < count; ++i) {
         size_t at = (uintptr_t)fields[i].data - (uintptr_t)r->base;
         size_t n = fields[i].size;
         if (at < pos || at > child->size || n > child->size - at ||
-            memcmp(r->base + pos, root + pos, at - pos)) return false;
+            !matches_root(&view, pos, at)) return false;
         fields[i].before = root + at;
         pos = at + n;
     }
-    return !memcmp(r->base + pos, root + pos, child->size - pos);
+    return matches_root(&view, pos, child->size);
 }
 #endif
 
@@ -332,17 +367,30 @@ nmo_status_t nmo_memory_region_prepare(nmo_memory_region_t *r, const nmo_region_
 bool nmo_region_image_matches(nmo_memory_region_t *r, const nmo_region_image_t *image) {
     if (nmo_memory_region_prepare(r, image) != NMO_OK || image->size != nmo_memory_region_used(r))
         return false;
-    if (!image->root)
-        return !memcmp(r->base, image->bytes, image->size);
-    unsigned char *full = calloc(1, image->size);
-    if (!full)
-        return false;
-    size_t shared = image->size < image->root->size ? image->size : image->root->size;
-    memcpy(full, image->root->bytes, shared);
-    nmo_region_patch_apply(&image->patch, &r->engine_buffer, full, image->size);
-    bool equal = !memcmp(r->base, full, image->size);
-    free(full);
-    return equal;
+    const nmo_region_image_t *base = image->root ? image->root : image;
+    root_view_t view = root_view(r, base->bytes);
+    const nmo_region_patch_t *patch = &image->patch;
+    const unsigned char *lines = patch->encoding == NMO_REGION_PATCH_RAW ?
+                                 patch->data : r->engine_buffer.data;
+    size_t pos = 0;
+    /* Compare the prepared replacement lines directly, without allocating
+     * and reconstructing an entire engine for every relative child. */
+    for (size_t i = 0; i < patch->count; ++i) {
+        const nmo_region_tile_t *tile = &patch->tiles[i];
+        size_t at = (size_t)tile->index * 64 * NMO_REGION_PATCH_LINE;
+        for (uint64_t mask = tile->lines; mask; mask >>= 1, at += NMO_REGION_PATCH_LINE) {
+            if (!(mask & 1)) continue;
+            if (at > image->size || (pos < at && (at > base->size || !matches_root(&view, pos, at))))
+                return false;
+            size_t length = image->size - at;
+            if (length > NMO_REGION_PATCH_LINE) length = NMO_REGION_PATCH_LINE;
+            if (memcmp(r->base + at, lines, length)) return false;
+            lines += length;
+            pos = at + length;
+        }
+    }
+    return pos == image->size ||
+           (image->size <= base->size && matches_root(&view, pos, image->size));
 }
 
 uint64_t nmo_memory_region_restore_generation(const nmo_memory_region_t *r) {
