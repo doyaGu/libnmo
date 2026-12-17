@@ -1005,7 +1005,12 @@ static bool resolve_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t *root,
             r->offset > r->extent || r->size > r->extent - r->offset ||
             (!slot->local && !nmo_region_root_field(s->root, slot->data, r->extent))) return false;
         s->samples[i] = slot->sample;
-        s->fields[i] = (nmo_region_field_t){(unsigned char *)slot->data + r->offset, r->size, NULL};
+        /* The caller proved that live stores equal this root. Read its
+         * dense mirror instead of faulting in scattered live pages twice. */
+        unsigned char *dst = (unsigned char *)slot->data + r->offset;
+        const void *before = root->origin && slot->local && !slot->sample && !slot->binding
+            ? root->origin + slot->origin + r->offset : dst;
+        s->fields[i] = (nmo_region_field_t){dst, r->size, before};
         s->bytes += r->size;
         ++s->count;
     }
@@ -1268,8 +1273,9 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
             if (!t->dynamics || root->inline_provider.ops != t->codec->ops ||
                 (*(void **)fields[i].data != NULL) != (key == UINT32_MAX)) return false;
         } else if (!s.samples[i] &&
-            memcmp(fields[i].data, t->origin ? t->origin + t->records[i].value :
-                   data + t->bytes + pos, fields[i].size)) return false;
+            memcmp(fields[i].before ? fields[i].before : fields[i].data,
+                   t->origin ? t->origin + t->records[i].value : data + t->bytes + pos,
+                   fields[i].size)) return false;
         pos += fields[i].size;
     }
     eng_checkpoint_bindings_t b;
@@ -1290,7 +1296,8 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
             const transfer_slot_t *slot = &root->slots[page->ordinal - 1];
             ok = slot->local && slot->column && slot->column <= TRANSFER_COLUMNS &&
                  slot->extent == column_bytes(slot->column - 1) &&
-                 !memcmp(slot->data, t->origin + page->origin, slot->extent) &&
+                 !memcmp(root->origin ? root->origin + slot->origin : slot->data,
+                         t->origin + page->origin, slot->extent) &&
                  eng_page_view_stage(&views, columns[slot->column - 1], slot->page, page->data);
         }
     }
