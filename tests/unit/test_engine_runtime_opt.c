@@ -682,6 +682,74 @@ TEST(engine_runtime_opt, dormant_mesh_and_emitter_activate_after_transfer)
     fixture_end(&f);
 }
 
+#include "../../src/engine/kernel/graph/graph_snapshot.h"
+
+TEST(engine_runtime_opt, published_graph_pages_share_detach_and_materialize_before_undo)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t id = fixture_block(&f, GUID_NOP, "Nop");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, id, 0), 0);
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    nmo_engine_t *e = f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    nmo_engine_checkpoint_t *root = NULL, *undo = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
+    eng_paged_table_t *bits = &e->hot.node_active_bits;
+    void *local = bits->pages[0];
+    bool initial = eng_bit_get(bits, 0);
+    int32_t delay = eng_link_delay(e, 0);
+    nmo_engine_transfer_begin(e);
+    /* An armed, untouched local page is not a refcounted allocation. */
+    eng_graph_snapshot_t *graph = eng_graph_snapshot_capture(&e->hot, NULL);
+    ASSERT_NOT_NULL(graph);
+    eng_graph_snapshot_release(graph);
+    ASSERT_TRUE(eng_bit_set(e, bits, 0, !initial));
+    eng_set_link_delay(e, 0, delay ^ 1);
+    void *published = bits->pages[0];
+    ASSERT_TRUE(local != published);
+    size_t bytes;
+    nmo_engine_checkpoint_stats_t stats;
+    nmo_engine_transfer_t *first = nmo_engine_transfer_publish(e, root, 8, NULL, &bytes,
+                                                               NULL, &stats, NULL);
+    ASSERT_NOT_NULL(first);
+    ASSERT_TRUE(bits->pages[0] == published);
+    ASSERT_TRUE(eng_bit_set(e, bits, 0, initial));
+    ASSERT_TRUE(bits->pages[0] != published);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 8, first));
+    ASSERT_TRUE(bits->pages[0] == published);
+    ASSERT_EQ(!initial, eng_bit_get(bits, 0));
+    ASSERT_EQ(delay ^ 1, eng_link_delay(e, 0));
+
+    /* A descendant may retain the unchanged page after its parent dies. */
+    nmo_engine_transfer_begin(e);
+    eng_set_link_delay(e, 0, delay);
+    nmo_engine_transfer_t *next = nmo_engine_transfer_publish(e, root, 8, NULL, &bytes,
+                                                              NULL, &stats, &undo);
+    ASSERT_NOT_NULL(next);
+    ASSERT_NOT_NULL(undo);
+    nmo_engine_transfer_release(first);
+    ASSERT_FALSE(nmo_engine_checkpoint_matches(e, root));
+    ASSERT_TRUE(bits->pages[0] == local);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore_timed(e, root, undo, NULL));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, root));
+    nmo_engine_checkpoint_destroy(undo);
+    ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 8, next));
+    nmo_engine_transfer_release(next);
+    ASSERT_TRUE(bits->pages[0] == published);
+    ASSERT_EQ(!initial, eng_bit_get(bits, 0));
+    ASSERT_EQ(delay, eng_link_delay(e, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    nmo_engine_checkpoint_destroy(root);
+    fixture_end(&f);
+}
+
 TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_local_root)
 {
     engine_fixture_t f;
@@ -729,6 +797,8 @@ TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_loca
     ASSERT_TRUE(nmo_engine_checkpoint_matches(e, root));
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, child));
     ASSERT_TRUE(nmo_engine_checkpoint_matches(e, child));
+    nmo_engine_transfer_begin(e);
+    ASSERT_TRUE(eng_bit_set(e, bits, 0, initial));
     *private = 38;
     ASSERT_FALSE(nmo_engine_checkpoint_matches(e, child));
     ASSERT_NULL(nmo_engine_transfer_capture(e, child, 17, NULL, &bytes));
@@ -737,6 +807,7 @@ TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_loca
     ASSERT_NULL(nmo_engine_transfer_publish(e, root, 17, NULL, &bytes, &status, &projected, NULL));
     ASSERT_EQ(NMO_ENGINE_TRANSFER_UNMAPPED, status);
     ASSERT_EQ(38u, *private);
+    ASSERT_EQ(initial, eng_bit_get(bits, 0));
     nmo_engine_checkpoint_t *undeclared = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(e, root, &undeclared));
     ASSERT_TRUE(nmo_engine_checkpoint_matches(e, undeclared));
@@ -1228,6 +1299,7 @@ TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_col
 TEST_MAIN_BEGIN()
 #ifdef NMO_COW_ENABLED
     REGISTER_TEST(engine_runtime_opt, dormant_mesh_and_emitter_activate_after_transfer);
+    REGISTER_TEST(engine_runtime_opt, published_graph_pages_share_detach_and_materialize_before_undo);
     REGISTER_TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_local_root);
     REGISTER_TEST(engine_runtime_opt, transfer_rejects_wrong_root_and_undeclared_private_bytes);
 #endif
