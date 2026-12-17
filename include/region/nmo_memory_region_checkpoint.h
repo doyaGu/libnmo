@@ -15,6 +15,16 @@ extern "C" {
 #ifdef NMO_HAS_CHECKPOINTS
 NMO_API nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *region,
                                                                const nmo_region_image_t *root);
+#ifdef NMO_COW_ENABLED
+/* A source-local view for proving coverage. Never send either address. */
+typedef struct nmo_region_field {
+    void *data;
+    size_t size;
+    const void *before; /* borrowed until the local root is released */
+} nmo_region_field_t;
+NMO_API bool nmo_region_project_fields(const nmo_memory_region_t *region,
+    const nmo_region_image_t *child, nmo_region_field_t *fields, size_t count);
+#endif
 NMO_API void nmo_region_image_track_root(nmo_region_image_t *root);
 NMO_API bool nmo_region_image_belongs(const nmo_region_image_t *image, const nmo_memory_region_t *region);
 NMO_API size_t nmo_region_image_bytes(const nmo_region_image_t *image);

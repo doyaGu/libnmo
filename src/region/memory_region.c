@@ -248,6 +248,30 @@ nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *r,
     return image;
 }
 
+#ifdef NMO_COW_ENABLED
+/* Verify every gap against the sender's own root. This proof deliberately
+ * includes allocator metadata, unused capacity and bytes after the last
+ * field. An unmodelled mutation must never turn into a portable patch. */
+bool nmo_region_project_fields(const nmo_memory_region_t *r, const nmo_region_image_t *child,
+                               nmo_region_field_t *fields, size_t count) {
+    if (!r || !child || !child->root || !fields || child->owner != r ||
+        child->root->owner != r || !child->root->bytes || child->size != child->root->size ||
+        nmo_memory_region_used(r) != child->size)
+        return false;
+    const unsigned char *root = child->root->bytes;
+    size_t pos = 0;
+    for (size_t i = 0; i < count; ++i) {
+        size_t at = (uintptr_t)fields[i].data - (uintptr_t)r->base;
+        size_t n = fields[i].size;
+        if (at < pos || at > child->size || n > child->size - at ||
+            memcmp(r->base + pos, root + pos, at - pos)) return false;
+        fields[i].before = root + at;
+        pos = at + n;
+    }
+    return !memcmp(r->base + pos, root + pos, child->size - pos);
+}
+#endif
+
 void nmo_region_image_track_root(nmo_region_image_t *root) {
     nmo_memory_region_t *r = root->owner;
     nmo_platform_track_root_pages(&r->overlay, r->base, root->bytes, root->size, r->page);
