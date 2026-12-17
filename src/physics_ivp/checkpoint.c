@@ -427,7 +427,8 @@ void nmo_ivp_motion_destroy(nmo_ivp_motion_t *motion)
     free(motion);
 }
 
-nmo_ivp_motion_t *nmo_ivp_motion_capture(nmo_physics_ivp_t *p, uint64_t root)
+static nmo_ivp_motion_t *capture_motion(nmo_physics_ivp_t *p, uint64_t root,
+                                        const nmo_ivp_image_t *image)
 {
     if (!root || !motion_ready(p) ||
         p->body_count > (SIZE_MAX - sizeof(nmo_ivp_motion_t)) / sizeof(motion_body_t))
@@ -455,11 +456,35 @@ nmo_ivp_motion_t *nmo_ivp_motion_capture(nmo_physics_ivp_t *p, uint64_t root)
         memcpy(m->bodies[i].scale, b->world_scale, sizeof(b->world_scale));
     }
     for (size_t i = 0; i < m->joint_count; ++i) m->joints[i] = *p->joints[i];
-    m->snapshot = ivp_world_capture(p->world, NULL);
+    m->snapshot = image ? nmo_ivp_image_share_dynamics(image) : ivp_world_capture(p->world, NULL);
     if (m->snapshot && ivp_world_snapshot_is_portable(m->snapshot)) return m;
 fail:
     nmo_ivp_motion_destroy(m);
     return NULL;
+}
+
+nmo_ivp_motion_t *nmo_ivp_motion_capture(nmo_physics_ivp_t *p, uint64_t root)
+{
+    return capture_motion(p, root, NULL);
+}
+
+nmo_ivp_image_t *nmo_ivp_capture_with_motion(nmo_physics_ivp_t *p, uint64_t root,
+                                             const nmo_ivp_image_t *base,
+                                             nmo_ivp_motion_t **out)
+{
+    if (!out) return NULL;
+    *out = NULL;
+    if (!root || !motion_ready(p) || (base && !valid_full_image(p, base))) return NULL;
+    nmo_ivp_image_t *image = capture(p, base);
+    if (!image) return NULL;
+    /* No callback or simulation step between freezing the dynamics and
+     * copying the owner-local bindings. Both outputs own a reference. */
+    *out = capture_motion(p, root, image);
+    if (!*out) {
+        nmo_ivp_image_destroy(image);
+        return NULL;
+    }
+    return image;
 }
 
 bool nmo_ivp_motion_restore(nmo_physics_ivp_t *p, uint64_t root, const nmo_ivp_motion_t *m)

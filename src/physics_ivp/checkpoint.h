@@ -23,6 +23,11 @@ ivp_world_snapshot_t *nmo_ivp_image_share_dynamics(const nmo_ivp_image_t *image)
  * region or use this as a complete engine checkpoint. */
 typedef struct nmo_ivp_motion nmo_ivp_motion_t;
 nmo_ivp_motion_t *nmo_ivp_motion_capture(nmo_physics_ivp_t *p, uint64_t root);
+/* Atomically publish a local rollback image and a portable motion packet.
+ * A non-null sector base must outlive the local child, never the packet. */
+nmo_ivp_image_t *nmo_ivp_capture_with_motion(nmo_physics_ivp_t *p, uint64_t root,
+                                             const nmo_ivp_image_t *base,
+                                             nmo_ivp_motion_t **out);
 bool nmo_ivp_motion_restore(nmo_physics_ivp_t *p, uint64_t root, const nmo_ivp_motion_t *motion);
 void nmo_ivp_motion_destroy(nmo_ivp_motion_t *motion);
 #endif

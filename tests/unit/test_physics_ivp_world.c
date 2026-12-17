@@ -234,8 +234,22 @@ TEST(ivp_world, restore_motion_into_peer_bindings_after_sender_exit)
     ASSERT_NOT_NULL(check);
     bool portable = ivp_world_snapshot_is_portable(check);
     ivp_world_snapshot_release(check);
-    nmo_ivp_motion_t *motion = nmo_ivp_motion_capture(p, 7);
+    nmo_ivp_image_t *base = nmo_ivp_capture(p);
+    ASSERT_NOT_NULL(base);
+    nmo_ivp_motion_t *motion = NULL;
+    ASSERT_NULL(nmo_ivp_capture_with_motion(p, 0, base, &motion));
+    ASSERT_NULL(motion);
+    ASSERT_EQ(IVP_OK, ivp_world_step_psi(p->world));
+    nmo_ivp_world_drain(p);
+    nmo_ivp_image_t *child = nmo_ivp_capture_with_motion(p, 7, base, &motion);
     ASSERT_EQ(portable, motion != NULL);
+    ASSERT_EQ(portable, child != NULL);
+    if (child) {
+        ASSERT_TRUE(nmo_ivp_restore(p, base));
+        ASSERT_TRUE(nmo_ivp_restore(p, child));
+        nmo_ivp_image_destroy(child);
+    }
+    nmo_ivp_image_destroy(base);
     ASSERT_EQ(IVP_OK, ivp_world_step_psi(p->world));
     uint64_t expected = ivp_world_state_hash(p->world);
     drop_adapter(p);
