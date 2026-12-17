@@ -136,6 +136,8 @@ def launch_control(
     region: bool = False,
     pool: int = 0,
     pool_cache: int | None = None,
+    delta_ms: float | None = None,
+    headless_search: bool = False,
     runtime_files: Sequence[tuple[str, Path]] = (),
     run_input: ResolvedRunInput | None = None,
 ) -> subprocess.Popen:
@@ -175,6 +177,8 @@ def launch_control(
             'behavior',
             'run',
             '--control',
+            *(['--delta', str(delta_ms)] if delta_ms is not None else []),
+            *(['--headless-search'] if headless_search else []),
             *(['--pool', str(int(pool))] if pool else []),
             *(['--pool-cache', str(pool_cache)] if pool_cache is not None else []),
             '--physics',
@@ -309,7 +313,10 @@ def replay_control_commands(
                 if not stop:
                     for s_idx, cmd in enumerate(setup_commands):
                         raw, state = _send(cmd)
-                        if on_setup_step is not None and on_setup_step(s_idx, cmd, raw, state) is False:
+                        if (
+                            on_setup_step is not None
+                            and on_setup_step(s_idx, cmd, raw, state) is False
+                        ):
                             stop = True
                             break
                 post_setup_raw, post_setup_state = raw, state
@@ -424,7 +431,8 @@ def resolve_backend(nmo: Nmo, backend: str = 'auto') -> str:
     if backend == 'pool':
         if not supports_checkpoint_pool(nmo):
             raise RuntimeError(
-                f'requested backend="pool", but {nmo.executable!r} does not support native IVP checkpoints'
+                f'requested backend="pool", but {nmo.executable!r} does not support '
+                'native IVP checkpoints'
             )
         return 'pool'
     if backend == 'fork':
@@ -466,7 +474,7 @@ def world_dir_to_key(
     fallback: Sequence[float] | None = None,
     threshold: float = 0.25,
 ) -> int:
-    """Project desired world `(dx, dz)` direction onto Ballance key bitmask using validated camera axes.
+    """Project world direction `(dx, dz)` onto the key bitmask using validated camera axes.
 
     Returns `0` when neither `camera` nor `fallback` provides valid non-degenerate axes
     (allowing callers to fall back to the last valid camera frame or directionless actions).

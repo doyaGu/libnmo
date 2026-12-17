@@ -5,6 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from ballance_benchmark_branches import corpus, pool_batch, ranges
 from ballance_benchmark_migration import migration_delta
 from ballance_benchmark_search import summarize
 
@@ -57,3 +58,36 @@ class SearchTest(unittest.TestCase):
         ]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 summarize({**self.report, key: value})
+
+
+class BranchTest(unittest.TestCase):
+    def test_controls_and_encoded_ranges(self):
+        self.assertEqual(list(corpus('short')), list(corpus('switch')))
+        for case in ('short', 'raw'):
+            samples = list(corpus(case))
+            self.assertEqual(len(set(map(tuple, samples))), 256)
+            for seq in samples:
+                self.assertEqual(len(seq), 300)
+                cursor = 360
+                for start, end, key in ranges(cursor, seq):
+                    self.assertEqual(start, cursor)
+                    self.assertEqual(seq[start - 360 : end - 360], [key] * (end - start))
+                    cursor = end
+                self.assertEqual(cursor, 660)
+
+    def test_restore_submission_order(self):
+        class Reverse:
+            def request(self, op, **args):
+                if op == 'submit_batch':
+                    return dict(jobs=[dict(job=21, worker=0), dict(job=42, worker=1)])
+                return dict(
+                    results=[
+                        dict(job=j, state=j, ok=True, rollback_ns=2, restore_ns=1)
+                        for j in reversed(args['jobs'])
+                    ]
+                )
+
+        results, stats = pool_batch(Reverse(), [{}, {}])
+        self.assertEqual(results, [21, 42])
+        self.assertEqual(stats['restore_ns'], 2)
+        self.assertEqual(stats['rollback_ns'], 4)
