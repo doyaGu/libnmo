@@ -126,7 +126,7 @@ run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *
     codec = nmo_physics_ivp_transfer_codec();
 #endif
     size_t size;
-    nmo_engine_transfer_t *engine = nmo_engine_transfer_capture(
+    nmo_engine_transfer_t *engine = nmo_engine_transfer_capture_saved(
         world->engine, node->image, root->edge->serial, codec, &size);
     if (!engine) return NULL;
     run_node_transfer_t *t = calloc(1, sizeof(*t));

@@ -38,12 +38,20 @@ typedef struct transfer_slot {
     bool binding, sample;
 } transfer_slot_t;
 
+typedef struct transfer_range {
+    uintptr_t start;
+    uint32_t ordinal;
+} transfer_range_t;
+
 static void index_transfer_root(nmo_engine_t *engine, nmo_engine_checkpoint_t *image);
 #endif
 
 struct nmo_engine_checkpoint {
 #ifdef NMO_COW_ENABLED
     transfer_slot_t *slots;
+    transfer_range_t *ranges;
+    uint32_t range_count, sample_count;
+    uint32_t sample_slots[8];
     uint32_t slot_count;
     uint64_t layout;
 #endif
@@ -666,6 +674,40 @@ static bool transfer_schema(nmo_engine_t *e, transfer_schema_t *s)
     return !s->failed;
 }
 
+static int range_order(const void *lhs, const void *rhs)
+{
+    uintptr_t a = ((const transfer_range_t *)lhs)->start;
+    uintptr_t b = ((const transfer_range_t *)rhs)->start;
+    return (a > b) - (a < b);
+}
+
+/* A transferable allocation has a single owner. Reject aliases here so
+ * the dirty-run walk never has to guess which field names a changed byte. */
+static bool index_ranges(nmo_engine_checkpoint_t *image)
+{
+    image->ranges = nmo_alloc_zeroed_array(&image->allocator, image->slot_count,
+                                            sizeof(*image->ranges), _Alignof(transfer_range_t));
+    if (!image->ranges) return false;
+    for (uint32_t i = 0; i < image->slot_count; ++i) {
+        const transfer_slot_t *slot = &image->slots[i];
+        if (!slot->extent || !nmo_region_root_field(image->engine, slot->data, slot->extent))
+            continue;
+        if (slot->sample) {
+            if (image->sample_count == sizeof(image->sample_slots) / sizeof(*image->sample_slots))
+                return false;
+            image->sample_slots[image->sample_count++] = i + 1;
+        }
+        image->ranges[image->range_count++] = (transfer_range_t){(uintptr_t)slot->data, i + 1};
+    }
+    qsort(image->ranges, image->range_count, sizeof(*image->ranges), range_order);
+    for (uint32_t i = 1; i < image->range_count; ++i) {
+        const transfer_range_t *prev = &image->ranges[i - 1];
+        if (image->ranges[i].start - prev->start < image->slots[prev->ordinal - 1].extent)
+            return false;
+    }
+    return true;
+}
+
 /* Pre-resolve receiver addresses once. The index can only be used after
  * proving that all live bytes still match this exact local root. */
 static void index_transfer_root(nmo_engine_t *engine, nmo_engine_checkpoint_t *image)
@@ -682,7 +724,60 @@ static void index_transfer_root(nmo_engine_t *engine, nmo_engine_checkpoint_t *i
     if (!transfer_schema(engine, &s) || image->slot_count != s.ordinal || image->layout != s.layout) {
         nmo_free(&image->allocator, image->slots);
         image->slots = NULL;
+    } else if (!index_ranges(image)) {
+        nmo_free(&image->allocator, image->ranges);
+        image->ranges = NULL;
     }
+}
+
+typedef struct projection {
+    const nmo_engine_checkpoint_t *root;
+    transfer_schema_t *schema;
+    uint32_t cursor, last;
+} projection_t;
+
+static void select_slot(projection_t *p, uint32_t ordinal)
+{
+    const transfer_slot_t *slot = &p->root->slots[ordinal - 1];
+    transfer_schema_t *s = p->schema;
+    s->ordinal = ordinal - 1;
+    s->binding = slot->binding;
+    s->sample = slot->sample;
+    visit_field(&s->visitor, slot->data, slot->extent);
+}
+
+/* The captured directory proves equality outside these runs. Check every
+ * gap INSIDE each run, including padding, pointers and allocator metadata.
+ * A slot crossing multiple changed lines only needs one comparison. */
+static bool project_run(void *ctx, const unsigned char *live,
+                        const unsigned char *before, size_t length)
+{
+    projection_t *p = ctx;
+    const nmo_engine_checkpoint_t *root = p->root;
+    uintptr_t start = (uintptr_t)live, end = start + length;
+    uint32_t lo = p->cursor, hi = root->range_count;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        const transfer_range_t *r = &root->ranges[mid];
+        if (r->start + root->slots[r->ordinal - 1].extent <= start) lo = mid + 1;
+        else hi = mid;
+    }
+    size_t pos = 0;
+    for (; lo < root->range_count; ++lo) {
+        const transfer_range_t *r = &root->ranges[lo];
+        if (r->start >= end) break;
+        const transfer_slot_t *slot = &root->slots[r->ordinal - 1];
+        size_t at = r->start > start ? r->start - start : 0;
+        if (at > pos && memcmp(live + pos, before + pos, at - pos)) return false;
+        if (!slot->sample && p->last != r->ordinal) {
+            select_slot(p, r->ordinal);
+            p->last = r->ordinal;
+        }
+        pos = r->start + slot->extent - start;
+        if (pos >= length) break;
+    }
+    p->cursor = lo;
+    return !p->schema->failed && (pos >= length || !memcmp(live + pos, before + pos, length - pos));
 }
 
 static bool resolve_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t *root, transfer_schema_t *s)
@@ -715,6 +810,13 @@ void nmo_engine_transfer_release(nmo_engine_transfer_t *t) {
 nmo_engine_transfer_t *nmo_engine_transfer_capture(nmo_engine_t *e,
         const nmo_engine_checkpoint_t *child, uint64_t lineage,
         const nmo_engine_transfer_codec_t *codec, size_t *bytes) {
+    if (!child || !child->root || !nmo_engine_checkpoint_matches(e, child)) return NULL;
+    return nmo_engine_transfer_capture_saved(e, child, lineage, codec, bytes);
+}
+
+nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(nmo_engine_t *e,
+        const nmo_engine_checkpoint_t *child, uint64_t lineage,
+        const nmo_engine_transfer_codec_t *codec, size_t *bytes) {
     if (!e || !lineage || !child || !child->root || !bytes || !eng_engine_on_owner_thread(e))
         return NULL;
     const nmo_engine_checkpoint_t *root = child->root;
@@ -726,12 +828,19 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture(nmo_engine_t *e,
     for (size_t i = 0; i < child->share_count; ++i)
         if (child->shares[i].data != share_of(root, child->shares[i].desc)) return NULL;
     transfer_schema_t s = {.root = root->engine};
-    if (!transfer_schema(e, &s)) return NULL;
-    nmo_region_field_t sorted[TRANSFER_FIELDS];
-    memcpy(sorted, s.fields, s.count * sizeof(*sorted));
-    qsort(sorted, s.count, sizeof(*sorted), field_order);
-    if (!nmo_region_project_fields(e->runtime_region, child->engine, sorted, s.count) ||
-        !nmo_engine_checkpoint_matches(e, child)) return NULL;
+    if (root->ranges) {
+        projection_t p = {.root = root, .schema = &s};
+        if (!nmo_region_visit_saved_changes(child->engine, project_run, &p)) return NULL;
+        for (uint32_t i = 0; i < root->sample_count; ++i) select_slot(&p, root->sample_slots[i]);
+        s.layout = root->layout;
+        if (s.failed) return NULL;
+    } else {
+        if (!transfer_schema(e, &s)) return NULL;
+        nmo_region_field_t sorted[TRANSFER_FIELDS];
+        memcpy(sorted, s.fields, s.count * sizeof(*sorted));
+        qsort(sorted, s.count, sizeof(*sorted), field_order);
+        if (!nmo_region_project_fields(e->runtime_region, child->engine, sorted, s.count)) return NULL;
+    }
     size_t total = sizeof(nmo_engine_transfer_t) + s.count * sizeof(transfer_record_t) + 2 * s.bytes;
     nmo_allocator_t heap = nmo_allocator_default();
     nmo_engine_transfer_t *t = nmo_alloc_zeroed_array(&heap, 1, total, _Alignof(nmo_engine_transfer_t));
@@ -999,6 +1108,7 @@ void nmo_engine_checkpoint_destroy(nmo_engine_checkpoint_t *image) {
             providers[i].ops->destroy(providers[i].image);
     }
 #ifdef NMO_COW_ENABLED
+    nmo_free(&image->allocator, image->ranges);
     nmo_free(&image->allocator, image->slots);
 #endif
     nmo_free(&image->allocator, image->heap_providers);

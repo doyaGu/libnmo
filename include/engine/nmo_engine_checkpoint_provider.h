@@ -60,6 +60,11 @@ typedef struct nmo_engine_transfer nmo_engine_transfer_t;
 NMO_API nmo_engine_transfer_t *nmo_engine_transfer_capture(
     nmo_engine_t *engine, const nmo_engine_checkpoint_t *child, uint64_t lineage,
     const nmo_engine_transfer_codec_t *codec, size_t *bytes);
+/* Only for an exclusive owner directly after capture, before ANY change
+ * to world or provider state. Otherwise use the checked capture above. */
+NMO_API nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(
+    nmo_engine_t *engine, const nmo_engine_checkpoint_t *child, uint64_t lineage,
+    const nmo_engine_transfer_codec_t *codec, size_t *bytes);
 NMO_API bool nmo_engine_transfer_apply(nmo_engine_t *engine,
     const nmo_engine_checkpoint_t *root, uint64_t lineage, const nmo_engine_transfer_t *packet);
 /* Same contract as checkpoint_restore_timed's exact source. The exclusive
