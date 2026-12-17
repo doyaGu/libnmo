@@ -879,21 +879,38 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture(nmo_engine_t *e,
 nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(nmo_engine_t *e,
         const nmo_engine_checkpoint_t *child, uint64_t lineage,
         const nmo_engine_transfer_codec_t *codec, size_t *bytes) {
+    return nmo_engine_transfer_capture_saved_ex(e, child, lineage, codec, bytes, NULL);
+}
+
+nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
+        const nmo_engine_checkpoint_t *child, uint64_t lineage,
+        const nmo_engine_transfer_codec_t *codec, size_t *bytes, nmo_engine_transfer_status_t *status) {
+    nmo_engine_transfer_status_t ignored;
+    if (!status) status = &ignored;
+    *status = NMO_ENGINE_TRANSFER_BOUNDARY;
     if (!e || !lineage || !child || !child->root || !bytes || !eng_engine_on_owner_thread(e) ||
         e->vm_host->page_view)
         return NULL;
     const nmo_engine_checkpoint_t *root = child->root;
+    *status = NMO_ENGINE_TRANSFER_TOPOLOGY;
     if (!root->topology_epoch || child->topology_epoch != root->topology_epoch ||
-        child->topology_epoch != e->vm_host->topology_epoch ||
-        child->module_cache != root->module_cache || child->share_count != root->share_count ||
+        child->topology_epoch != e->vm_host->topology_epoch) return NULL;
+    *status = NMO_ENGINE_TRANSFER_RESOURCES;
+    if (child->module_cache != root->module_cache || child->share_count != root->share_count ||
         child->provider_count > 1 || !nmo_region_image_belongs(child->engine, e->runtime_region))
         return NULL;
     for (size_t i = 0; i < child->share_count; ++i)
         if (child->shares[i].data != share_of(root, child->shares[i].desc)) return NULL;
+    *status = NMO_ENGINE_TRANSFER_REGION_SIZE;
+    if (nmo_region_image_size(child->engine) != nmo_region_image_size(root->engine)) return NULL;
+    *status = NMO_ENGINE_TRANSFER_SCHEMA;
     transfer_schema_t s = {.root = root->engine};
     if (root->ranges) {
         projection_t p = {.root = root, .schema = &s};
-        if (!nmo_region_visit_saved_changes(child->engine, project_run, &p)) return NULL;
+        if (!nmo_region_visit_saved_changes(child->engine, project_run, &p)) {
+            if (!s.failed) *status = NMO_ENGINE_TRANSFER_UNMAPPED;
+            return NULL;
+        }
         for (uint32_t i = 0; i < root->sample_count; ++i) select_slot(&p, root->sample_slots[i]);
         s.layout = root->layout;
         if (s.failed) return NULL;
@@ -902,8 +919,10 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(nmo_engine_t *e,
         nmo_region_field_t sorted[TRANSFER_FIELDS];
         memcpy(sorted, s.fields, s.count * sizeof(*sorted));
         qsort(sorted, s.count, sizeof(*sorted), field_order);
+        *status = NMO_ENGINE_TRANSFER_UNMAPPED;
         if (!nmo_region_project_fields(e->runtime_region, child->engine, sorted, s.count)) return NULL;
     }
+    *status = NMO_ENGINE_TRANSFER_STORAGE;
     size_t total = sizeof(nmo_engine_transfer_t) + s.count * sizeof(transfer_record_t) +
                    s.bytes * (root->origin ? 1 : 2) - s.page_bytes;
     nmo_allocator_t heap = nmo_allocator_default();
@@ -930,6 +949,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(nmo_engine_t *e,
     size_t pos = 0;
     for (size_t i = 0; i < s.count; ++i) {
         if (s.records[i].binding) {
+            *status = NMO_ENGINE_TRANSFER_BINDING;
             if (!child->provider_count || !codec || !codec->constraint_key ||
                 !codec->constraint_at || codec->ops != child->inline_provider.ops) goto fail;
             void *before;
@@ -938,6 +958,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(nmo_engine_t *e,
             /* In-place proxy replacement requires a separately declared binding. */
             if (before && handle) goto fail;
             t->records[i].binding = UINT32_MAX;
+            *status = NMO_ENGINE_TRANSFER_STORAGE;
         } else {
             transfer_record_t *rec = &t->records[i];
             if (t->origin) rec->origin = root->slots[rec->ordinal - 1].origin + rec->offset;
@@ -974,6 +995,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(nmo_engine_t *e,
         }
     }
     if (child->provider_count) {
+        *status = NMO_ENGINE_TRANSFER_PROVIDER;
         eng_checkpoint_bindings_t b;
         if (!codec || !codec->capture || !codec->apply || !codec->release ||
             codec->ops != child->inline_provider.ops ||
@@ -996,6 +1018,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(nmo_engine_t *e,
         if (!t->dynamics || cost > SIZE_MAX - total) goto fail;
         total += cost;
     }
+    *status = NMO_ENGINE_TRANSFER_OK;
     *bytes = total;
     return t;
 fail:

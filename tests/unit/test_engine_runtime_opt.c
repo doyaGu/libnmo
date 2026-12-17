@@ -626,12 +626,14 @@ TEST(engine_runtime_opt, eng_map_flat_table_churn_backward_shift_and_rollback)
 
 #ifdef NMO_COW_ENABLED
 #include "engine/nmo_engine_checkpoint_provider.h"
+#include "engine/nmo_engine_render.h"
 
 TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_local_root)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    nmo_object_id_t material = fixture_create(&f, NMO_CID_MATERIAL, "Material");
     fixture_begin_edit(&f);
     nmo_object_id_t id = fixture_block(&f, GUID_NOP, "Nop");
     fixture_link(&f, f.script_in, BLOCK_IN(&f, id, 0), 0);
@@ -649,6 +651,8 @@ TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_loca
     void *local = bits->pages[0];
     nmo_engine_checkpoint_t *root = NULL, *child = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
+    const nmo_color_t color = {0.125f, 0.25f, 0.75f, 0.5f};
+    ASSERT_TRUE(nmo_engine_material_set_colors(e, material, &color, NULL));
     ASSERT_TRUE(eng_bit_set(e, bits, 0, !initial));
     (void)nmo_engine_block_random(&block);
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(e, root, &child));
@@ -660,7 +664,9 @@ TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_loca
     ASSERT_NULL(nmo_engine_transfer_capture(e, child, 17, NULL, &bytes));
     nmo_engine_checkpoint_t *undeclared = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(e, root, &undeclared));
-    ASSERT_NULL(nmo_engine_transfer_capture_saved(e, undeclared, 17, NULL, &bytes));
+    nmo_engine_transfer_status_t status;
+    ASSERT_NULL(nmo_engine_transfer_capture_saved_ex(e, undeclared, 17, NULL, &bytes, &status));
+    ASSERT_EQ(NMO_ENGINE_TRANSFER_UNMAPPED, status);
     nmo_engine_checkpoint_destroy(undeclared);
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
     *private = 39;
@@ -669,6 +675,9 @@ TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_loca
     for (int i = 0; i < 2; ++i) {
         ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
         ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 17, packet));
+        nmo_engine_material_t restored;
+        ASSERT_TRUE(nmo_engine_material(e, material, &restored));
+        ASSERT_EQ(0, memcmp(restored.diffuse, &color, sizeof(color)));
         ASSERT_TRUE(bits->pages[0] != local && bits->page_shared[0]);
         ASSERT_EQ(!initial, eng_bit_get(bits, 0));
         ASSERT_FALSE(eng_bit_set(e, bits, 0, !initial));

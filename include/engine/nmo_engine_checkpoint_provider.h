@@ -69,6 +69,22 @@ NMO_API nmo_engine_transfer_t *nmo_engine_transfer_capture(
 NMO_API nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(
     nmo_engine_t *engine, const nmo_engine_checkpoint_t *child, uint64_t lineage,
     const nmo_engine_transfer_codec_t *codec, size_t *bytes);
+/* Diagnostic capture has the same saved-boundary precondition. */
+typedef enum nmo_engine_transfer_status {
+    NMO_ENGINE_TRANSFER_OK,
+    NMO_ENGINE_TRANSFER_BOUNDARY,
+    NMO_ENGINE_TRANSFER_TOPOLOGY,
+    NMO_ENGINE_TRANSFER_RESOURCES,
+    NMO_ENGINE_TRANSFER_REGION_SIZE,
+    NMO_ENGINE_TRANSFER_UNMAPPED,
+    NMO_ENGINE_TRANSFER_SCHEMA,
+    NMO_ENGINE_TRANSFER_STORAGE,
+    NMO_ENGINE_TRANSFER_BINDING,
+    NMO_ENGINE_TRANSFER_PROVIDER
+} nmo_engine_transfer_status_t;
+NMO_API nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(
+    nmo_engine_t *engine, const nmo_engine_checkpoint_t *child, uint64_t lineage,
+    const nmo_engine_transfer_codec_t *codec, size_t *bytes, nmo_engine_transfer_status_t *status);
 NMO_API bool nmo_engine_transfer_apply(nmo_engine_t *engine,
     const nmo_engine_checkpoint_t *root, uint64_t lineage, const nmo_engine_transfer_t *packet);
 /* Same contract as checkpoint_restore_timed's exact source. The exclusive
