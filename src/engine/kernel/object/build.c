@@ -522,7 +522,7 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         }
         int32_t li = (int32_t)engine->links.count;
         nmo_object_id_t lid = B_ID(b, links[i].id);
-        if (!eng_paged_reserve(engine, &engine->hot.link_delay_hot, engine->links.count + 1u, 4, ENG_HOT_PAGE_SHIFT) ||
+        if (!eng_paged_reserve(engine, &engine->hot.link_delay_hot, engine->links.count + 1u, 4, ENG_BITMAP_PAGE_SHIFT + 1) ||
             !NMO_ARRAY_PUSH(&engine->links, engine->world_allocator, link) ||
             !eng_map_put(&engine->link_map, lid, li)) {
             eng_storage_free(engine->host_allocator, link_index);

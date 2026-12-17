@@ -42,13 +42,16 @@ TEST(graph_snapshot, worker_writes_detach_only_touched_pages)
     nmo_engine_t engine = {.world_allocator = &heap};
     ASSERT_TRUE(eng_hot_nodes(&engine, &engine.hot, 4097));
     ASSERT_TRUE(eng_hot_ios(&engine, &engine.hot, 100));
-    ASSERT_TRUE(eng_paged_reserve(&engine, &engine.hot.link_delay_hot, 1, 4, ENG_HOT_PAGE_SHIFT));
+    ASSERT_TRUE(eng_paged_reserve(&engine, &engine.hot.link_delay_hot, 1, 4, ENG_BITMAP_PAGE_SHIFT + 1));
     ASSERT_TRUE(eng_bit_set(&engine, &engine.hot.node_active_bits, 4096, true));
     eng_graph_snapshot_t *parent = eng_graph_snapshot_capture(&engine.hot, NULL);
     ASSERT_NOT_NULL(parent);
     eng_graph_snapshot_t *image = eng_graph_snapshot_capture(&engine.hot, parent);
     ASSERT_NOT_NULL(image);
-    ASSERT_EQ(27u, eng_graph_snapshot_shared_pages(image));
+    /* 4097 nodes occupy 65 counter pages and two pages per bitmap.
+     * The IO and link columns contribute one apiece. */
+    ASSERT_EQ(65u, engine.hot.node_executions_hot.page_count);
+    ASSERT_EQ(65u + 4u * 2u + 2u, eng_graph_snapshot_shared_pages(image));
     eng_graph_snapshot_release(parent);
     ASSERT_FALSE(eng_graph_snapshot_fork(&engine, image, &engine.hot));
     eng_hot_destroy(&engine, &engine.hot);

@@ -14,7 +14,18 @@ typedef struct eng_graph_hot_state {
     eng_paged_table_t node_executions_hot;
 } eng_graph_hot_state_t;
 
-enum { ENG_BITMAP_PAGE_SHIFT = 6 };
+/* All seven transfer columns have the same page footprint. */
+enum { ENG_BITMAP_PAGE_SHIFT = 6, ENG_GRAPH_COLUMNS = 7, ENG_GRAPH_PAGE_BYTES = 512 };
+static inline void eng_graph_columns(eng_graph_hot_state_t *hot, eng_paged_table_t **columns)
+{
+    columns[0] = &hot->node_active_bits;
+    columns[1] = &hot->node_wait_msg_bits;
+    columns[2] = &hot->node_in_stack_bits;
+    columns[3] = &hot->node_exec_last_bits;
+    columns[4] = &hot->io_active_bits;
+    columns[5] = &hot->link_delay_hot;
+    columns[6] = &hot->node_executions_hot;
+}
 
 /* Each bitmap page holds 4096 flags in 64 words. */
 static inline uint64_t eng_bitmap_word(const eng_paged_table_t *bits, uint32_t i)
@@ -52,7 +63,7 @@ static inline bool eng_hot_nodes(nmo_engine_t *engine, eng_graph_hot_state_t *ho
            eng_paged_reserve(engine, &hot->node_wait_msg_bits, words, sizeof(uint64_t), ENG_BITMAP_PAGE_SHIFT) &&
            eng_paged_reserve(engine, &hot->node_in_stack_bits, words, sizeof(uint64_t), ENG_BITMAP_PAGE_SHIFT) &&
            eng_paged_reserve(engine, &hot->node_exec_last_bits, words, sizeof(uint64_t), ENG_BITMAP_PAGE_SHIFT) &&
-           eng_paged_reserve(engine, &hot->node_executions_hot, count, 8, ENG_HOT_PAGE_SHIFT);
+           eng_paged_reserve(engine, &hot->node_executions_hot, count, 8, ENG_BITMAP_PAGE_SHIFT);
 }
 
 static inline bool eng_hot_ios(nmo_engine_t *engine, eng_graph_hot_state_t *hot, size_t count)
