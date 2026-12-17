@@ -365,7 +365,11 @@ static const char *replay_edge(run_pool_local_t *local, const run_logical_node_t
     return error;
 }
 
-static const char *materialize(run_pool_local_t *local, const run_logical_node_t *source) {
+static const char *materialize(run_pool_local_t *local, const run_logical_node_t *source,
+                               uint32_t *borrowed_root) {
+#ifndef NMO_COW_ENABLED
+    (void)borrowed_root;
+#endif
     /* Walk from target to its closest local ancestor before executing any commands.
      * An exact hit uses no temporary path allocation. */
     const run_logical_node_t *ancestor = source;
@@ -383,6 +387,36 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
         local->retired = true;
         return "root_mismatch";
     }
+#ifdef NMO_COW_ENABLED
+    /* A cached parent is useful for replay, but the portable packet is
+     * always relative to the encoding root. Prefer that root even when
+     * this worker has already visited another branch of the search. */
+    if (depth && source->transfer) {
+        uint32_t base = encoding_root(local);
+        const run_logical_node_t *owner = ancestor;
+        while (owner && owner->serial != base) owner = owner->parent;
+        local_root_t *boundary = owner ? find_root(local, base) : NULL;
+        if (boundary && run_pool_observation_equal(owner->observation, boundary->observation)) {
+            const char *error = restore(local, base, false);
+            if (error) return error;
+            if (run_node_import(local->worker->store, &local->worker->world, base, source->transfer)) {
+                error = verify_state(local, source->observation);
+                /* The job pins both packet and root until rollback. Only
+                 * rebase requires a second local checkpoint here. */
+                if (!error && borrowed_root) {
+                    *borrowed_root = base;
+                    return NULL;
+                }
+                if (!error) error = save_child(local, source, NULL, NULL);
+                if (error) {
+                    const char *rollback = restore(local, base, true);
+                    return rollback ? rollback : error;
+                }
+                return trim_cache(local) ? NULL : "release_failed";
+            }
+        }
+    }
+#endif
     const run_logical_node_t **path = NULL;
     if (depth) {
         if (depth > SIZE_MAX / sizeof(*path) || !(path = malloc(depth * sizeof(*path))))
@@ -404,22 +438,6 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
             push_recent(local, hit);
         }
     }
-#ifdef NMO_COW_ENABLED
-    /* The immutable command chain remains in the scheduler. A descendant
-     * packet is relative to the encoding root, not its search parent. */
-    if (!error && depth && root && source->transfer &&
-        run_node_import(local->worker->store, &local->worker->world, ancestor->serial,
-                        source->transfer)) {
-        free(path);
-        error = verify_state(local, source->observation);
-        if (!error) error = save_child(local, source, NULL, NULL);
-        if (error) {
-            const char *rollback = restore(local, ancestor->serial, true);
-            return rollback ? rollback : error;
-        }
-        return trim_cache(local) ? NULL : "release_failed";
-    }
-#endif
     uint32_t last_saved = ancestor->serial;
     for (size_t i = 0; i < depth && !error; ++i) {
         bool cache_node = (i + 1u == depth) || !run_pool_atomic_load_bool(&path[i]->ephemeral);
@@ -486,7 +504,7 @@ const char *run_pool_local_rebase(run_pool_local_t *local, const run_logical_nod
     memcpy(copy, node->observation, length);
     /* A cached hit restores without a replay proof. Check the live state before it
      * becomes the exact restore source for every later capture on this worker. */
-    const char *error = materialize(local, node);
+    const char *error = materialize(local, node, NULL);
     if (!error)
         error = verify_state(local, node->observation);
     if (error) {
@@ -570,7 +588,8 @@ const char *run_pool_local_execute_ex(run_pool_local_t *local, const char *actio
     uint64_t start;
     if (!nmo_platform_monotonic_ns(&start))
         return "clock_failed";
-    const char *error = materialize(local, source);
+    uint32_t borrowed_root = 0;
+    const char *error = materialize(local, source, &borrowed_root);
     if (error)
         return error;
     error = elapsed(doc, out, "restore_ns", start);
@@ -594,7 +613,15 @@ const char *run_pool_local_execute_ex(run_pool_local_t *local, const char *actio
     if (mutated && (probe || error)) {
         /* A clock failure still requires rollback of speculative world and file effects. */
         bool timed = nmo_platform_monotonic_ns(&start);
-        const char *rollback = restore(local, source->serial, true);
+        const char *rollback = restore(local, borrowed_root ? borrowed_root : source->serial, true);
+#ifdef NMO_COW_ENABLED
+        if (!rollback && borrowed_root &&
+            (!run_node_import(w->store, &w->world, borrowed_root, source->transfer) ||
+             verify_state(local, source->observation))) {
+            local->retired = true;
+            rollback = "rollback_failed";
+        }
+#endif
         if (rollback)
             error = rollback;
         else if (!error)

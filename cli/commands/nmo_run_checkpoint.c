@@ -157,7 +157,7 @@ bool run_node_import(run_node_store_t *store, run_node_world_t *world, uint32_t 
     run_steer_t steer;
     run_progress_t progress;
     if (!copy_host(&steer, &progress, &t->steer, &t->progress, NULL) ||
-        !nmo_engine_transfer_apply(world->engine, root->image, serial, t->engine)) {
+        !nmo_engine_transfer_apply_saved_root(world->engine, root->image, serial, t->engine)) {
         release_host(&steer, &progress);
         return false;
     }
