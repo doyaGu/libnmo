@@ -697,6 +697,16 @@ TEST(engine_runtime_opt, published_graph_pages_share_detach_and_materialize_befo
     nmo_engine_t *e = f.engine;
     ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    const uint32_t idx = (uint32_t)e->params.count;
+    ASSERT_TRUE(eng_param_reserve(e, idx + 1u));
+    ASSERT_TRUE(NMO_ARRAY_RESERVE(eng_param_t, &e->params, idx + 1u, e->world_allocator));
+    eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &e->params)[e->params.count++];
+    *param = (eng_param_t){.kind = ENG_PARAM_OUTPUT, .type = CKPGUID_STRING};
+    eng_param_bind(e, idx);
+    ASSERT_EQ(NMO_OK, eng_param_write(e, param, "a", 2));
+    const eng_param_h key = {idx};
+    const uint32_t page = idx >> ENG_HOT_PAGE_SHIFT;
+    void *tag_root = e->param_tags.pages[page];
     nmo_engine_checkpoint_t *root = NULL, *undo = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
     eng_paged_table_t *bits = &e->hot.node_active_bits;
@@ -710,6 +720,9 @@ TEST(engine_runtime_opt, published_graph_pages_share_detach_and_materialize_befo
     eng_graph_snapshot_release(graph);
     ASSERT_TRUE(eng_bit_set(e, bits, 0, !initial));
     eng_set_link_delay(e, 0, delay ^ 1);
+    ASSERT_EQ(NMO_OK, eng_param_write(e, param, "abcd", 5));
+    void *tag_child = e->param_tags.pages[page];
+    ASSERT_TRUE(tag_child != tag_root);
     void *published = bits->pages[0];
     ASSERT_TRUE(local != published);
     size_t bytes;
@@ -720,8 +733,13 @@ TEST(engine_runtime_opt, published_graph_pages_share_detach_and_materialize_befo
     ASSERT_TRUE(bits->pages[0] == published);
     ASSERT_TRUE(eng_bit_set(e, bits, 0, initial));
     ASSERT_TRUE(bits->pages[0] != published);
+    ASSERT_EQ(NMO_OK, eng_param_write(e, param, "ab", 3));
+    ASSERT_TRUE(tag_child != e->param_tags.pages[page]);
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    ASSERT_EQ(2u, eng_param_size_tag(e, key));
     ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 8, first));
+    ASSERT_TRUE(tag_child == e->param_tags.pages[page]);
+    ASSERT_EQ(5u, eng_param_size_tag(e, key));
     ASSERT_TRUE(bits->pages[0] == published);
     ASSERT_EQ(!initial, eng_bit_get(bits, 0));
     ASSERT_EQ(delay ^ 1, eng_link_delay(e, 0));
@@ -741,6 +759,18 @@ TEST(engine_runtime_opt, published_graph_pages_share_detach_and_materialize_befo
     nmo_engine_checkpoint_destroy(undo);
     ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 8, next));
     nmo_engine_transfer_release(next);
+    ASSERT_TRUE(tag_child == e->param_tags.pages[page]);
+    ASSERT_EQ(5u, eng_param_size_tag(e, key));
+    ASSERT_TRUE(!memcmp("abcd", eng_param_slot_ro(e, idx), 5));
+    /* A write before begin detaches to local storage. Re-arming it
+     * must not duplicate the imported page in the first-write list. */
+    ASSERT_EQ(NMO_OK, eng_param_write(e, param, "a", 2));
+    ASSERT_TRUE(tag_root == e->param_tags.pages[page]);
+    nmo_engine_transfer_begin(e);
+    ASSERT_EQ(NMO_OK, eng_param_write(e, param, "abc", 4));
+    uint32_t touched;
+    ASSERT_EQ(page, eng_page_view_indices(&e->param_tags, &touched)[0]);
+    ASSERT_EQ(1u, touched);
     ASSERT_TRUE(bits->pages[0] == published);
     ASSERT_EQ(!initial, eng_bit_get(bits, 0));
     ASSERT_EQ(delay, eng_link_delay(e, 0));
