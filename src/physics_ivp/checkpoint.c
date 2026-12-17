@@ -871,7 +871,6 @@ bool nmo_ivp_motion_restore(nmo_physics_ivp_t *p, uint64_t root, const nmo_ivp_m
 #ifdef NMO_COW_ENABLED
         (t && !prepare_topology(p, t, m->body_count, pending)) ||
 #endif
-        ivp_world_prepare_restore(p->world, m->snapshot) != IVP_OK ||
         ivp_world_restore(p->world, m->snapshot) != IVP_OK) {
 #ifdef NMO_COW_ENABLED
         if (t)
