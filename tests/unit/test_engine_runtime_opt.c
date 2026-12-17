@@ -644,8 +644,12 @@ TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_loca
     uint32_t *private = nmo_engine_block_state(&block, sizeof(*private));
     ASSERT_NOT_NULL(private);
     *private = 37;
+    eng_paged_table_t *bits = &e->hot.node_active_bits;
+    bool initial = eng_bit_get(bits, 0);
+    void *local = bits->pages[0];
     nmo_engine_checkpoint_t *root = NULL, *child = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
+    ASSERT_TRUE(eng_bit_set(e, bits, 0, !initial));
     (void)nmo_engine_block_random(&block);
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(e, root, &child));
     size_t bytes = 0;
@@ -654,6 +658,10 @@ TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_loca
     *private = 38;
     ASSERT_FALSE(nmo_engine_checkpoint_matches(e, child));
     ASSERT_NULL(nmo_engine_transfer_capture(e, child, 17, NULL, &bytes));
+    nmo_engine_checkpoint_t *undeclared = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(e, root, &undeclared));
+    ASSERT_NULL(nmo_engine_transfer_capture_saved(e, undeclared, 17, NULL, &bytes));
+    nmo_engine_checkpoint_destroy(undeclared);
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
     *private = 39;
     ASSERT_FALSE(nmo_engine_transfer_apply(e, root, 17, packet));
@@ -661,7 +669,20 @@ TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_loca
     for (int i = 0; i < 2; ++i) {
         ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
         ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 17, packet));
-        ASSERT_TRUE(nmo_engine_checkpoint_matches(e, child));
+        ASSERT_TRUE(bits->pages[0] != local && bits->page_shared[0]);
+        ASSERT_EQ(!initial, eng_bit_get(bits, 0));
+        ASSERT_FALSE(eng_bit_set(e, bits, 0, !initial));
+        ASSERT_TRUE(bits->page_shared[0]);
+        if (!i) {
+            ASSERT_TRUE(eng_bit_set(e, bits, 0, initial));
+            ASSERT_TRUE(bits->pages[0] == local && !bits->page_shared[0]);
+            ASSERT_EQ(initial, eng_bit_get(bits, 0));
+        } else {
+            nmo_engine_transfer_release(packet);
+            packet = NULL;
+            ASSERT_TRUE(nmo_engine_checkpoint_matches(e, child));
+            ASSERT_TRUE(bits->pages[0] == local && !bits->page_shared);
+        }
         ASSERT_EQ(37u, *private);
     }
     nmo_engine_transfer_release(packet);
