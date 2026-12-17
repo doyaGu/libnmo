@@ -35,7 +35,6 @@ tests/unit/test_document_edit.c 2780
 tests/unit/test_edit_plan.c 5204
 tests/unit/test_edit_plan_json.c 1566
 tests/unit/test_engine.c 2250
-tests/unit/test_engine_arrays.c 1729
 tests/unit/test_engine_character.c 2109
 tests/unit/test_engine_copy.c 2240
 tests/unit/test_engine_media.c 3040

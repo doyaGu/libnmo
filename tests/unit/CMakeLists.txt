@@ -452,6 +452,7 @@ if(TARGET nmo_engine)
         test_engine
         test_engine_messages
         test_engine_arrays
+        test_engine_array_columns
         test_engine_input
         test_engine_animation
         test_engine_animation_step
