@@ -504,15 +504,18 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
         }
     }
     const char *name = eng_sound_file(engine, sound->id);
-    char *file = eng_storage_strdup(engine->world_allocator, name);
-    if (name != NULL && file == NULL) {
-        return 0;
-    }
     eng_sound_instance_t *instance = NULL;
+    size_t length = name ? strlen(name) + 1 : 0;
+    bool small = length && length <= sizeof(instance->short_file);
+    char *file = small ? NULL : eng_storage_strdup(engine->world_allocator, name);
+    if (name && !small && !file) return 0;
+    size_t capacity = audio->instances.capacity;
     if (!NMO_ARRAY_PUSH(&audio->instances, engine->world_allocator, instance)) {
         eng_storage_free(engine->world_allocator, file);
         return 0;
     }
+    if (capacity < audio->instances.capacity)
+        memset(instance, 0, (audio->instances.capacity - capacity) * sizeof(*instance));
     if (audio->instance_keys == UINT32_MAX) audio->instance_keys = 0;
     *instance = (eng_sound_instance_t){
         .key = ++audio->instance_keys, .sound = sound->id, .file = file,
@@ -525,6 +528,8 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
         .mute_after_max = state->distance_behavior != 0,
         .placement = placement != NULL ? *placement : (eng_sound_placement_t){.background = true},
     };
+    instance->inline_file = small;
+    if (small) memcpy(instance->short_file, name, length);
     return instance->key;
 }
 
@@ -717,13 +722,14 @@ const nmo_engine_voice_t *nmo_engine_voices_with_tones(nmo_engine_t *engine, siz
     }
     for (size_t i = 0; i < audio->instances.count; i++) {
         const eng_sound_instance_t *instance = &NMO_ARRAY_DATA(eng_sound_instance_t, &audio->instances)[i];
-        if (instance->file == NULL) continue;
+        const char *file = instance->inline_file ? instance->short_file : instance->file;
+        if (file == NULL) continue;
         nmo_engine_voice_t *voice = append_voice(engine, audio, out_tones != NULL, instance->equalization);
         if (voice == NULL) continue;
         const eng_sound_placement_t *place = &instance->placement;
         /* Instance keys count apart from object IDs: from the top of the range down. */
         *voice = (nmo_engine_voice_t){
-            .key = UINT32_MAX - instance->key, .sound = instance->sound, .file = instance->file,
+            .key = UINT32_MAX - instance->key, .sound = instance->sound, .file = file,
             .position = instance->position, .gain = instance->gain * global_gain,
             .pitch = instance->pitch, .pan = instance->pan, .priority = instance->priority,
             .paused = audio->instances_paused,
@@ -1086,7 +1092,39 @@ static void sounds_init(nmo_engine_t *engine, void *manager_state)
     (void)nmo_world_register_component(engine->world, &desc, &audio->sound_cid);
 }
 
+#ifdef NMO_COW_ENABLED
+static void visit_sounds(const nmo_engine_t *engine, const void *state, eng_transfer_visitor_t *v)
+{
+    const eng_audio_t *audio = state;
+    ENG_TRANSFER(v, audio->instance_keys);
+    ENG_TRANSFER(v, audio->instances.count);
+    ENG_TRANSFER(v, audio->instances_paused);
+    const eng_sound_instance_t *instances = NMO_ARRAY_DATA(eng_sound_instance_t, &audio->instances);
+    for (size_t i = 0; i < audio->instances.capacity; ++i) {
+        ENG_TRANSFER(v, instances[i].key);
+        ENG_TRANSFER(v, instances[i].sound);
+        v->visit(v, instances[i].short_file,
+                 sizeof(*instances) - offsetof(eng_sound_instance_t, short_file));
+    }
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world,
+                          &(nmo_world_query_desc_t){.class_id = NMO_CID_WAVESOUND}, &it);
+    while (nmo_world_query_next(&it)) {
+        const eng_sound_t *sounds = nmo_world_row_get(&it.row, audio->sound_cid);
+        const nmo_wavesound_state_t *waves = nmo_world_row_get(&it.row, NMO_CID_WAVESOUND);
+        for (uint32_t i = 0; i < it.count; ++i) {
+            if (sounds) v->visit(v, &sounds[i].length, sizeof(eng_sound_t) - offsetof(eng_sound_t, length));
+            if (waves) v->visit(v, &waves[i].state_flags,
+                offsetof(nmo_wavesound_state_t, attached_object) - offsetof(nmo_wavesound_state_t, state_flags));
+        }
+    }
+}
+#endif
+
 const eng_manager_desc_t eng_sounds_desc = {
+#ifdef NMO_COW_ENABLED
+    .visit_transfer = visit_sounds,
+#endif
     .name = "sounds",
     .state_size = sizeof(eng_audio_t),
     .slot = ENG_MANAGER_SLOT_SOUNDS,

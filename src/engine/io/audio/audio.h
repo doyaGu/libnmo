@@ -61,7 +61,9 @@ typedef nmo_engine_sound_placement_t eng_sound_placement_t;
 typedef struct eng_sound_instance {
     uint32_t key;
     nmo_object_id_t sound;
-    char *file;
+    char *file; /* owned overflow, never points into the resizable array */
+    char short_file[64];
+    bool inline_file;
     uint32_t source_generation;
     float started_at, position, length;
     float gain, pitch, pan, equalization, priority;
