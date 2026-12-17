@@ -82,8 +82,12 @@ bool nmo_ivp_world_add(ivp_body_t *body, const ivp_object_template_t *t)
     ivp_shape_release(d.shape);
     if (!ivp_body_h_is_valid(body->handle)) return false;
     size_t slot = body->handle.slot;
+    size_t required = slot + 1;
+#ifdef NMO_COW_ENABLED
+    if (required < NMO_IVP_BODY_SLOTS) required = NMO_IVP_BODY_SLOTS;
+#endif
     if (!nmo_reserve_items(p->allocator, (void **)&p->by_slot, p->slot_count,
-                           &p->slot_capacity, slot + 1, sizeof(*p->by_slot))) {
+                           &p->slot_capacity, required, sizeof(*p->by_slot))) {
         ivp_world_destroy_body(p->world, body->handle);
         return false;
     }

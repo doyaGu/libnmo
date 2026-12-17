@@ -133,6 +133,12 @@ struct nmo_physics_ivp {
     /* CKIpionManager::m_LiquidSurfaces: the liquids' surfaces, which their buoyancy reads */
     ivp_liquid_t **liquids;
     size_t liquid_count, liquid_capacity;
+#if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+    /* Stable destination for an appended CK binding. The creation-order
+     * list may move independently when an earlier body retires. */
+#define NMO_IVP_BODY_SLOTS 128u
+    ivp_body_t body_slots[NMO_IVP_BODY_SLOTS];
+#endif
 };
 
 #ifdef _MSC_VER

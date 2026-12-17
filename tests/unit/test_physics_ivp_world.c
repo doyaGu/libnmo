@@ -268,6 +268,76 @@ TEST(ivp_world, restore_motion_into_peer_bindings_after_sender_exit)
 }
 
 #ifdef NMO_COW_ENABLED
+static ivp_body_t *append_sphere(nmo_physics_ivp_t *p, nmo_object_id_t id)
+{
+    if (!nmo_reserve_items(p->allocator, (void **)&p->bodies, p->body_count,
+                           &p->body_capacity, NMO_IVP_BODY_SLOTS, sizeof(*p->bodies))) return NULL;
+    ivp_body_t *b = &p->body_slots[p->body_count];
+    b->owner = p;
+    b->entity = id;
+    b->world_scale[0] = b->world_scale[1] = b->world_scale[2] = 1;
+    ivp_object_template_t desc;
+    ivp_object_template_init(&desc);
+    desc.type = IVP_OBJECT_BALL;
+    desc.ball_radius = 1;
+    if (!nmo_ivp_world_add(b, &desc)) return NULL;
+    p->bodies[p->body_count++] = b;
+    p->world_open = true;
+    return b;
+}
+
+TEST(ivp_world, append_bindings_after_publisher_exit)
+{
+    nmo_physics_ivp_t *a = new_adapter(), *b = new_adapter();
+    ASSERT_NOT_NULL(a);
+    ASSERT_NOT_NULL(b);
+    ASSERT_NOT_NULL(append_sphere(a, 7));
+    ASSERT_NOT_NULL(append_sphere(b, 7));
+    const nmo_engine_transfer_codec_t *codec = nmo_physics_ivp_transfer_codec();
+    nmo_ivp_image_t *base = nmo_ivp_capture(a), *root = nmo_ivp_capture(b);
+    ASSERT_NOT_NULL(base);
+    ASSERT_NOT_NULL(root);
+    ivp_body_t *body = append_sphere(a, 23);
+    ASSERT_NOT_NULL(body);
+    uint32_t key = codec->constraint_key(a, body);
+    ASSERT_TRUE(key != 0);
+    ivp_body_h_t h = body->handle;
+    nmo_ivp_image_t *child = nmo_ivp_checkpoint_ops.capture(a, base);
+    ASSERT_NOT_NULL(child);
+    size_t bytes = 0;
+    ivp_world_snapshot_t *snapshot = nmo_ivp_image_share_dynamics(child);
+    void *packet = codec->capture(a, base, child, 42, &bytes);
+    ASSERT_EQ(snapshot != NULL, packet != NULL);
+    if (snapshot) ivp_world_snapshot_release(snapshot);
+    ASSERT_EQ(IVP_OK, ivp_world_step_psi(a->world));
+    uint64_t expected = ivp_world_state_hash(a->world);
+    nmo_ivp_image_destroy(child);
+    nmo_ivp_image_destroy(base);
+    drop_adapter(a);
+    if (packet) {
+        ++b->bodies[0]->handle.gen;
+        ASSERT_FALSE(codec->apply(b, 42, packet));
+        --b->bodies[0]->handle.gen;
+        ASSERT_TRUE(nmo_ivp_checkpoint_ops.matches(b, root));
+        for (int i = 0; i < 2; ++i) {
+            ASSERT_TRUE(codec->apply(b, 42, packet));
+            ivp_body_t *local = nmo_ivp_world_lookup(b, h);
+            ASSERT_NOT_NULL(local);
+            ASSERT_TRUE(local == codec->constraint_at(b, packet, key));
+            ASSERT_TRUE(local->owner == b);
+            ASSERT_EQ(23u, local->entity);
+            ASSERT_EQ(IVP_OK, ivp_world_step_psi(b->world));
+            ASSERT_EQ(expected, ivp_world_state_hash(b->world));
+            ASSERT_TRUE(nmo_ivp_restore(b, root));
+            ASSERT_NULL(nmo_ivp_world_lookup(b, h));
+            ASSERT_TRUE(nmo_ivp_checkpoint_ops.matches(b, root));
+        }
+        codec->release(packet);
+    }
+    nmo_ivp_image_destroy(root);
+    drop_adapter(b);
+}
+
 static bool prepare_joint_slots(nmo_physics_ivp_t *p)
 {
     if (!bind_ball(p, 71)) return false;
@@ -343,6 +413,7 @@ TEST(ivp_world, transfer_rebinds_permuted_joint_slots_after_sender_exit)
 
 TEST_MAIN_BEGIN()
 #ifdef NMO_COW_ENABLED
+    REGISTER_TEST(ivp_world, append_bindings_after_publisher_exit);
     REGISTER_TEST(ivp_world, transfer_rebinds_permuted_joint_slots_after_sender_exit);
 #endif
     REGISTER_TEST(ivp_world, restore_motion_into_peer_bindings_after_sender_exit);

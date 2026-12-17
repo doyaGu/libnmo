@@ -532,6 +532,12 @@ static void free_body(ivp_body_t *body)
 {
     nmo_ivp_release_shape(body->shape);
     if (!nmo_ivp_uses_handles(body->owner)) nmo_free(body->owner->allocator, nmo_ivp_legacy_body(body)->name);
+#if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+    if ((uintptr_t)body - (uintptr_t)body->owner->body_slots < sizeof(body->owner->body_slots)) {
+        memset(body, 0, sizeof(*body));
+        return;
+    }
+#endif
     nmo_free(body->owner->allocator, body);
 }
 
@@ -548,13 +554,18 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
 #endif
     if (!(env = environment(p))) return NMO_ERR_NOMEM;
     size_t bytes = nmo_ivp_uses_handles(p) ? sizeof(ivp_body_t) : sizeof(ivp_legacy_body_t);
-    ivp_body_t *body = nmo_alloc_zeroed_array(p->allocator, 1, bytes, IVP_STORAGE_ALIGNMENT);
-    if (body == NULL) return NMO_ERR_NOMEM;
-    if (!nmo_reserve_items(p->allocator, (void **)&p->bodies, p->body_count, &p->body_capacity,
-                           p->body_count + 1u, sizeof(*p->bodies))) {
-        nmo_free(p->allocator, body);
-        return NMO_ERR_NOMEM;
+    ivp_body_t *body = NULL;
+    size_t needed = p->body_count + 1u;
+#if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+    if (p->world && p->body_count < NMO_IVP_BODY_SLOTS) {
+        if (!p->body_slots[p->body_count].owner) body = &p->body_slots[p->body_count];
+        needed = NMO_IVP_BODY_SLOTS;
     }
+#endif
+    if (!nmo_reserve_items(p->allocator, (void **)&p->bodies, p->body_count, &p->body_capacity,
+                           needed, sizeof(*p->bodies))) return NMO_ERR_NOMEM;
+    if (!body) body = nmo_alloc_zeroed_array(p->allocator, 1, bytes, IVP_STORAGE_ALIGNMENT);
+    if (!body) return NMO_ERR_NOMEM;
     body->owner = p;
     body->entity = desc->entity;
     const ivp_surman_t *surman = NULL;
