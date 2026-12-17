@@ -537,6 +537,7 @@ typedef struct transfer_schema {
     uint32_t ordinal;
     uint64_t layout;
     nmo_engine_checkpoint_t *index;
+    const transfer_slot_t *indexed;
     bool failed, binding, sample;
     uint8_t column;
     uint32_t page;
@@ -562,8 +563,9 @@ static void visit_field(eng_transfer_visitor_t *visitor, const void *data, size_
     uint32_t id = ++s->ordinal;
     if (!id || n > UINT32_MAX || (n && !data)) s->failed = true;
     if (s->failed || !n) return;
-    s->layout = (s->layout ^ ((uint64_t)id << 32) ^ n ^ s->binding ^
-                 ((uint64_t)s->sample << 63)) * UINT64_C(1099511628211);
+    if (!s->indexed)
+        s->layout = (s->layout ^ ((uint64_t)id << 32) ^ n ^ s->binding ^
+                     ((uint64_t)s->sample << 63)) * UINT64_C(1099511628211);
     if (s->index) {
         if (s->index->slots) {
             if (id > s->index->slot_count) s->failed = true;
@@ -602,7 +604,9 @@ static void visit_field(eng_transfer_visitor_t *visitor, const void *data, size_
     }
     s->samples[s->count] = s->sample;
     s->fields[s->count] = (nmo_region_field_t){(unsigned char *)data + start, n, base};
-    s->records[s->count++] = (transfer_record_t){id, 0, s->binding, extent, start, (uint32_t)n};
+    /* Resolve the origin while the range index entry is still hot. */
+    uint32_t origin = s->indexed ? s->indexed[id - 1].origin + start : 0;
+    s->records[s->count++] = (transfer_record_t){id, origin, s->binding, extent, start, (uint32_t)n};
     s->bytes += n;
 }
 
@@ -1100,6 +1104,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     memset(&s, 0, offsetof(transfer_schema_t, samples));
     s.root = root->engine;
     if (root->ranges) {
+        s.indexed = root->slots;
         projection_t p = {.root = root, .schema = &s};
         transfer_columns(e, p.columns);
         if (e->vm_host->page_view) project_pages(&p);
@@ -1168,9 +1173,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
             t->records[i].value = UINT32_MAX;
             *status = NMO_ENGINE_TRANSFER_STORAGE;
         } else {
-            transfer_record_t *rec = &t->records[i];
-            if (t->origin) rec->value = root->slots[rec->ordinal - 1].origin + rec->offset;
-            else memcpy(data + s.bytes + pos, fields[i].before, fields[i].size);
+            if (!t->origin) memcpy(data + s.bytes + pos, fields[i].before, fields[i].size);
             memcpy(data + pos, fields[i].data, fields[i].size);
         }
         pos += fields[i].size;
