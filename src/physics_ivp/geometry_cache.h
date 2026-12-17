@@ -3,7 +3,7 @@
 #include "physics_ivp_internal.h"
 #ifdef NMO_IVP_QBVH
 #include <ivp/geometry/ivp_qbvh.h>
-void nmo_ivp_geometry_bind_qbvh(ivp_shape_t *shape);
+void nmo_ivp_geometry_bind_qbvh(nmo_ivp_shape_t *shape);
 #endif
 
 /* Intern the completed, relocatable IVP blob. The local surface manager and all

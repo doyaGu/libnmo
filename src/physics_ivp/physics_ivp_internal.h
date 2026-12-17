@@ -27,14 +27,14 @@ typedef struct ivp_body {
     float world_scale[3];
     struct ivp_body *previous_awake, *next_awake;
     ivp_surman_ball_t ball;
-    struct ivp_shape *shape;
+    struct nmo_ivp_shape *shape;
     char *name; /* IVP borrows this from the body, independently of scene renames. */
     ivp_collision_listener_t listener;
     bool listening;
 } ivp_body_t;
 
 /* Immutable mesh or compound-ball geometry, pinned by live bodies, cache entries and images. */
-typedef struct ivp_shape {
+typedef struct nmo_ivp_shape {
     size_t references;
 #ifdef NMO_HAS_CHECKPOINTS
     size_t surface_bytes;
@@ -45,7 +45,7 @@ typedef struct ivp_shape {
     struct nmo_ivp_geometry_entry *shared;
 #endif
     ivp_surman_polygon_t surman;
-} ivp_shape_t;
+} nmo_ivp_shape_t;
 
 /* A buoyancy's liquid surface, and its attacher until that goes */
 typedef struct ivp_liquid {
@@ -88,7 +88,7 @@ struct nmo_physics_ivp {
     size_t allocation_failures;
     ivp_environment_t *env;
     ivp_vec3r_t gravity;
-    ivp_shape_t **shapes;
+    nmo_ivp_shape_t **shapes;
     size_t shape_count, shape_capacity;
     ivp_body_t **bodies;
     size_t body_count, body_capacity;
@@ -107,7 +107,7 @@ struct nmo_physics_ivp {
 
 enum { IVP_STORAGE_ALIGNMENT = 16 };
 
-void nmo_ivp_release_shape(ivp_shape_t *shape);
+void nmo_ivp_release_shape(nmo_ivp_shape_t *shape);
 
 #ifdef NMO_HAS_CHECKPOINTS
 nmo_physics_ivp_t *nmo_ivp_region_adapter_create(void);

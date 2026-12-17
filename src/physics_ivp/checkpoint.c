@@ -17,7 +17,7 @@ struct nmo_ivp_workspace {
     size_t cached_size, directory_capacity;
     nmo_region_patch_t directory; /* Owns only the previous image's tile directory. */
     nmo_checkpoint_buffer_t decoded, lines, encode_scratch;
-    ivp_shape_t **outgoing;
+    nmo_ivp_shape_t **outgoing;
     size_t outgoing_capacity;
     const nmo_ivp_image_t *staged_image;
     const unsigned char *staged_bytes;
@@ -33,7 +33,7 @@ struct nmo_ivp_image {
     uint64_t serial;
     unsigned char *bytes;
     size_t shape_count;
-    ivp_shape_t *shapes[];
+    nmo_ivp_shape_t *shapes[];
 };
 
 /* The physics provider allocator accepts unsized frees. Keep IVP's exact allocation
@@ -101,7 +101,7 @@ void nmo_ivp_region_adapter_destroy(nmo_physics_ivp_t *p) {
     ivp_memory_region_destroy(p->region);
 }
 
-static bool pin_shape(nmo_ivp_image_t *image, ivp_shape_t *shape) {
+static bool pin_shape(nmo_ivp_image_t *image, nmo_ivp_shape_t *shape) {
     if (shape) {
         if (shape->references == SIZE_MAX)
             return false;
@@ -136,7 +136,7 @@ static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_
         return NULL;
     if (root && root->root)
         return NULL;
-    size_t limit = (SIZE_MAX - sizeof(nmo_ivp_image_t)) / sizeof(ivp_shape_t *);
+    size_t limit = (SIZE_MAX - sizeof(nmo_ivp_image_t)) / sizeof(nmo_ivp_shape_t *);
     if (p->shape_count > limit || p->body_count > limit - p->shape_count)
         return NULL;
     size_t capacity = p->shape_count + p->body_count;
@@ -267,7 +267,7 @@ static bool stage_outgoing(nmo_physics_ivp_t *p, size_t *count) {
         return false;
     size_t needed = p->shape_count + p->body_count;
     if (needed > workspace->outgoing_capacity) {
-        ivp_shape_t **table = realloc(workspace->outgoing, needed * sizeof(*table));
+        nmo_ivp_shape_t **table = realloc(workspace->outgoing, needed * sizeof(*table));
         if (!table)
             return false;
         workspace->outgoing = table;
@@ -375,7 +375,7 @@ static bool belongs_provider(const void *provider, const void *root) {
     return valid_full_image(provider, root);
 }
 
-static bool contains_shape(const nmo_ivp_image_t *image, size_t count, const ivp_shape_t *shape) {
+static bool contains_shape(const nmo_ivp_image_t *image, size_t count, const nmo_ivp_shape_t *shape) {
     for (size_t i = 0; i < count; ++i)
         if (image->shapes[i] == shape)
             return true;
@@ -386,7 +386,7 @@ static size_t image_bytes(const void *handle, nmo_engine_checkpoint_stats_t *sta
     const nmo_ivp_image_t *image = handle;
     stats->physics_raw_bytes += image->size;
     for (size_t i = 0; i < image->shape_count; ++i) {
-        const ivp_shape_t *shape = image->shapes[i];
+        const nmo_ivp_shape_t *shape = image->shapes[i];
         if ((image->root &&
              ((i < image->root->shape_count && image->root->shapes[i] == shape) ||
               contains_shape(image->root, image->root->shape_count, shape))) ||

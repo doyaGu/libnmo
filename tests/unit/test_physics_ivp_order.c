@@ -1433,7 +1433,7 @@ static void compare_bodies(branch_world_t *world, nmo_physics_ivp_body_state_t e
 }
 
 #ifdef NMO_IVP_QBVH
-static ivp_shape_t *two_triangle_shape(nmo_physics_ivp_t *p)
+static nmo_ivp_shape_t *two_triangle_shape(nmo_physics_ivp_t *p)
 {
     ivp_ledge_soup_t soup;
     ivp_ledge_soup_init(&soup, &p->ivp_allocator);
@@ -1470,7 +1470,7 @@ TEST(physics_ivp_order, qbvh_follows_the_canonical_surface_and_preserves_query_o
         open_branch_world(&world, true, cache);
         ASSERT_TRUE(world.physics->shapes[0]->surman.qbvh == NULL); /* single convex */
         size_t start = nmo_physics_ivp_geometry_cache_bytes(cache);
-        ivp_shape_t *a = two_triangle_shape(world.physics);
+        nmo_ivp_shape_t *a = two_triangle_shape(world.physics);
         ASSERT_NOT_NULL(a);
         ASSERT_NOT_NULL(a->surman.qbvh);
         size_t bytes = ivp_qbvh_memory_bytes(a->surman.qbvh);
@@ -1478,7 +1478,7 @@ TEST(physics_ivp_order, qbvh_follows_the_canonical_surface_and_preserves_query_o
         size_t used = nmo_physics_ivp_geometry_cache_bytes(cache);
         if (shared) {
             ASSERT_TRUE(used >= start + bytes);
-            ivp_shape_t *b = two_triangle_shape(world.physics);
+            nmo_ivp_shape_t *b = two_triangle_shape(world.physics);
             ASSERT_NOT_NULL(b);
             ASSERT_EQ(a->surman.qbvh, b->surman.qbvh);
             ASSERT_EQ(used, nmo_physics_ivp_geometry_cache_bytes(cache));
@@ -1545,7 +1545,7 @@ TEST(physics_ivp_order, siblings_keep_geometry_and_replay_the_independent_contac
     fixture_end(&foreign.fixture);
 
     compare_bodies(&world, expected, false);
-    ivp_shape_t *old_floor = p->shapes[0];
+    nmo_ivp_shape_t *old_floor = p->shapes[0];
     destroy_object(p, world.ball);
     destroy_object(p, p->bodies[0]);
     delete_surfaces(p);
@@ -1554,7 +1554,7 @@ TEST(physics_ivp_order, siblings_keep_geometry_and_replay_the_independent_contac
     ASSERT_EQ(NMO_OK, create_object(p, &world.floor, &floor));
     ASSERT_NE(p->shapes[0]->shared, old_floor->shared);
     ASSERT_NE(p->shapes[0], old_floor);
-    ivp_shape_t *new_floor = p->shapes[0];
+    nmo_ivp_shape_t *new_floor = p->shapes[0];
     nmo_ivp_image_t *sibling = nmo_ivp_capture(p);
     ASSERT_NOT_NULL(sibling);
     /* Both the cache and a body pin the old floor. Fail its second retain and

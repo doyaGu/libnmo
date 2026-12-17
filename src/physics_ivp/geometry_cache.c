@@ -70,7 +70,7 @@ static ivp_qbvh_t *build_qbvh(const ivp_compact_surface_t *surface)
     return ivp_surface_get_single_convex(surface) ? NULL : ivp_qbvh_build(surface, NULL);
 }
 
-void nmo_ivp_geometry_bind_qbvh(ivp_shape_t *shape)
+void nmo_ivp_geometry_bind_qbvh(nmo_ivp_shape_t *shape)
 {
     ivp_qbvh_t *tree;
     if (shape->shared) {

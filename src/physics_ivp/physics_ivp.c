@@ -167,7 +167,7 @@ static void free_surface_bytes(void *data, size_t size, void *ctx)
     nmo_free(ctx, data);
 }
 
-void nmo_ivp_release_shape(ivp_shape_t *shape)
+void nmo_ivp_release_shape(nmo_ivp_shape_t *shape)
 {
     if (!shape || --shape->references != 0) return;
     nmo_allocator_t allocator = shape->allocator;
@@ -188,10 +188,10 @@ void nmo_ivp_release_shape(ivp_shape_t *shape)
 }
 
 /* Takes ownership of the builder output, including on failure. */
-static ivp_shape_t *own_surface(nmo_physics_ivp_t *p, ivp_compact_surface_t *surface)
+static nmo_ivp_shape_t *own_surface(nmo_physics_ivp_t *p, ivp_compact_surface_t *surface)
 {
     if (!surface) return NULL;
-    ivp_shape_t *shape = nmo_alloc_zeroed_array(&p->host, 1, sizeof(*shape), IVP_STORAGE_ALIGNMENT);
+    nmo_ivp_shape_t *shape = nmo_alloc_zeroed_array(&p->host, 1, sizeof(*shape), IVP_STORAGE_ALIGNMENT);
     if (!shape) {
         ivp_compact_surface_free(&p->ivp_allocator, surface);
         return NULL;
@@ -417,7 +417,7 @@ static ivp_compact_surface_t *finish_surface(ivp_ledge_soup_t *soup, bool comple
 }
 
 /* The polygon shape of the surface name, made from the meshes the first time */
-static ivp_shape_t *polygon_shape(nmo_physics_ivp_t *p, const nmo_engine_physics_object_t *desc)
+static nmo_ivp_shape_t *polygon_shape(nmo_physics_ivp_t *p, const nmo_engine_physics_object_t *desc)
 {
     for (size_t i = 0; i < p->shape_count; i++) {
         if (strcmp(p->shapes[i]->name, desc->collision_surface) == 0) return p->shapes[i];
@@ -434,7 +434,7 @@ static ivp_shape_t *polygon_shape(nmo_physics_ivp_t *p, const nmo_engine_physics
     for (int32_t i = 0; complete && i < desc->concave_count; i++) {
         if (desc->concave[i] != 0) complete = add_concave(p, &soup, desc->concave[i], desc->scale);
     }
-    ivp_shape_t *shape = own_surface(p, finish_surface(&soup, complete));
+    nmo_ivp_shape_t *shape = own_surface(p, finish_surface(&soup, complete));
     if (!shape) return NULL;
     shape->name = nmo_strdup(&p->host, desc->collision_surface);
     if (!shape->name ||
@@ -543,7 +543,7 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
         t.type = IVP_OBJECT_POLYGON;
         surman = &body->shape->surman.base;
     } else {
-        ivp_shape_t *shape = polygon_shape(p, desc);
+        nmo_ivp_shape_t *shape = polygon_shape(p, desc);
         if (shape == NULL) {
             free_body(body);
             return NMO_ERR_INVALID_ARGUMENT;
