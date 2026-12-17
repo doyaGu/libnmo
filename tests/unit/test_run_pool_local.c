@@ -8,6 +8,10 @@ struct nmo_engine {
     uint64_t frame;
     unsigned hidden_physics;
     bool reject_restore, reject_capture;
+#ifdef NMO_COW_ENABLED
+    run_node_transfer_t *packet;
+    size_t image_bytes;
+#endif
 };
 
 struct run_node {
@@ -40,6 +44,9 @@ bool run_node_capture(run_node_store_t *store, run_node_world_t *world, uint32_t
     if (!store->root)
         store->root = node;
     *out = (run_node_metrics_t){.host = sizeof(*node), .capture_ns = 1};
+#ifdef NMO_COW_ENABLED
+    out->image.engine_bytes = world->engine->image_bytes;
+#endif
     return true;
 }
 
@@ -177,9 +184,12 @@ run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *
                                      uint32_t serial, size_t *bytes,
                                      nmo_engine_transfer_status_t *status) {
     (void)store;
-    (void)world;
     (void)serial;
-    (void)bytes;
+    if (world->engine->packet) {
+        *bytes = 48u * 1024u;
+        *status = NMO_ENGINE_TRANSFER_OK;
+        return world->engine->packet;
+    }
     *status = NMO_ENGINE_TRANSFER_REGION_SIZE;
     return NULL;
 }
@@ -190,6 +200,38 @@ bool run_node_import(run_node_store_t *store, run_node_world_t *world, uint32_t 
         world->engine->frame != store->root->frame) return false;
     world->engine->frame = transfer->frame;
     return true;
+}
+
+TEST(pool_local, releases_only_the_duplicate_delta_after_successful_export) {
+    local_fixture_t f = {0};
+    ASSERT_TRUE(start(&f, 2));
+    f.engine.image_bytes = 160u * 1024u;
+    const char *steps[] = {"step 2 0"};
+    run_logical_node_t child = {.parent = &f.root, .serial = 2, .commands = steps, .count = 1};
+    yyjson_mut_val *out = yyjson_mut_obj(f.doc);
+    run_pool_observation_t *obs, *unused;
+    ASSERT_NULL(run_pool_local_execute(f.local, "advance", &f.root, &child, steps, 1, false,
+                                       f.doc, out, &obs));
+    child.observation = obs;
+    uint64_t bytes = yyjson_mut_get_uint(yyjson_mut_obj_get(out, "bytes"));
+    ASSERT_TRUE(run_pool_local_freeze(f.local, &child, out));
+    run_pool_local_stats_t stats;
+    run_pool_local_stats(f.local, &stats);
+    ASSERT_EQ(1u, stats.cached_nodes);
+    ASSERT_EQ(bytes, yyjson_mut_get_uint(yyjson_mut_obj_get(out, "bytes")));
+    run_node_transfer_t packet = {2, false};
+    f.engine.packet = &packet;
+    ASSERT_TRUE(run_pool_local_freeze(f.local, &child, out));
+    run_pool_local_stats(f.local, &stats);
+    ASSERT_EQ(0u, stats.cached_nodes);
+    ASSERT_EQ(bytes - f.engine.image_bytes, yyjson_mut_get_uint(yyjson_mut_obj_get(out, "bytes")));
+    ASSERT_NULL(request(&f, "restore", &child, NULL, NULL, 0, &unused));
+    ASSERT_EQ(2u, f.engine.frame);
+    run_pool_local_stats(f.local, &stats);
+    ASSERT_EQ(1u, stats.imports);
+    ASSERT_EQ(0u, stats.replayed_frames);
+    finish(&f);
+    free(obs);
 }
 
 TEST(pool_local, borrows_verified_prefix_and_checks_rejected_imports) {
@@ -204,7 +246,7 @@ TEST(pool_local, borrows_verified_prefix_and_checks_rejected_imports) {
                             .observation = &obs[1], .transfer = &packets[1]};
     run_logical_node_t c = {.parent = &b, .serial = 4, .commands = two, .count = 1,
                             .observation = &obs[2]};
-    run_pool_local_freeze(f.local, &c);
+    ASSERT_TRUE(run_pool_local_freeze(f.local, &c, NULL));
     ASSERT_NULL(request(&f, "probe", &c, NULL, three, 1, &unused));
     ASSERT_EQ(7u, f.engine.frame);
     run_pool_local_stats_t stats;
@@ -550,6 +592,7 @@ TEST(pool_local, skips_caching_ephemeral_intermediates_during_replay) {
 
 TEST_MAIN_BEGIN()
 #ifdef NMO_COW_ENABLED
+    REGISTER_TEST(pool_local, releases_only_the_duplicate_delta_after_successful_export);
     REGISTER_TEST(pool_local, borrows_verified_prefix_and_checks_rejected_imports);
 #endif
     REGISTER_TEST(pool_local, canonical_digest_distinguishes_bits_and_string_boundaries);

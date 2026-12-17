@@ -21,6 +21,9 @@ typedef struct cached_node {
     const run_logical_node_t *node;
     uint32_t serial, base; /* base: the root serial the image was encoded against */
     uint64_t bytes;
+#ifdef NMO_COW_ENABLED
+    uint64_t engine_bytes;
+#endif
 } cached_node_t;
 
 typedef struct local_root {
@@ -305,6 +308,9 @@ static const char *save_child(run_pool_local_t *local, const run_logical_node_t 
     uint64_t bytes = node_bytes(&m) + nmo_platform_heap_bytes(entry, sizeof(*entry));
     *entry = (cached_node_t){.node = node, .serial = serial, .base = encoding_root(local),
                              .bytes = bytes};
+#ifdef NMO_COW_ENABLED
+    entry->engine_bytes = m.image.engine_bytes;
+#endif
     run_index_insert(&local->by_serial, serial, entry);
     push_recent(local, entry);
     ++local->stats.cached_nodes;
@@ -335,15 +341,28 @@ static const char *execute_commands(run_pool_local_t *local, const char *const *
 }
 
 #ifdef NMO_COW_ENABLED
-void run_pool_local_freeze(run_pool_local_t *local, run_logical_node_t *child) {
-    if (!child->parent || !local->worker->store->external_history) return;
+bool run_pool_local_freeze(run_pool_local_t *local, run_logical_node_t *child, yyjson_mut_val *out) {
+    if (!child->parent || !local->worker->store->external_history) return true;
     uint64_t start, end;
     bool timed = nmo_platform_monotonic_ns(&start);
     child->transfer = run_node_freeze(local->worker->store, &local->worker->world,
-                                          child->serial, &child->transfer_bytes,
+                                      child->serial, &child->transfer_bytes,
                                       &child->transfer_status);
     if (timed && nmo_platform_monotonic_ns(&end) && end >= start)
         local->stats.freeze_ns += end - start;
+    /* Avoid keeping a second large delta in the publishing lane. Never
+     * evict on failed export. The packet retains the IVP snapshot, so only
+     * deduct the private engine storage when the local image is gone. */
+    if (!child->transfer) return true;
+    cached_node_t *entry = find_cached(local, child->serial);
+    if (!entry || entry->bytes + child->transfer_bytes <= 176u * 1024u) return true;
+    uint64_t released = entry->engine_bytes;
+    if (!drop(local, entry, true)) return false;
+    ++local->stats.evictions;
+    yyjson_mut_val *size = yyjson_mut_obj_get(out, "bytes");
+    if (size && yyjson_mut_get_uint(size) >= released)
+        yyjson_mut_set_uint(size, yyjson_mut_get_uint(size) - released);
+    return true;
 }
 #endif
 

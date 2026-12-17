@@ -40,7 +40,7 @@ typedef struct run_logical_node {
 
 typedef struct run_pool_local run_pool_local_t;
 #ifdef NMO_COW_ENABLED
-void run_pool_local_freeze(run_pool_local_t *local, run_logical_node_t *child);
+bool run_pool_local_freeze(run_pool_local_t *local, run_logical_node_t *child, yyjson_mut_val *out);
 void run_node_transfer_free(struct run_node_transfer *transfer);
 #endif
 /* Older roots stay restorable until the scheduler retires them. */

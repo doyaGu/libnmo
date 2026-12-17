@@ -308,7 +308,8 @@ static void execute(run_pool_local_t *local, job_t *job) {
                                                job->observe, job->omit_bodies, doc, out,
                                                &job->observation);
 #ifdef NMO_COW_ENABLED
-        if (!job->error && job->child) run_pool_local_freeze(local, &job->child->view);
+        if (!job->error && job->child && !run_pool_local_freeze(local, &job->child->view, out))
+            job->error = "release_failed";
 #endif
     }
 }
