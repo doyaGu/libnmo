@@ -104,6 +104,10 @@ typedef struct run_node_store {
     run_index_t by_serial;
     struct run_node *root, *latest, *current;
     bool at_saved_boundary; /* current also identifies the parent after unsaved input */
+#ifdef NMO_COW_ENABLED
+    nmo_engine_checkpoint_t *undo; /* last published boundary, no encoded lines */
+    bool publishing; /* scheduler will consume the child immediately via freeze */
+#endif
     bool external_history; /* The pool scheduler owns logical parent edges and their inputs. */
     char *commands;
     size_t command_bytes;

@@ -301,7 +301,14 @@ static const char *save_child(run_pool_local_t *local, const run_logical_node_t 
         return "allocation_failed";
     run_node_metrics_t m;
     run_pool_worker_t *w = local->worker;
-    if (!run_node_capture(w->store, &w->world, serial, &m)) {
+#ifdef NMO_COW_ENABLED
+    w->store->publishing = out && local->presence;
+#endif
+    bool captured = run_node_capture(w->store, &w->world, serial, &m);
+#ifdef NMO_COW_ENABLED
+    w->store->publishing = false;
+#endif
+    if (!captured) {
         free(entry);
         return "capture_failed";
     }
@@ -350,12 +357,13 @@ bool run_pool_local_freeze(run_pool_local_t *local, run_logical_node_t *child, y
                                       &child->transfer_status);
     if (timed && nmo_platform_monotonic_ns(&end) && end >= start)
         local->stats.freeze_ns += end - start;
-    /* Avoid keeping a second large delta in the publishing lane. Never
-     * evict on failed export. The packet retains the IVP snapshot, so only
-     * deduct the private engine storage when the local image is gone. */
+    /* A projection has no local engine image. Retire its staging entry
+     * immediately. Failed exports always keep their restorable fallback.
+     * The packet retains the dynamics and moved host storage. */
     if (!child->transfer) return true;
     cached_node_t *entry = find_cached(local, child->serial);
-    if (!entry || entry->bytes + child->transfer_bytes <= 176u * 1024u) return true;
+    if (!entry || (entry->engine_bytes && entry->bytes + child->transfer_bytes <= 176u * 1024u))
+        return true;
     uint64_t released = entry->engine_bytes;
     if (!drop(local, entry, true)) return false;
     ++local->stats.evictions;

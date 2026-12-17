@@ -33,6 +33,12 @@ typedef struct run_node {
     struct run_node *previous, *next;
     run_edge_t *edge;
     nmo_engine_checkpoint_t *image;
+#ifdef NMO_COW_ENABLED
+    run_node_transfer_t *pending;
+    size_t pending_bytes;
+    nmo_engine_transfer_status_t status;
+    bool projected;
+#endif
     nmo_run_file_branch_t *files;
     run_progress_t progress;
     run_steer_t steer;
@@ -119,10 +125,28 @@ run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *
                                      uint32_t serial, size_t *bytes,
                                      nmo_engine_transfer_status_t *status) {
     *status = NMO_ENGINE_TRANSFER_BOUNDARY;
-    const run_node_t *node = store->current, *root = store->root;
+    run_node_t *node = store->current, *root = store->root;
     if (!store->at_saved_boundary || !node || !root || root == node ||
         node->edge->serial != serial ||
         !nmo_run_same_edits(root->files, node->files)) return NULL;
+    if (node->projected) {
+        /* Successful publication consumes this staging node. Route and
+         * progress storage was copied once at the capture boundary. */
+        *status = node->status;
+        run_node_transfer_t *t = node->pending;
+        if (!t) return NULL;
+        node->pending = NULL;
+        t->control = node->control;
+        t->steer = node->steer;
+        t->steer.objects = NULL;
+        t->progress = node->progress;
+        memset(&node->steer, 0, sizeof(node->steer));
+        memset(&node->progress, 0, sizeof(node->progress));
+        t->has_camera = node->has_camera;
+        if (t->has_camera) memcpy(t->camera, node->camera, sizeof(t->camera));
+        *bytes = sizeof(*t) + node->pending_bytes;
+        return t;
+    }
     const nmo_engine_transfer_codec_t *codec = NULL;
 #ifdef NMO_HAS_PHYSICS_IVP
     codec = nmo_physics_ivp_transfer_codec();
@@ -222,6 +246,9 @@ static void unlink_node(run_node_store_t *store, run_node_t *node) {
 static bool dispose(run_node_t *node) {
     bool ok = nmo_run_file_branch_close(node->files);
     release_host(&node->steer, &node->progress);
+#ifdef NMO_COW_ENABLED
+    run_node_transfer_free(node->pending);
+#endif
     nmo_engine_checkpoint_destroy(node->image);
     run_edge_t *edge = node->edge;
     while (edge && --edge->references == 0) {
@@ -235,6 +262,9 @@ static bool dispose(run_node_t *node) {
 
 bool run_node_store_close(run_node_store_t *store) {
     bool ok = true;
+#ifdef NMO_COW_ENABLED
+    nmo_engine_checkpoint_destroy(store->undo);
+#endif
     while (store->latest) {
         run_node_t *node = store->latest;
         store->latest = node->previous;
@@ -278,10 +308,38 @@ static bool capture(run_node_store_t *store, run_node_world_t *world, uint32_t s
         memcpy(node->camera, world->camera, sizeof(node->camera));
     if (!copy_host(&node->steer, &node->progress, world->steer, world->progress, &host_bytes))
         goto fail;
-    nmo_status_t status;
+    nmo_status_t status = NMO_OK;
+    bool portable = false;
+    nmo_engine_checkpoint_stats_t projected = {0};
+#ifdef NMO_COW_ENABLED
+    nmo_engine_checkpoint_destroy(store->undo);
+    store->undo = NULL;
+    if (!store->current) store->at_saved_boundary = false;
+    if (!root && store->publishing && store->external_history &&
+        nmo_run_same_edits(store->root->files, world->files->branch)) {
+        node->projected = true;
+        node->status = NMO_ENGINE_TRANSFER_STORAGE;
+        node->pending = calloc(1, sizeof(*node->pending));
+        if (node->pending) {
+            const nmo_engine_transfer_codec_t *codec = NULL;
+#ifdef NMO_HAS_PHYSICS_IVP
+            codec = nmo_physics_ivp_transfer_codec();
+#endif
+            node->pending->engine = nmo_engine_transfer_publish(
+                world->engine, store->root->image, store->root->edge->serial, codec,
+                &node->pending_bytes, &node->status, &projected, &node->image);
+            if (!node->pending->engine) {
+                free(node->pending);
+                node->pending = NULL;
+            }
+        }
+    }
+    portable = node->pending != NULL;
+#endif
     if (!root) {
-        status = nmo_engine_checkpoint_capture_relative(world->engine, store->root->image,
-                                                         &node->image);
+        if (!portable)
+            status = nmo_engine_checkpoint_capture_relative(world->engine, store->root->image,
+                                                             &node->image);
 #ifdef NMO_COW_ENABLED
     } else if (!store->external_history) {
         status = nmo_engine_checkpoint_capture_local_root(
@@ -321,8 +379,9 @@ static bool capture(run_node_store_t *store, run_node_world_t *world, uint32_t s
                              .parent = parent ? parent->serial : 0,
                              .input = length - 1,
                              .host = host_bytes,
-                             .image = nmo_engine_checkpoint_stats(node->image),
-                             .workspace = nmo_engine_checkpoint_workspace_bytes(world->engine),
+                             .image = portable ? projected : nmo_engine_checkpoint_stats(node->image),
+                             .workspace = nmo_engine_checkpoint_workspace_bytes(world->engine) +
+                                 (portable ? nmo_engine_checkpoint_stats(node->image).engine_bytes : 0),
                              .capture_ns = end - start};
     return true;
 fail:
@@ -361,7 +420,13 @@ bool run_node_drop(run_node_store_t *store, uint32_t serial) {
         return true; /* pinned by the sector */
     if (node == store->current) {
         store->current = NULL;
-        store->at_saved_boundary = false;
+#ifdef NMO_COW_ENABLED
+        if (store->at_saved_boundary && node->projected && node->status == NMO_ENGINE_TRANSFER_OK) {
+            store->undo = node->image;
+            node->image = NULL;
+        } else
+#endif
+            store->at_saved_boundary = false;
     }
     unlink_node(store, node);
     return dispose(node);
@@ -370,20 +435,30 @@ bool run_node_drop(run_node_store_t *store, uint32_t serial) {
 static run_restore_result_t restore(run_node_store_t *store, run_node_world_t *world,
                                     uint32_t serial, nmo_engine_checkpoint_timings_t *times) {
     run_node_t *node = lookup(store, serial);
-    if (!node)
+    if (!node || !node->image)
         return RUN_RESTORE_REJECTED;
     run_steer_t steer;
     run_progress_t progress;
     nmo_run_file_branch_t *next = nmo_run_file_branch_create(node->files);
     if (!next)
         return RUN_RESTORE_REJECTED;
-    const nmo_engine_checkpoint_t *source = store->at_saved_boundary ? store->current->image : NULL;
+    const nmo_engine_checkpoint_t *source = NULL;
+    if (store->at_saved_boundary) {
+        if (store->current) source = store->current->image;
+#ifdef NMO_COW_ENABLED
+        else source = store->undo;
+#endif
+    }
     if (!copy_host(&steer, &progress, &node->steer, &node->progress, NULL) ||
         nmo_engine_checkpoint_restore_timed(world->engine, node->image, source, times) != NMO_OK) {
         release_host(&steer, &progress);
         nmo_run_file_branch_close(next);
         return RUN_RESTORE_REJECTED;
     }
+#ifdef NMO_COW_ENABLED
+    nmo_engine_checkpoint_destroy(store->undo);
+    store->undo = NULL;
+#endif
     release_host(world->steer, world->progress);
     *world->steer = steer;
     *world->control = node->control;
