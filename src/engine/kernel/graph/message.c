@@ -87,8 +87,12 @@ static nmo_engine_message_t *create_message(nmo_engine_t *engine, const eng_mess
             return NULL;
         }
         *entry = page;
-        for (uint32_t i = 0; i + 1 < ENG_MESSAGES_PER_PAGE; ++i)
-            page[i].slot = first + i + 1;
+        /* A page stays with its world. Reusing a slot only changes the
+         * queue state, never the SDK owner binding. */
+        for (uint32_t i = 0; i < ENG_MESSAGES_PER_PAGE; ++i) {
+            page[i].engine = engine;
+            if (i + 1 < ENG_MESSAGES_PER_PAGE) page[i].slot = first + i + 1;
+        }
         pool->free_slot = first;
     }
     uint32_t slot = pool->free_slot;
@@ -130,12 +134,12 @@ nmo_status_t nmo_engine_message_create(nmo_engine_t *engine, int32_t type,
 
 void nmo_engine_message_retain(nmo_engine_message_t *message)
 {
-    if (message != NULL) ++message->references;
+    if (message != NULL && message->references) ++message->references;
 }
 
 void nmo_engine_message_release(nmo_engine_message_t *message)
 {
-    if (message == NULL || --message->references != 0) return;
+    if (message == NULL || !message->references || --message->references != 0) return;
     nmo_engine_t *engine = message->engine;
     ++engine->callback_depth;
     if (!engine->ending) {
@@ -159,7 +163,7 @@ void nmo_engine_message_release(nmo_engine_message_t *message)
     nmo_free(allocator, message->parameters);
     /* Parameter destruction can reenter the manager. Recycle only afterwards. */
     uint32_t slot = message->slot;
-    *message = (nmo_engine_message_t){.slot = engine->messages.free_slot};
+    *message = (nmo_engine_message_t){.engine = engine, .slot = engine->messages.free_slot};
     engine->messages.free_slot = slot;
     --engine->callback_depth;
     engine->lifecycle->finish_shutdown(engine);
@@ -167,7 +171,7 @@ void nmo_engine_message_release(nmo_engine_message_t *message)
 
 nmo_status_t nmo_engine_message_send(nmo_engine_message_t *message)
 {
-    if (message == NULL || message->header.type < 0 || message->engine->ending ||
+    if (message == NULL || !message->references || message->header.type < 0 || message->engine->ending ||
         message->engine->shutdown_requested) return NMO_ERR_INVALID_ARGUMENT;
     nmo_engine_t *engine = message->engine;
     uint32_t *slot = NULL;
@@ -186,7 +190,7 @@ nmo_status_t nmo_engine_message_send(nmo_engine_message_t *message)
 nmo_status_t nmo_engine_message_add_parameter(nmo_engine_message_t *message,
                                               nmo_object_id_t id, bool delete_after_use)
 {
-    if (message == NULL || message->engine->ending) return NMO_ERR_INVALID_ARGUMENT;
+    if (message == NULL || !message->references || message->engine->ending) return NMO_ERR_INVALID_ARGUMENT;
     nmo_engine_t *engine = message->engine;
     eng_param_t *param = eng_live_value_parameter(engine, id);
     if (param == NULL) return NMO_ERR_INVALID_ARGUMENT;
@@ -734,7 +738,7 @@ nmo_engine_message_t *nmo_engine_block_retain_received_message(const nmo_engine_
 void nmo_engine_block_copy_message_parameter(nmo_engine_block_t *block, int output,
     nmo_engine_message_t *message, size_t position)
 {
-    if (block == NULL || message == NULL || message->engine != block->engine) return;
+    if (block == NULL || message == NULL || !message->references || message->engine != block->engine) return;
     eng_param_t *destination = block_output(block, output);
     nmo_object_id_t id = nmo_engine_message_parameter(message, position);
     eng_param_copy(block->engine, destination, eng_live_value_parameter(block->engine, id), true);
