@@ -214,6 +214,15 @@ bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
                         ? eng_physics_binding(b) : NULL;
     size_t capacity = physics->constraints.capacity;
     eng_physics_constraint_t *record = NULL;
+#ifdef NMO_COW_ENABLED
+    /* A retired constraint still has an observable index. Reserve a small
+     * first slab so short-lived constraints can append without relocating
+     * the indexed prefix during a branch. Fall back to ordinary growth. */
+    if (!capacity && slot && !*slot && engine->runtime_region) {
+        (void)NMO_ARRAY_RESERVE(eng_physics_constraint_t, &physics->constraints,
+                                128, physics->allocator);
+    }
+#endif
     if (slot != NULL && *slot == 0 && NMO_ARRAY_PUSH(&physics->constraints, physics->allocator, record)) {
         /* Inactive slots must have a canonical, pointer-free baseline. */
         if (physics->constraints.capacity > capacity)
