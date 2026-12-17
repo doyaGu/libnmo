@@ -368,7 +368,7 @@ static void extra_destroy(nmo_engine_block_t *b, extra_state_t *state)
 
 int tt_gravity_extra(nmo_engine_block_t *b)
 {
-    extra_state_t *state = (extra_state_t *)nmo_engine_block_state(b, sizeof(extra_state_t));
+    extra_state_t *state = (extra_state_t *)nmo_engine_block_value_state(b, sizeof(extra_state_t));
     if (state == NULL) {
         return NMO_ENGINE_BR_GENERICERROR;
     }
@@ -435,7 +435,7 @@ int tt_gravity_extra(nmo_engine_block_t *b)
 
 int tt_gravity_extra_callback(nmo_engine_block_t *b, uint32_t message)
 {
-    extra_state_t *state = (extra_state_t *)nmo_engine_block_state(b, sizeof(extra_state_t));
+    extra_state_t *state = (extra_state_t *)nmo_engine_block_value_state(b, sizeof(extra_state_t));
     if (state == NULL) {
         return NMO_ENGINE_BR_OK;
     }

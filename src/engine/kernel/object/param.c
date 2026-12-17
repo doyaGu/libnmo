@@ -140,7 +140,7 @@ void eng_retire_parameter_type(const nmo_type_descriptor_t *type, void *user_dat
         *entry = NMO_ARRAY_DATA(nmo_engine_param_delete_hooks_t, &engine->param_delete_hooks)[--engine->param_delete_hooks.count];
     }
     eng_retire_array_parameter_type(engine, type->guid);
-    engine->op_lookups.count = 0;
+    engine->vm_host->op_lookups.count = 0;
 }
 
 static void call_parameter_hook(nmo_engine_t *engine, nmo_engine_param_delete_fn callback,
@@ -329,7 +329,7 @@ bool eng_param_resize(nmo_engine_t *engine, eng_param_t *param, size_t size)
     if (size > UINT32_MAX) return false;
     const uint32_t old_size = param->value.size;
 #ifdef NMO_COW_ENABLED
-    if (param->value.text_capacity && size <= param->value.text_capacity &&
+    if (param->value.reserved_bytes && size <= param->value.reserved_bytes &&
         !param->array_value && !param->deletion_shortcuts.value) {
         if (size > old_size) memset(eng_param_payload(engine, param) + old_size, 0, size - old_size);
         param->value.size = (uint32_t)size;
@@ -588,7 +588,7 @@ nmo_status_t eng_param_clear(nmo_engine_t *engine, eng_param_t *param)
         return NMO_ERR_INVALID_ARGUMENT;
     }
 #ifdef NMO_COW_ENABLED
-    if (param->value.text_capacity) param->value.size = 0;
+    if (param->value.reserved_bytes) param->value.size = 0;
     else
 #endif
         eng_param_release_data(engine, param);
@@ -776,14 +776,14 @@ static eng_op_lookup_t eng_operation_find(nmo_engine_t *engine, nmo_guid_t guid,
     const nmo_type_descriptor_t *tr = out->type_desc;
     eng_op_lookup_t found = {guid, t1, t2, tr, NULL, NULL, false};
     if (tr == NULL || engine->operations_registry == NULL) return found;
-    if (engine->lookup_type_version != engine->types->registry_version ||
-        engine->lookup_op_version != engine->operations_registry->registry_version) {
-        engine->op_lookups.count = 0;
-        engine->lookup_type_version = engine->types->registry_version;
-        engine->lookup_op_version = engine->operations_registry->registry_version;
+    if (engine->vm_host->lookup_type_version != engine->types->registry_version ||
+        engine->vm_host->lookup_op_version != engine->operations_registry->registry_version) {
+        engine->vm_host->op_lookups.count = 0;
+        engine->vm_host->lookup_type_version = engine->types->registry_version;
+        engine->vm_host->lookup_op_version = engine->operations_registry->registry_version;
     }
-    for (size_t i = 0; i < engine->op_lookups.count; i++) {
-        const eng_op_lookup_t *known = &NMO_ARRAY_DATA(eng_op_lookup_t, &engine->op_lookups)[i];
+    for (size_t i = 0; i < engine->vm_host->op_lookups.count; i++) {
+        const eng_op_lookup_t *known = &NMO_ARRAY_DATA(eng_op_lookup_t, &engine->vm_host->op_lookups)[i];
         if (known->t1 == t1 && known->t2 == t2 && known->tr == tr &&
             nmo_guid_equals(known->guid, guid)) {
             return *known;
@@ -798,7 +798,7 @@ static eng_op_lookup_t eng_operation_find(nmo_engine_t *engine, nmo_guid_t guid,
         found.builtin = engine->builtin_operations->find_text(guid, out->type, eng_type_guid(t1), eng_type_guid(t2));
     }
     eng_op_lookup_t *known = NULL;
-    if (NMO_ARRAY_PUSH(&engine->op_lookups, engine->world_allocator, known)) {
+    if (NMO_ARRAY_PUSH(&engine->vm_host->op_lookups, engine->host_allocator, known)) {
         *known = found;
     }
     /* A nested operand update can grow the lookup cache. */

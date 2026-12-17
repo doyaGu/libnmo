@@ -608,6 +608,12 @@ nmo_status_t eng_array_store_cell(nmo_engine_t *engine, nmo_object_id_t array_id
             eng_param_t *dest = eng_live_value_parameter(engine, cell->parameter);
             return dest != NULL ? eng_param_write(engine, dest, value->data, value->size) : NMO_ERR_NOT_FOUND;
         }
+#ifdef NMO_COW_ENABLED
+        if (engine->runtime_region && cell->data && value->size == cell->size && value->size) {
+            memmove(cell->data, value->data, value->size);
+            return NMO_OK;
+        }
+#endif
         uint8_t *data = value->size > 0 ? eng_storage_calloc(engine->world_allocator, 1, value->size) : NULL;
         if (value->size > 0 && data == NULL) {
             return NMO_ERR_NOMEM;

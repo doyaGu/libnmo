@@ -466,7 +466,7 @@ bool nmo_engine_checkpoint_matches(nmo_engine_t *engine, const nmo_engine_checkp
 #include "object/builtin/nmo_object_schemas.h"
 /* Fields are named by traversal order, never by the sender's address.
  * Match the complete layout before accepting the selected changes. */
-enum { TRANSFER_FIELDS = 1024, TRANSFER_LIMIT = 262144 };
+enum { TRANSFER_FIELDS = 2048, TRANSFER_LIMIT = 262144 };
 typedef struct transfer_record {
     uint32_t ordinal, binding, origin;
     uint16_t extent, offset, size, shared;
@@ -620,6 +620,8 @@ static void visit_execution(nmo_engine_t *e, eng_transfer_visitor_t *v)
     v->visit(v, objects, (size_t)count * sizeof(*objects));
     for (size_t i = 0; i < e->nodes.count; ++i) {
         const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[i];
+        if (node->state_portable && node->state.value)
+            v->visit(v, eng_blob_resolve(e, node->state), node->state_size);
         ENG_TRANSFER(v, node->flags);
         ENG_TRANSFER(v, node->reset_generation);
         ENG_TRANSFER(v, node->physics_binding);
@@ -649,8 +651,16 @@ static void visit_execution(nmo_engine_t *e, eng_transfer_visitor_t *v)
         if (!arrays) continue;
         for (size_t i = 0; i < it.count; ++i) {
             const eng_array_t *array = &arrays[i];
-            for (size_t j = 0; j < array->row_count * array->column_count; ++j)
-                ENG_TRANSFER(v, array->cells[j].value);
+            for (size_t j = 0; j < array->row_count * array->column_count; ++j) {
+                const eng_cell_t *cell = &array->cells[j];
+                ENG_TRANSFER(v, cell->value);
+                if (!cell->data) continue;
+                nmo_guid_t type = array->columns[j % array->column_count].param_type;
+                if ((cell->size == 16 * sizeof(float) && nmo_guid_equals(type, CKPGUID_MATRIX)) ||
+                    (cell->size == sizeof(uint32_t) && (nmo_guid_equals(type, CKPGUID_BOOL) ||
+                     nmo_guid_equals(type, CKPGUID_3DENTITY) || nmo_guid_equals(type, CKPGUID_GROUP))))
+                    v->visit(v, cell->data, cell->size);
+            }
         }
     }
 }
@@ -710,14 +720,26 @@ static bool transfer_schema(nmo_engine_t *e, transfer_schema_t *s)
     /* Only standard value types. A custom inline parameter can hide a pointer. */
     for (uint32_t i = 0; i < e->params.count; ++i) {
         const eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &e->params)[i];
-        if (p->slot_plus_one == i + 1 && p->value.text_capacity &&
+        if (p->slot_plus_one == i + 1 && p->value.payload && p->value.size == 16 * sizeof(float) &&
+            nmo_guid_equals(p->type, CKPGUID_MATRIX)) {
+            visit_field(v, eng_param_payload(e, p), p->value.size);
+            continue;
+        }
+        if (p->slot_plus_one == i + 1 && p->value.reserved_bytes &&
+            nmo_guid_equals(p->type, CKPGUID_MESH)) {
+            ENG_TRANSFER(v, p->value.size);
+            visit_field(v, eng_param_payload(e, p), sizeof(nmo_object_id_t));
+            continue;
+        }
+        if (p->slot_plus_one == i + 1 && p->value.reserved_bytes &&
             nmo_guid_equals(p->type, CKPGUID_STRING)) {
             ENG_TRANSFER(v, p->value.size);
-            visit_field(v, eng_param_payload(e, p), p->value.text_capacity);
+            visit_field(v, eng_param_payload(e, p), p->value.reserved_bytes);
             continue;
         }
         if (p->slot_plus_one == i + 1 && !p->value.payload && !p->array_value &&
-            !p->deletion_shortcuts.value && nmo_guid_equals(p->type, CKPGUID_STRING)) {
+            !p->deletion_shortcuts.value && (nmo_guid_equals(p->type, CKPGUID_STRING) ||
+            nmo_guid_equals(p->type, CKPGUID_MESH) || nmo_guid_equals(p->type, CKPGUID_OBJECTARRAY))) {
             uint32_t page = i >> ENG_HOT_PAGE_SHIFT;
             if ((e->param_slots.page_shared && e->param_slots.page_shared[page]) ||
                 (e->param_tags.page_shared && e->param_tags.page_shared[page])) return false;
@@ -734,7 +756,10 @@ static bool transfer_schema(nmo_engine_t *e, transfer_schema_t *s)
             nmo_guid_equals(type, CKPGUID_PERCENTAGE) || nmo_guid_equals(type, CKPGUID_TIME) ||
             nmo_guid_equals(type, CKPGUID_VECTOR) || nmo_guid_equals(type, CKPGUID_QUATERNION) ||
             nmo_guid_equals(type, CKPGUID_COLOR) || nmo_guid_equals(type, CKPGUID_BEOBJECT) ||
-            nmo_guid_equals(type, CKPGUID_OBJECT3D) ||
+            nmo_guid_equals(type, CKPGUID_OBJECT3D) || nmo_guid_equals(type, CKPGUID_OBJECT) ||
+            nmo_guid_equals(type, CKPGUID_GROUP) ||
+            nmo_guid_equals(type, CKPGUID_SCRIPT) || nmo_guid_equals(type, CKPGUID_MATERIAL) ||
+            nmo_guid_equals(type, CKPGUID_SOUND) || nmo_guid_equals(type, CKPGUID_2DVECTOR) ||
             nmo_guid_equals(type, CKPGUID_3DENTITY) || nmo_guid_equals(type, CKPGUID_WAVESOUND)) {
             uint32_t page = i >> ENG_HOT_PAGE_SHIFT;
             if (e->param_slots.page_shared && e->param_slots.page_shared[page]) return false;

@@ -34,7 +34,7 @@ typedef struct eng_owned_value {
     };
     uint32_t size;
 #ifdef NMO_COW_ENABLED
-    uint32_t text_capacity; /* fixed region allocation, zero for ordinary values */
+    uint32_t reserved_bytes; /* fixed local allocation, zero for ordinary values */
 #endif
 } eng_owned_value_t;
 
@@ -163,6 +163,9 @@ typedef struct eng_node {
     uint32_t first_delayed, delayed_count, delayed_capacity; /* BehaviorGraphData::m_Links */
     uint32_t first_stack, stack_count;     /* sub-behaviors to execute this frame */
 
+#ifdef NMO_COW_ENABLED
+    bool state_portable;
+#endif
     uint64_t reset_generation;
     eng_blob_h state;       /* nmo_engine_block_state() */
     int32_t physics_binding; /* one-based index, independent of opaque block storage */

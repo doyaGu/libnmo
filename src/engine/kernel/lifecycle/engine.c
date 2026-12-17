@@ -295,7 +295,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_free_managers(engine);
     eng_free_object_kinds(engine);
     nmo_array_dispose(&engine->missing_operations);
-    nmo_array_dispose(&engine->op_lookups);
+    if (engine->vm_host) nmo_array_dispose(&engine->vm_host->op_lookups);
     nmo_array_dispose(&engine->ios);
     nmo_array_dispose(&engine->links);
     nmo_array_dispose(&engine->params);

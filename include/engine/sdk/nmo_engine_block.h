@@ -221,6 +221,9 @@ NMO_API void nmo_engine_block_set_function(nmo_engine_block_t *block, nmo_engine
  * A size of 0 borrows existing state without allocating it.
  */
 NMO_API void *nmo_engine_block_state(nmo_engine_block_t *block, size_t size);
+/** Like block_state, for an exact-size record containing only scalar values
+ * and stable object IDs. No pointers, borrowed buffers or host handles. */
+NMO_API void *nmo_engine_block_value_state(nmo_engine_block_t *block, size_t size);
 /** Invoke an isolated native Translate or Set Position with world-space Vector and catalog defaults. */
 NMO_API nmo_status_t nmo_engine_block_call_transform(nmo_engine_block_t *block, const char *name,
                                                     bool translate, nmo_engine_entity_handle_t target,

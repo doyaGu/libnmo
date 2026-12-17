@@ -245,8 +245,15 @@ static bool eng_param_load_value(nmo_engine_t *engine, const eng_module_t *modul
     param->value = (eng_owned_value_t){.data = data, .size = size};
     uint32_t index = (uint32_t)(param - NMO_ARRAY_DATA(eng_param_t, &engine->params));
 #ifdef NMO_COW_ENABLED
-    /* Keep short mutable text in one receiver-owned slot across length
-     * changes. Never transfer the slot address or an allocator free list. */
+    /* An uninitialized object parameter can have the class storage size.
+     * Keep the allocation when the first assignment writes an object ID. */
+    if (engine->runtime_region && !param->array_value && !param->deletion_shortcuts.value &&
+        nmo_guid_equals(param->type, CKPGUID_MESH) && size > 16) {
+        eng_param_bind(engine, index);
+        param->value.reserved_bytes = size;
+        return true;
+    }
+    /* Keep short mutable text in one receiver-owned slot across length changes. */
     enum { TEXT_CAPACITY = 32 };
     if (engine->runtime_region && !param->array_value && !param->deletion_shortcuts.value &&
         nmo_guid_equals(param->type, CKPGUID_STRING) && size <= 128) {
@@ -259,7 +266,7 @@ static bool eng_param_load_value(nmo_engine_t *engine, const eng_module_t *modul
             }
             param->slot_plus_one = index + 1u;
             eng_param_take_payload(engine, param, text);
-            param->value.text_capacity = size >= TEXT_CAPACITY ? (uint32_t)size : TEXT_CAPACITY;
+            param->value.reserved_bytes = size >= TEXT_CAPACITY ? (uint32_t)size : TEXT_CAPACITY;
             eng_param_set_tag(engine, (eng_param_h){index}, ENG_PARAM_TAG_OVERFLOW);
             return true;
         }

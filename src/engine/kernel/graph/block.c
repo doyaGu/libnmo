@@ -450,6 +450,18 @@ void *nmo_engine_block_state(nmo_engine_block_t *block, size_t size)
     return size <= node->state_size ? eng_blob_resolve(engine, node->state) : NULL;
 }
 
+void *nmo_engine_block_value_state(nmo_engine_block_t *block, size_t size)
+{
+#ifdef NMO_COW_ENABLED
+    bool fresh = !eng_block_node(block)->state.value;
+#endif
+    void *data = nmo_engine_block_state(block, size);
+#ifdef NMO_COW_ENABLED
+    if (fresh && data) eng_block_node(block)->state_portable = true;
+#endif
+    return data;
+}
+
 uint64_t nmo_engine_block_reset_generation(const nmo_engine_block_t *block)
 {
     return eng_block_node(block)->reset_generation;

@@ -199,6 +199,9 @@ typedef struct eng_vm_host {
     uint64_t rebound; /* Dispatch indexes rebuilt without compiling bytecode. */
     bool (*set_sound_control)(nmo_engine_t *, nmo_object_id_t, nmo_engine_sound_control_t, float);
     bool (*key_down)(const nmo_engine_t *engine, uint32_t key);
+    /* Derived, versioned registry lookups contain local function and type pointers. */
+    nmo_array_t /* eng_op_lookup_t */ op_lookups;
+    uint32_t lookup_type_version, lookup_op_version;
     void *verification;
     size_t verification_size, verification_capacity;
 } eng_vm_host_t;
