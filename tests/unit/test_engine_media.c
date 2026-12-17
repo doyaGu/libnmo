@@ -2220,8 +2220,15 @@ TEST(engine_media, rollback_restores_expired_sound_instances_and_their_source)
     eng_sound_t *sound = eng_sound(f.engine, id);
     ASSERT_NOT_NULL(sound);
     eng_sound_set_file(f.engine, sound, "parent.wav");
-    uint32_t key = eng_sound_play_instance(f.engine, sound, 0, NULL);
+    eng_sound_placement_t placement = {.background = true};
+    size_t begin = sizeof(placement.background);
+    size_t end = offsetof(eng_sound_placement_t, attached);
+    memset((unsigned char *)&placement + begin, 0xa5, end - begin);
+    uint32_t key = eng_sound_play_instance(f.engine, sound, 0, &placement);
     ASSERT_TRUE(key != 0);
+    const eng_sound_instance_t *saved = eng_audio_state(f.engine)->instances.data;
+    for (size_t i = begin; i < end; ++i)
+        ASSERT_EQ(0, ((const unsigned char *)&saved->placement)[i]);
     nmo_region_image_t *root = nmo_region_image_create(f.engine->runtime_region);
     ASSERT_NOT_NULL(root);
     for (int pass = 0; pass < 3; ++pass) {
