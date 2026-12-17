@@ -31,6 +31,21 @@ typedef struct eng_checkpoint_bindings {
 } eng_checkpoint_bindings_t;
 
 #ifdef NMO_COW_ENABLED
+/* Only pointer-free columns with fixed page geometry can be attached.
+ * Inline values remain typed: custom parameter slots may hold pointers. */
+enum { TRANSFER_COLUMNS = ENG_GRAPH_COLUMNS + 1 };
+
+static void transfer_columns(nmo_engine_t *e, eng_paged_table_t **tables)
+{
+    eng_graph_columns(&e->hot, tables);
+    tables[ENG_GRAPH_COLUMNS] = &e->param_tags;
+}
+
+static size_t column_bytes(size_t column)
+{
+    return column == ENG_GRAPH_COLUMNS ? ENG_HOT_PAGE_SIZE : ENG_GRAPH_PAGE_BYTES;
+}
+
 /* This index belongs to one full local root. It is never sent to a worker. */
 typedef struct transfer_slot {
     const void *data;
@@ -57,7 +72,7 @@ struct nmo_engine_checkpoint {
     size_t origin_size;
     uint32_t range_count, sample_count;
     uint32_t sample_slots[8];
-    uint32_t column_first[ENG_GRAPH_COLUMNS];
+    uint32_t column_first[TRANSFER_COLUMNS];
     uint64_t page_materializations;
     bool projected;
     uint32_t slot_count;
@@ -525,7 +540,7 @@ typedef struct transfer_schema {
     bool failed, binding, sample;
     uint8_t column;
     uint32_t page;
-    size_t page_count;
+    size_t page_count, page_bytes;
     bool samples[TRANSFER_FIELDS];
     transfer_page_t pages[TRANSFER_LIMIT / ENG_GRAPH_PAGE_BYTES];
     void *resolved[TRANSFER_FIELDS];
@@ -725,13 +740,13 @@ static bool transfer_schema(nmo_engine_t *e, transfer_schema_t *s)
         }
         if (d->visit_transfer) d->visit_transfer(e, state, v);
     }
-    eng_paged_table_t *tables[ENG_GRAPH_COLUMNS];
-    eng_graph_columns(&e->hot, tables);
+    eng_paged_table_t *tables[TRANSFER_COLUMNS];
+    transfer_columns(e, tables);
     for (size_t i = 0; i < sizeof(tables) / sizeof(tables[0]); ++i) {
         const eng_paged_table_t *t = tables[i];
         for (uint32_t j = 0; j < t->page_count; ++j) {
             if (t->page_shared && t->page_shared[j]) return false;
-            if (((size_t)t->elem_size << t->page_shift) != ENG_GRAPH_PAGE_BYTES) return false;
+            if (((size_t)t->elem_size << t->page_shift) != column_bytes(i)) return false;
             s->column = s->index ? (uint8_t)(i + 1) : 0;
             s->page = j;
             visit_field(v, t->pages[j], (size_t)t->elem_size << t->page_shift);
@@ -767,11 +782,9 @@ static bool transfer_schema(nmo_engine_t *e, transfer_schema_t *s)
             !p->deletion_shortcuts.value && (nmo_guid_equals(p->type, CKPGUID_STRING) ||
             nmo_guid_equals(p->type, CKPGUID_MESH) || nmo_guid_equals(p->type, CKPGUID_OBJECTARRAY))) {
             uint32_t page = i >> ENG_HOT_PAGE_SHIFT;
-            if ((e->param_slots.page_shared && e->param_slots.page_shared[page]) ||
-                (e->param_tags.page_shared && e->param_tags.page_shared[page])) return false;
+            if (e->param_slots.page_shared && e->param_slots.page_shared[page]) return false;
             ENG_TRANSFER(v, p->value.size);
             visit_field(v, eng_param_slot_ro(e, i), sizeof(eng_param_hot_slot_t));
-            visit_field(v, eng_paged_at_ro(&e->param_tags, i, ENG_HOT_PAGE_SHIFT, 1), 1);
             continue;
         }
         if (p->slot_plus_one != i + 1 || p->value.payload || p->array_value ||
@@ -874,7 +887,7 @@ typedef struct projection {
     const nmo_engine_checkpoint_t *root;
     transfer_schema_t *schema;
     uint32_t cursor, last;
-    eng_paged_table_t *bits[ENG_GRAPH_COLUMNS];
+    eng_paged_table_t *columns[TRANSFER_COLUMNS];
 } projection_t;
 
 /* Owned pages bypass migration records and the value stream entirely.
@@ -886,15 +899,19 @@ static void add_page(projection_t *p, uint32_t ordinal, void *page)
         s->failed = true;
         return;
     }
+    s->page_bytes += p->root->slots[ordinal - 1].extent;
     s->pages[s->page_count++] = (transfer_page_t){page, ordinal, p->root->slots[ordinal - 1].origin};
 }
 
 static void project_pages(projection_t *p)
 {
-    for (size_t i = 0; i < ENG_GRAPH_COLUMNS; ++i) {
-        eng_paged_table_t *table = p->bits[i];
+    for (size_t i = 0; i < TRANSFER_COLUMNS; ++i) {
+        eng_paged_table_t *table = p->columns[i];
         if (!table->page_shared) continue;
-        for (uint32_t j = 0; j < table->page_count; ++j) {
+        uint32_t count = 0;
+        const uint32_t *indices = eng_page_view_indices(table, &count);
+        for (uint32_t k = 0; k < count; ++k) {
+            uint32_t j = indices[k];
             void *page = eng_page_view_owned(table, j);
             if (!page) continue;
             uint32_t id = p->root->column_first[i] + j;
@@ -917,7 +934,7 @@ static void select_slot(projection_t *p, uint32_t ordinal)
     const transfer_slot_t *slot = &p->root->slots[ordinal - 1];
     transfer_schema_t *s = p->schema;
     if (slot->column && p->root->origin) {
-        if (!eng_page_view_owned(p->bits[slot->column - 1], slot->page) &&
+        if (!eng_page_view_owned(p->columns[slot->column - 1], slot->page) &&
             memcmp(slot->data, p->root->origin + slot->origin, slot->extent))
             add_page(p, ordinal, NULL);
         return;
@@ -1018,9 +1035,9 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(nmo_engine_t *e,
 void nmo_engine_transfer_begin(nmo_engine_t *engine)
 {
     if (!nmo_engine_at_checkpoint_boundary(engine)) return;
-    eng_paged_table_t *tables[ENG_GRAPH_COLUMNS];
-    eng_graph_columns(&engine->hot, tables);
-    eng_page_view_begin(engine, tables, ENG_GRAPH_COLUMNS);
+    eng_paged_table_t *tables[TRANSFER_COLUMNS];
+    transfer_columns(engine, tables);
+    eng_page_view_begin(engine, tables, TRANSFER_COLUMNS);
 }
 
 nmo_engine_transfer_t *nmo_engine_transfer_publish(nmo_engine_t *engine,
@@ -1084,7 +1101,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     s.root = root->engine;
     if (root->ranges) {
         projection_t p = {.root = root, .schema = &s};
-        eng_graph_columns(&e->hot, p.bits);
+        transfer_columns(e, p.columns);
         if (e->vm_host->page_view) project_pages(&p);
         if (!nmo_region_visit_saved_changes(child->engine, project_run, &p)) {
             if (!s.failed) *status = NMO_ENGINE_TRANSFER_UNMAPPED;
@@ -1102,7 +1119,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
         if (!nmo_region_project_fields(e->runtime_region, child->engine, sorted, s.count)) return NULL;
     }
     *status = NMO_ENGINE_TRANSFER_STORAGE;
-    if (s.page_count * ENG_GRAPH_PAGE_BYTES > TRANSFER_LIMIT - s.bytes) return NULL;
+    if (s.page_bytes > TRANSFER_LIMIT - s.bytes) return NULL;
     size_t total = sizeof(nmo_engine_transfer_t) + s.count * sizeof(transfer_record_t) +
                    s.bytes * (root->origin ? 1 : 2);
     nmo_allocator_t heap = nmo_allocator_default();
@@ -1115,14 +1132,14 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     if (s.page_count) {
         t->pages = nmo_alloc_zeroed_array(&heap, s.page_count, sizeof(*t->pages), _Alignof(transfer_page_t));
         if (!t->pages) goto fail;
-        total += s.page_count * (ENG_GRAPH_PAGE_BYTES + 64 + sizeof(*t->pages));
+        total += s.page_bytes + s.page_count * (64 + sizeof(*t->pages));
         for (size_t i = 0; i < s.page_count; ++i) {
             transfer_page_t item = s.pages[i];
             if (item.data) {
                 if (!eng_shared_page_retain(item.data)) goto fail;
             } else {
                 const transfer_slot_t *slot = &root->slots[item.ordinal - 1];
-                item.data = eng_shared_page_new(slot->data, ENG_GRAPH_PAGE_BYTES);
+                item.data = eng_shared_page_new(slot->data, slot->extent);
                 if (!item.data) goto fail;
             }
             t->pages[t->page_count++] = item;
@@ -1256,17 +1273,17 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
     bool ok = root_compatible(e, &b, root);
     eng_page_view_t *views = NULL;
     if (ok && t->page_count) {
-        eng_paged_table_t *bits[ENG_GRAPH_COLUMNS];
-        eng_graph_columns(&e->hot, bits);
+        eng_paged_table_t *columns[TRANSFER_COLUMNS];
+        transfer_columns(e, columns);
         ok = root->ranges && t->origin;
         for (size_t i = 0; ok && i < t->page_count; ++i) {
             const transfer_page_t *page = &t->pages[i];
             if (!page->ordinal || page->ordinal > root->slot_count) { ok = false; break; }
             const transfer_slot_t *slot = &root->slots[page->ordinal - 1];
-            ok = slot->local && slot->column && slot->column <= ENG_GRAPH_COLUMNS &&
-                 slot->extent == ENG_GRAPH_PAGE_BYTES &&
+            ok = slot->local && slot->column && slot->column <= TRANSFER_COLUMNS &&
+                 slot->extent == column_bytes(slot->column - 1) &&
                  !memcmp(slot->data, t->origin + page->origin, slot->extent) &&
-                 eng_page_view_stage(&views, bits[slot->column - 1], slot->page, page->data);
+                 eng_page_view_stage(&views, columns[slot->column - 1], slot->page, page->data);
         }
     }
     if (ok && t->dynamics) {
