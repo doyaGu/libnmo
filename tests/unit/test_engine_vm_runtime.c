@@ -531,6 +531,47 @@ TEST(engine_runtime_opt, listener_group_requires_state_and_wakes_on_pending_outp
     fixture_end(&f);
 }
 
+static int inline_listener_probe(nmo_engine_block_t *b)
+{
+    ++*(unsigned *)nmo_engine_block_user_data(b);
+    nmo_engine_block_activate_input(b, 0, false);
+    nmo_engine_block_activate_input(b, 1, false);
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
+TEST(engine_runtime_opt, inline_listener_sleeps_without_private_storage_and_wakes_on_pulses)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t id = fixture_block(&f, GUID_NOP, "Listener"), extra;
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, id, 0), 0);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_io(f.tx, id, NMO_SCRIPT_EDIT_IO_INPUT, "Stop", &extra));
+    fixture_commit_bare(&f, NULL);
+    unsigned calls = 0;
+    const nmo_engine_block_desc_t desc = {
+        .guid = GUID_NOP, .name = "Listener", .function = inline_listener_probe, .user_data = &calls,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_intrinsic(f.engine, &desc, 0, NMO_ENGINE_INTRINSIC_INLINE_LISTENER));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_block_t b = {.engine = f.engine, .node = eng_map_get(&f.engine->node_map, id)};
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, calls);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, calls);
+    ASSERT_NULL(nmo_engine_block_state(&b, 0));
+    nmo_engine_block_activate_output(&b, 0, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(2u, calls);
+    ASSERT_FALSE(nmo_engine_block_is_output_active(&b, 0));
+    nmo_engine_block_activate_input(&b, 1, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(3u, calls);
+    nmo_engine_block_set_function(&b, inline_listener_probe);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(4u, calls);
+    fixture_end(&f);
+}
+
 typedef struct nested_probe {
     nmo_object_id_t trigger;
     unsigned calls, visits;
@@ -652,6 +693,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_runtime_opt, decoder_invalidates_only_readers_of_the_written_slot);
     REGISTER_TEST(engine_runtime_opt, decoder_reuses_unconnected_defaults_until_rebinding);
     REGISTER_TEST(engine_runtime_opt, parameter_dependencies_track_shared_writes_locals_and_restore);
+    REGISTER_TEST(engine_runtime_opt, inline_listener_sleeps_without_private_storage_and_wakes_on_pulses);
     REGISTER_TEST(engine_runtime_opt, listener_group_requires_state_and_wakes_on_pending_output);
     REGISTER_TEST(engine_runtime_opt, vm_ready_prefix_tracks_pops_and_equal_priority_insertions);
     REGISTER_TEST(engine_runtime_opt, scheduler_refreshes_rows_after_a_callback);

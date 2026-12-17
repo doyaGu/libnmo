@@ -106,6 +106,9 @@ typedef enum nmo_engine_block_intrinsic {
     NMO_ENGINE_INTRINSIC_STREAM_V2,
     NMO_ENGINE_INTRINSIC_GROUP_ITERATOR,
     NMO_ENGINE_INTRINSIC_GROUP_NEAREST,
+    /* Idle listener with pre-existing inline storage. No lazy initialization
+       on an idle call. Input and pending output pulses still require dispatch. */
+    NMO_ENGINE_INTRINSIC_INLINE_LISTENER,
 
 } nmo_engine_block_intrinsic_t;
 

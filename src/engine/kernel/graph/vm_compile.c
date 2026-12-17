@@ -680,7 +680,8 @@ static void analyze_polls(eng_vm_ir_t *ir)
         const eng_node_t *n = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[c->node.idx];
         eng_vm_opcode_t op = code[c->pc].op;
         bool listener = op == VM_CALL_BB_HOST && n->fn &&
-                        n->intrinsic == NMO_ENGINE_INTRINSIC_LISTENER &&
+                        (n->intrinsic == NMO_ENGINE_INTRINSIC_LISTENER ||
+                         n->intrinsic == NMO_ENGINE_INTRINSIC_INLINE_LISTENER) &&
                         !(n->block && n->block->search_flow);
         bool stream = op == VM_CALL_BB_HOST && n->fn &&
                       (n->intrinsic == NMO_ENGINE_INTRINSIC_STREAM_V1 ||

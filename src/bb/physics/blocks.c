@@ -683,8 +683,8 @@ nmo_status_t nmo_bb_physics_register(nmo_engine_t *engine)
     nmo_status_t status = nmo_engine_physics_add_manager(engine, &callbacks);
     if (status != NMO_OK) return status;
     static const bb_intrinsic_t listeners[] = {
-        {bb_physics_coll_detection, NMO_ENGINE_INTRINSIC_LISTENER, 0},
-        {bb_physics_continuous_contact, NMO_ENGINE_INTRINSIC_LISTENER, 0},
+        {bb_physics_coll_detection, NMO_ENGINE_INTRINSIC_INLINE_LISTENER, 0},
+        {bb_physics_continuous_contact, NMO_ENGINE_INTRINSIC_INLINE_LISTENER, 0},
     };
     return bb_register_intrinsics(engine, physics_blocks, sizeof(physics_blocks) / sizeof(physics_blocks[0]),
                                   listeners, sizeof(listeners) / sizeof(listeners[0]));
