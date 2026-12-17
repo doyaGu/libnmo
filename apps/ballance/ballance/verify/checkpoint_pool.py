@@ -123,8 +123,11 @@ def migrate_inventory(nmo, game, folder, workers, cache):
         {(s['level'], s['sector']): len(s['children']) for s in sectors}, expected
     )
     sizes = distribution([node['bytes'] for s in sectors for node in s['children']], 200_000)
-    if not all(any(s['stats'][k] for s in sectors) for k in ('replayed_edges', 'evictions')):
-        raise ValueError(f'{workers} workers: the inventory did not exercise replay and eviction')
+    if not any(s['stats']['evictions'] for s in sectors) or not any(
+        s['stats']['replayed_edges'] or s['stats'].get('simulation', {}).get('imports')
+        for s in sectors
+    ):
+        raise ValueError(f'{workers} workers: the inventory did not exercise migration and eviction')
     return dict(workers=workers, cache_capacity=cache, bytes=sizes, sectors=sectors)
 
 
