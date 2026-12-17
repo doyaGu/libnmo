@@ -198,6 +198,12 @@ static bool store_lines(nmo_region_patch_t *patch, nmo_region_patch_encoding_t e
 
 static int compress_lines(const unsigned char *raw, int size, nmo_patch_policy_t policy,
                           unsigned char *dst, int bound) {
+#ifdef NMO_COMPACT_CHECKPOINTS
+    /* Large captures tend to retain entire inactive tiles. Prefer the
+       compact encoding to the quick word stream for these cold images. */
+    if (policy == NMO_PATCH_PREFER_WORDS && size > FAST_STORAGE_ALLOWANCE)
+        policy = NMO_PATCH_COMPACT;
+#endif
     if (policy != NMO_PATCH_COMPACT) {
         /* Allow a larger first pass only when it saves at least two thirds
          * of the input. Retry with normal LZ4 if the block exceeds budget. */
@@ -244,7 +250,11 @@ static bool encode_lines(nmo_region_patch_t *patch, const unsigned char *raw,
     int bytes = compress_lines(raw, (int)size, policy, compressed, bound);
     if (bytes <= 0 || (size_t)bytes >= size)
         return store_lines(patch, NMO_REGION_PATCH_RAW, raw, size);
+#ifdef NMO_COMPACT_CHECKPOINTS
+    if (word_size && word_size <= (size_t)bytes)
+#else
     if (word_size && word_size <= (size_t)bytes + FAST_STORAGE_ALLOWANCE)
+#endif
         return store_lines(patch, NMO_REGION_PATCH_WORDS, scratch->data, word_size);
     return store_lines(patch, NMO_REGION_PATCH_LZ4, compressed, (size_t)bytes);
 }

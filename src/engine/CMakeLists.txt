@@ -208,6 +208,7 @@ list(TRANSFORM NMO_ENGINE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 # src/region: the fixed-address storage the engine's world lives in and the
 # checkpoint images of it, which the IVP adapter's images reuse the patches of.
 if(NMO_ENABLE_CHECKPOINTS)
+    option(NMO_COMPACT_CHECKPOINTS "Use compact encoding for large engine checkpoints" OFF)
     option(NMO_COW_ENABLED "Enable cross-thread graph hot-page forks (experimental)" OFF)
     if(NMO_COW_ENABLED)
         target_compile_definitions(nmo PUBLIC NMO_COW_ENABLED=1)
@@ -241,6 +242,11 @@ else()
         target_compile_definitions(nmo_engine PUBLIC NMO_ENGINE_GUARD_DOCUMENTS=1)
     endif()
 endif()
+if(NMO_ENABLE_CHECKPOINTS AND NMO_COMPACT_CHECKPOINTS)
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/region/region_patch.c"
+        TARGET_DIRECTORY nmo nmo_engine APPEND PROPERTY COMPILE_DEFINITIONS NMO_COMPACT_CHECKPOINTS=1)
+endif()
+
 # Curve and pose results are exposed directly to scripts. Keep the same
 # rounding boundaries as NeMo2's Hermite and quaternion calculations.
 # A path that no longer exists would drop the option silently, so check them.
