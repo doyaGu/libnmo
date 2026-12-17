@@ -514,20 +514,34 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
         eng_storage_free(engine->world_allocator, file);
         return 0;
     }
-    if (capacity < audio->instances.capacity)
-        memset(instance, 0, (audio->instances.capacity - capacity) * sizeof(*instance));
     if (audio->instance_keys == UINT32_MAX) audio->instance_keys = 0;
-    *instance = (eng_sound_instance_t){
-        .key = ++audio->instance_keys, .sound = sound->id, .file = file,
-        .source_generation = sound->source_generation, .started_at = now,
-        .length = sound->length, .gain = 1.0f,
-        .pitch = eng_sound_pitch(state), .pan = state->pan, .priority = state->priority,
-        .equalization = sound->equalization,
-        .cone = {state->cone_in_angle, state->cone_out_angle, state->cone_out_gain},
-        .min_distance = state->min_distance, .max_distance = state->max_distance,
-        .mute_after_max = state->distance_behavior != 0,
-        .placement = placement != NULL ? *placement : (eng_sound_placement_t){.background = true},
-    };
+    /* Placement comes from the caller. Its ABI padding can contain
+     * stack bytes, which must not become part of a portable sound row. */
+    size_t fresh = audio->instances.capacity - capacity;
+    memset(instance, 0, (fresh ? fresh : 1) * sizeof(*instance));
+    instance->key = ++audio->instance_keys;
+    instance->sound = sound->id;
+    instance->file = file;
+    instance->source_generation = sound->source_generation;
+    instance->started_at = now;
+    instance->length = sound->length;
+    instance->gain = 1.0f;
+    instance->pitch = eng_sound_pitch(state);
+    instance->pan = state->pan;
+    instance->priority = state->priority;
+    instance->equalization = sound->equalization;
+    instance->cone[0] = state->cone_in_angle;
+    instance->cone[1] = state->cone_out_angle;
+    instance->cone[2] = state->cone_out_gain;
+    instance->min_distance = state->min_distance;
+    instance->max_distance = state->max_distance;
+    instance->mute_after_max = state->distance_behavior != 0;
+    instance->placement.background = !placement || placement->background;
+    if (placement) {
+        instance->placement.attached = placement->attached;
+        instance->placement.position = placement->position;
+        instance->placement.direction = placement->direction;
+    }
     instance->inline_file = small;
     if (small) memcpy(instance->short_file, name, length);
     return instance->key;
