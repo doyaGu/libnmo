@@ -67,15 +67,39 @@ function(nmo_check_ivp_phantom_rollback)
 endfunction()
 nmo_check_ivp_phantom_rollback()
 
+function(nmo_check_ivp_optional_counter)
+    set(CMAKE_REQUIRED_INCLUDES "${NMO_IVP_SOURCE_DIR}/include")
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    unset(NMO_IVP_HAS_OPTIONAL_COUNTER CACHE)
+    check_c_source_compiles("
+        #include <ivp/dynamics/ivp_environment.h>
+        int main(void) {
+            ivp_environment_config_t config = {0};
+            config.disable_performance_counter = true;
+            return !config.disable_performance_counter;
+        }" NMO_IVP_HAS_OPTIONAL_COUNTER)
+endfunction()
+nmo_check_ivp_optional_counter()
+
 add_library(nmo_physics_ivp STATIC "${CMAKE_CURRENT_SOURCE_DIR}/physics_ivp.c")
 if(NMO_ENABLE_CHECKPOINTS)
     target_sources(nmo_physics_ivp PRIVATE checkpoint.c geometry_cache.c)
+    option(NMO_IVP_QBVH "Accelerate multi-ledge surfaces in IVP checkpoint worlds" OFF)
+    if(NMO_IVP_QBVH)
+        if(NOT EXISTS "${NMO_IVP_SOURCE_DIR}/include/ivp/geometry/ivp_qbvh.h")
+            message(FATAL_ERROR "NMO_IVP_QBVH requires libivp with QBVH support")
+        endif()
+        target_compile_definitions(nmo_physics_ivp PRIVATE NMO_IVP_QBVH=1)
+    endif()
 endif()
 target_compile_options(nmo_physics_ivp PRIVATE ${_nmo_ivp_options})
 # The adapter uses Engine directly. Keep the pack on the consumer link
 # interface for callers that register the physics blocks through this target.
 target_link_libraries(nmo_physics_ivp PUBLIC nmo_engine PRIVATE ivp INTERFACE nmo_bb_physics)
 target_compile_definitions(nmo_physics_ivp PUBLIC NMO_HAS_PHYSICS_IVP=1)
+if(NMO_IVP_HAS_OPTIONAL_COUNTER)
+    target_compile_definitions(nmo_physics_ivp PRIVATE NMO_IVP_HAS_OPTIONAL_COUNTER=1)
+endif()
 if(NMO_IVP_HAS_PHANTOM_ROLLBACK)
     target_compile_definitions(nmo_physics_ivp PRIVATE NMO_IVP_HAS_PHANTOM_ROLLBACK=1)
 else()

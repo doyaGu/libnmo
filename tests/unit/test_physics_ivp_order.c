@@ -144,9 +144,8 @@ TEST(physics_ivp_order, a_failed_revival_listener_discards_the_world_and_allows_
 {
     nmo_allocator_tracking_t tracking;
     nmo_allocator_stats_t stats = {0};
-    environment_test_heap_t heap = {
-        .base = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats),
-    };
+    environment_test_heap_t heap = {0};
+    heap.base = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
     const nmo_allocator_t allocator = {allocate_environment_test_memory, free_environment_test_memory, &heap};
     engine_fixture_t f;
     fixture_begin_document_with_allocator(&f, &allocator);
@@ -156,10 +155,12 @@ TEST(physics_ivp_order, a_failed_revival_listener_discards_the_world_and_allows_
     fixture_commit(&f, NULL);
     nmo_physics_ivp_t *physics = NULL;
     ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
-
     heap.measuring = true;
     ASSERT_NOT_NULL(environment(physics));
     heap.measuring = false;
+#ifdef NMO_IVP_HAS_OPTIONAL_COUNTER
+    ASSERT_NULL(ivp_environment_get_performance_counter(physics->env));
+#endif
     close_world(physics);
     size_t closed_bytes = stats.current_bytes;
     /* Registering the global revival listener is the last allocation in open. */
@@ -176,7 +177,6 @@ TEST(physics_ivp_order, a_failed_revival_listener_discards_the_world_and_allows_
     ASSERT_NULL(physics->env);
     ASSERT_EQ(0u, nmo_physics_ivp_body_count(physics));
     ASSERT_EQ(closed_bytes, stats.current_bytes);
-
     ASSERT_EQ(NMO_OK, create_object(physics, &desc, &handle));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     for (int frame = 0; frame < 12; ++frame)
@@ -1432,6 +1432,80 @@ static void compare_bodies(branch_world_t *world, nmo_physics_ivp_body_state_t e
     }
 }
 
+#ifdef NMO_IVP_QBVH
+static ivp_shape_t *two_triangle_shape(nmo_physics_ivp_t *p)
+{
+    ivp_ledge_soup_t soup;
+    ivp_ledge_soup_init(&soup, &p->ivp_allocator);
+    for (int i = 0; i < 2; ++i) {
+        float x = (float)i * 3.0f;
+        ivp_vec3f_t points[] = {ivp_vec3f(x, 0, 0), ivp_vec3f(x + 1, 0, 0), ivp_vec3f(x, 0, 1)};
+        ivp_compact_ledge_t *ledge = ivp_build_convex_ledge(soup.alloc, points, 3);
+        if (!ledge || !add_ledge(&soup, ledge)) {
+            finish_surface(&soup, false);
+            return NULL;
+        }
+    }
+    return own_surface(p, finish_surface(&soup, true));
+}
+
+typedef struct ledge_pair {
+    size_t count;
+    const ivp_compact_ledge_t *ledges[2];
+} ledge_pair_t;
+
+static void collect_ledge(void *ctx, const ivp_compact_ledge_t *ledge)
+{
+    ledge_pair_t *pair = ctx;
+    if (pair->count < 2) pair->ledges[pair->count] = ledge;
+    ++pair->count;
+}
+
+TEST(physics_ivp_order, qbvh_follows_the_canonical_surface_and_preserves_query_order)
+{
+    for (int shared = 0; shared <= 1; ++shared) {
+        nmo_physics_ivp_geometry_cache_t *cache = shared ? nmo_physics_ivp_geometry_cache_create() : NULL;
+        if (shared) ASSERT_NOT_NULL(cache);
+        branch_world_t world;
+        open_branch_world(&world, true, cache);
+        ASSERT_TRUE(world.physics->shapes[0]->surman.qbvh == NULL); /* single convex */
+        size_t start = nmo_physics_ivp_geometry_cache_bytes(cache);
+        ivp_shape_t *a = two_triangle_shape(world.physics);
+        ASSERT_NOT_NULL(a);
+        ASSERT_NOT_NULL(a->surman.qbvh);
+        size_t bytes = ivp_qbvh_memory_bytes(a->surman.qbvh);
+        ASSERT_TRUE(bytes > 0);
+        size_t used = nmo_physics_ivp_geometry_cache_bytes(cache);
+        if (shared) {
+            ASSERT_TRUE(used >= start + bytes);
+            ivp_shape_t *b = two_triangle_shape(world.physics);
+            ASSERT_NOT_NULL(b);
+            ASSERT_EQ(a->surman.qbvh, b->surman.qbvh);
+            ASSERT_EQ(used, nmo_physics_ivp_geometry_cache_bytes(cache));
+            nmo_ivp_release_shape(a);
+            a = b;
+        } else {
+            ASSERT_TRUE(a->surface_bytes >= bytes);
+        }
+        const double center[3] = {0, 0, 0};
+        ledge_pair_t expected = {0}, actual = {0};
+        ivp_surman_polygon_surface_ledges_within_radius(a->surman.compact_surface,
+                center, 10, NULL, collect_ledge, &expected);
+        ivp_surman_get_all_ledges_within_radius(&a->surman.base, center, 10, NULL, NULL,
+                                               collect_ledge, &actual);
+        ASSERT_EQ(2u, actual.count);
+        ASSERT_EQ(expected.count, actual.count);
+        ASSERT_EQ(expected.ledges[0], actual.ledges[0]);
+        ASSERT_EQ(expected.ledges[1], actual.ledges[1]);
+        nmo_ivp_release_shape(a);
+        ASSERT_EQ(start, nmo_physics_ivp_geometry_cache_bytes(cache));
+        nmo_physics_ivp_detach(world.physics);
+        fixture_end(&world.fixture);
+        nmo_physics_ivp_geometry_cache_destroy(cache);
+    }
+}
+#endif
+
 TEST(physics_ivp_order, siblings_keep_geometry_and_replay_the_independent_contact_trajectory)
 {
     branch_world_t legacy, world, foreign;
@@ -1518,6 +1592,9 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp_order, a_failed_revival_listener_discards_the_world_and_allows_retry);
 REGISTER_TEST(physics_ivp_order, body_names_survive_scene_rename_and_checkpoint_restore);
 #ifdef NMO_HAS_CHECKPOINTS
+#ifdef NMO_IVP_QBVH
+REGISTER_TEST(physics_ivp_order, qbvh_follows_the_canonical_surface_and_preserves_query_order);
+#endif
 REGISTER_TEST(physics_ivp_order, siblings_keep_geometry_and_replay_the_independent_contact_trajectory);
 #endif
 REGISTER_TEST(physics_ivp_order, a_ball_hitting_a_ball_does_not_depend_on_their_addresses);

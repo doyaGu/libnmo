@@ -10,6 +10,9 @@ typedef struct nmo_ivp_geometry_entry {
     nmo_physics_ivp_geometry_cache_t *owner;
     nmo_allocator_t allocator;
     ivp_compact_surface_t *surface;
+#ifdef NMO_IVP_QBVH
+    ivp_qbvh_t *qbvh;
+#endif
     uint64_t hash;
     size_t size, allocated, references;
 } geometry_entry_t;
@@ -59,6 +62,27 @@ static void free_surface(nmo_allocator_t allocator, ivp_compact_surface_t *surfa
     ivp_compact_surface_free(&release, surface);
 }
 
+#ifdef NMO_IVP_QBVH
+/* The immutable index borrows the canonical surface. Keep both outside the
+ * rewind region and fall back to the original traversal on allocation failure. */
+static ivp_qbvh_t *build_qbvh(const ivp_compact_surface_t *surface)
+{
+    return ivp_surface_get_single_convex(surface) ? NULL : ivp_qbvh_build(surface, NULL);
+}
+
+void nmo_ivp_geometry_bind_qbvh(ivp_shape_t *shape)
+{
+    ivp_qbvh_t *tree;
+    if (shape->shared) {
+        tree = shape->shared->qbvh;
+    } else {
+        tree = build_qbvh(shape->surman.compact_surface);
+        shape->surface_bytes += ivp_qbvh_memory_bytes(tree);
+    }
+    ivp_surman_polygon_set_qbvh(&shape->surman, tree);
+}
+#endif
+
 geometry_entry_t *nmo_ivp_geometry_retain(nmo_physics_ivp_geometry_cache_t *cache,
         ivp_compact_surface_t **surface, const nmo_allocator_t *allocator, size_t allocated)
 {
@@ -88,8 +112,12 @@ geometry_entry_t *nmo_ivp_geometry_retain(nmo_physics_ivp_geometry_cache_t *cach
         allocated += nmo_platform_heap_bytes(entry, sizeof(*entry));
         *entry = (geometry_entry_t){.owner = cache, .surface = *surface, .allocator = *allocator,
             .references = 1, .hash = hash, .size = size, .allocated = allocated, .next = *bucket};
+#ifdef NMO_IVP_QBVH
+        entry->qbvh = build_qbvh(entry->surface);
+        entry->allocated += ivp_qbvh_memory_bytes(entry->qbvh);
+#endif
         *bucket = entry;
-        cache->bytes += allocated;
+        cache->bytes += entry->allocated;
     }
     nmo_platform_mutex_unlock(&cache->mutex);
     return entry;
@@ -108,6 +136,9 @@ void nmo_ivp_geometry_release(geometry_entry_t *entry)
     *link = entry->next;
     cache->bytes -= entry->allocated;
     nmo_platform_mutex_unlock(&cache->mutex);
+#ifdef NMO_IVP_QBVH
+    ivp_qbvh_destroy(entry->qbvh, NULL);
+#endif
     free_surface(entry->allocator, entry->surface);
     free(entry);
 }

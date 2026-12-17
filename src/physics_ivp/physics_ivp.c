@@ -177,7 +177,12 @@ void nmo_ivp_release_shape(ivp_shape_t *shape)
         nmo_ivp_geometry_release(shape->shared);
     else
 #endif
+    {
+#ifdef NMO_IVP_QBVH
+        ivp_qbvh_destroy((ivp_qbvh_t *)shape->surman.qbvh, NULL);
+#endif
         ivp_compact_surface_free(&release, (ivp_compact_surface_t *)shape->surman.compact_surface);
+    }
     nmo_free(&allocator, shape->name);
     nmo_free(&allocator, shape);
 }
@@ -211,6 +216,9 @@ static ivp_shape_t *own_surface(nmo_physics_ivp_t *p, ivp_compact_surface_t *sur
     }
 #endif
     ivp_surman_polygon_init(&shape->surman, surface);
+#ifdef NMO_IVP_QBVH
+    if (p->region) nmo_ivp_geometry_bind_qbvh(shape);
+#endif
     return shape;
 }
 
@@ -272,6 +280,11 @@ static ivp_environment_t *environment(nmo_physics_ivp_t *p)
 
     ivp_environment_config_t config;
     ivp_environment_config_init(&config);
+#ifdef NMO_IVP_HAS_OPTIONAL_COUNTER
+    /* This private environment has no reader for IVP's wall-time report.
+       CK statistics and provider timings are collected independently. */
+    config.disable_performance_counter = true;
+#endif
     config.gravity = p->gravity;
     config.allocator = &p->ivp_allocator;
 #ifdef NMO_HAS_CHECKPOINTS
