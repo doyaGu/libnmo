@@ -33,6 +33,9 @@ struct nmo_ivp_image {
     uint64_t serial;
     unsigned char *bytes;
     size_t shape_count;
+#ifdef NMO_IVP_HANDLE_WORLD
+    ivp_world_snapshot_t *snapshot;
+#endif
     nmo_ivp_shape_t *shapes[];
 };
 
@@ -188,6 +191,11 @@ static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_
         if (!pin_shape(image, p->bodies[i]->shape))
             goto fail;
     }
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world_failed) goto fail;
+    image->snapshot = ivp_world_capture_with_parent(p->world, root ? root->snapshot : NULL, NULL);
+    if (!image->snapshot) goto fail;
+#endif
     image->serial = ++workspace->last_serial;
     if (root)
         remember_image(workspace, image);
@@ -295,11 +303,18 @@ static bool prepare_provider(void *provider, const void *handle, void **out_toke
     size_t outgoing_count = 0;
     if (!bytes || !stage_outgoing(p, &outgoing_count))
         return false;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (!image->snapshot || ivp_world_prepare_restore(p->world, image->snapshot) != IVP_OK)
+        return false;
+#endif
     size_t pinned = 0;
     while (pinned < image->shape_count && image->shapes[pinned]->references < SIZE_MAX) {
         ++image->shapes[pinned++]->references;
     }
     if (pinned != image->shape_count) {
+#if defined(NMO_IVP_HANDLE_WORLD) && defined(IVP_WORLD_PREPARED_CACHE)
+        ivp_world_discard_prepared(p->world);
+#endif
         while (pinned)
             nmo_ivp_release_shape(image->shapes[--pinned]);
         return false;
@@ -319,6 +334,9 @@ static void abort_provider(void *provider, void *token) {
     if (!p || !workspace || workspace != p->workspace || !workspace->staged_active)
         return;
     const nmo_ivp_image_t *image = workspace->staged_image;
+#if defined(NMO_IVP_HANDLE_WORLD) && defined(IVP_WORLD_PREPARED_CACHE)
+    ivp_world_discard_prepared(p->world);
+#endif
     for (size_t i = image->shape_count; i > 0;)
         nmo_ivp_release_shape(image->shapes[--i]);
     workspace->staged_image = NULL;
@@ -332,6 +350,12 @@ static void commit_provider(void *provider, void *token) {
     struct nmo_ivp_workspace *workspace = token;
     assert(p && workspace && workspace == p->workspace && workspace->staged_active);
     const nmo_ivp_image_t *image = workspace->staged_image;
+#ifdef NMO_IVP_HANDLE_WORLD
+    /* Both imports have passed preparation before either live store changes. */
+    ivp_result_t result = ivp_world_restore(p->world, image->snapshot);
+    assert(result == IVP_OK);
+    (void)result;
+#endif
     ivp_result_t st = ivp_memory_region_import(p->region, image->info,
                                                workspace->staged_bytes, image->size);
     assert(st == IVP_OK);
@@ -357,17 +381,30 @@ void nmo_ivp_image_destroy(nmo_ivp_image_t *image) {
         return;
     for (size_t i = 0; i < image->shape_count; ++i)
         nmo_ivp_release_shape(image->shapes[i]);
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (image->snapshot) ivp_world_snapshot_release(image->snapshot);
+#endif
     nmo_region_patch_free(&image->patch);
     free(image->bytes);
     free(image);
 }
 
+#ifdef NMO_IVP_HANDLE_WORLD
+ivp_world_snapshot_t *nmo_ivp_image_share_dynamics(const nmo_ivp_image_t *image) {
+    if (!image || !image->snapshot || !ivp_world_snapshot_is_portable(image->snapshot)) return NULL;
+    return ivp_world_snapshot_retain(image->snapshot);
+}
+
+#endif
 static void *capture_provider(void *provider, const void *root) {
     return capture(provider, root);
 }
 
 static bool provider_ready(const void *provider) {
     const nmo_physics_ivp_t *p = provider;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world) return p->world_open && !p->world_failed;
+#endif
     return p->env != NULL;
 }
 
@@ -384,7 +421,14 @@ static bool contains_shape(const nmo_ivp_image_t *image, size_t count, const nmo
 
 static size_t image_bytes(const void *handle, nmo_engine_checkpoint_stats_t *stats) {
     const nmo_ivp_image_t *image = handle;
+    size_t dynamics_bytes = 0;
     stats->physics_raw_bytes += image->size;
+#ifdef NMO_IVP_HANDLE_WORLD
+    ivp_world_snapshot_stats_t dynamics;
+    ivp_world_snapshot_get_stats(image->snapshot, &dynamics);
+    stats->physics_raw_bytes += dynamics.used_bytes;
+    dynamics_bytes = dynamics.snapshot_own_bytes;
+#endif
     for (size_t i = 0; i < image->shape_count; ++i) {
         const nmo_ivp_shape_t *shape = image->shapes[i];
         if ((image->root &&
@@ -399,7 +443,7 @@ static size_t image_bytes(const void *handle, nmo_engine_checkpoint_stats_t *sta
             stats->geometry_bytes +=
                 nmo_platform_aligned_heap_bytes(shape->name, strlen(shape->name) + 1, 1);
     }
-    return nmo_platform_heap_bytes(image, sizeof(*image) +
+    return dynamics_bytes + nmo_platform_heap_bytes(image, sizeof(*image) +
                                               image->shape_capacity * sizeof(*image->shapes)) +
            nmo_platform_heap_bytes(image->bytes, image->size) +
            nmo_region_patch_bytes(&image->patch);
@@ -408,6 +452,9 @@ static size_t image_bytes(const void *handle, nmo_engine_checkpoint_stats_t *sta
 static bool matches_provider(const void *provider, const void *handle) {
     const nmo_physics_ivp_t *p = provider;
     const nmo_ivp_image_t *image = handle;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (!ivp_world_matches_snapshot(p->world, image->snapshot)) return false;
+#endif
     if (ivp_memory_region_used(p->region) != image->size)
         return false;
     nmo_checkpoint_buffer_t check = {0}, lines = {0};
@@ -440,7 +487,11 @@ static void destroy_provider_image(void *image) {
 static size_t workspace_bytes(const void *provider) {
     const nmo_physics_ivp_t *p = provider;
     const struct nmo_ivp_workspace *workspace = p->workspace;
-    return nmo_platform_heap_bytes(workspace, sizeof(*workspace)) +
+    size_t dynamics = 0;
+#if defined(NMO_IVP_HANDLE_WORLD) && defined(IVP_WORLD_PREPARED_CACHE)
+    dynamics = ivp_world_restore_workspace_bytes(p->world);
+#endif
+    return dynamics + nmo_platform_heap_bytes(workspace, sizeof(*workspace)) +
            nmo_platform_heap_bytes(workspace->decoded.data, workspace->decoded.capacity) +
            nmo_platform_heap_bytes(workspace->lines.data, workspace->lines.capacity) +
            nmo_platform_heap_bytes(workspace->encode_scratch.data,

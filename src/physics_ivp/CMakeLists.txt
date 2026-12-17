@@ -34,6 +34,11 @@ if(NMO_ENABLE_CHECKPOINTS)
 endif()
 # libnmo owns this option when it embeds libivp, including reconfigured build trees.
 set(IVP_ENABLE_CHECKPOINTS ${NMO_ENABLE_CHECKPOINTS})
+if(NMO_ENABLE_CHECKPOINTS)
+    # Share the existing checkpoint codec with optional libivp compact pages.
+    set(IVP_WORLD_LZ4_TARGET nmo_lz4_objects)
+    target_include_directories(nmo_lz4_objects INTERFACE "${PROJECT_SOURCE_DIR}/deps/lz4")
+endif()
 add_subdirectory("${NMO_IVP_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/libivp" EXCLUDE_FROM_ALL)
 # libnmo consumers treat the libivp headers as external.
 set_property(TARGET ivp APPEND PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES
@@ -84,6 +89,11 @@ nmo_check_ivp_optional_counter()
 add_library(nmo_physics_ivp STATIC "${CMAKE_CURRENT_SOURCE_DIR}/physics_ivp.c")
 if(NMO_ENABLE_CHECKPOINTS)
     target_sources(nmo_physics_ivp PRIVATE checkpoint.c geometry_cache.c)
+    option(NMO_IVP_HANDLE_WORLD "Use libivp handle worlds for checkpoint engines (experimental)" OFF)
+    if(NMO_IVP_HANDLE_WORLD)
+        target_sources(nmo_physics_ivp PRIVATE handle_world.c)
+        target_compile_definitions(nmo_physics_ivp PRIVATE NMO_IVP_HANDLE_WORLD=1)
+    endif()
     option(NMO_IVP_QBVH "Accelerate multi-ledge surfaces in IVP checkpoint worlds" OFF)
     if(NMO_IVP_QBVH)
         if(NOT EXISTS "${NMO_IVP_SOURCE_DIR}/include/ivp/geometry/ivp_qbvh.h")

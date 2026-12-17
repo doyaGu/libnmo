@@ -6,6 +6,10 @@
 void nmo_ivp_geometry_bind_qbvh(nmo_ivp_shape_t *shape);
 #endif
 
+#ifdef NMO_IVP_HANDLE_WORLD
+ivp_shape_t *nmo_ivp_retain_polygon(nmo_ivp_shape_t *shape);
+#endif
+
 /* Intern the completed, relocatable IVP blob. The local surface manager and all
  * dynamic state remain world-owned. On failure the input stays with the caller. */
 struct nmo_ivp_geometry_entry;

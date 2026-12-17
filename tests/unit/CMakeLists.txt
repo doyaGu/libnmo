@@ -635,6 +635,11 @@ if(TARGET nmo_engine)
 
     if(TARGET nmo_physics_ivp)
         add_unit_test(test_physics_ivp)
+        if(NMO_ENABLE_CHECKPOINTS AND NMO_IVP_HANDLE_WORLD AND NOT EMSCRIPTEN)
+            add_unit_test(test_physics_ivp_world)
+            target_link_libraries(test_physics_ivp_world PRIVATE nmo_physics_ivp ivp)
+            target_compile_definitions(test_physics_ivp_world PRIVATE NMO_IVP_HANDLE_WORLD=1)
+        endif()
         target_link_libraries(test_physics_ivp PRIVATE nmo_physics_ivp ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit)
         # Compiles the provider in itself (its body records from a pool), so links libivp directly
         add_unit_test(test_physics_ivp_order)

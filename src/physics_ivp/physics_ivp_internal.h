@@ -6,6 +6,9 @@
 
 #ifdef NMO_HAS_CHECKPOINTS
 #include <ivp/base/ivp_memory_region.h>
+#ifdef NMO_IVP_HANDLE_WORLD
+#include <ivp/dynamics/ivp_world.h>
+#endif
 #endif
 #include <ivp/controllers/ivp_actuator_spring.h>
 #include <ivp/controllers/ivp_constraint.h>
@@ -31,6 +34,9 @@ typedef struct ivp_body {
     char *name; /* IVP borrows this from the body, independently of scene renames. */
     ivp_collision_listener_t listener;
     bool listening;
+#ifdef NMO_IVP_HANDLE_WORLD
+    ivp_body_h_t handle;
+#endif
 } ivp_body_t;
 
 /* Immutable mesh or compound-ball geometry, pinned by live bodies, cache entries and images. */
@@ -38,6 +44,9 @@ typedef struct nmo_ivp_shape {
     size_t references;
 #ifdef NMO_HAS_CHECKPOINTS
     size_t surface_bytes;
+#ifdef NMO_IVP_HANDLE_WORLD
+    ivp_shape_t *native;
+#endif
 #endif
     nmo_allocator_t allocator;
     char *name;
@@ -70,6 +79,9 @@ typedef struct ivp_joint {
     ivp_vec3r_t force_ws;
     ivp_controller_handle_t controller;
     bool alive;
+#ifdef NMO_IVP_HANDLE_WORLD
+    ivp_joint_h_t handle;
+#endif
 } ivp_joint_t;
 
 struct nmo_physics_ivp {
@@ -80,6 +92,18 @@ struct nmo_physics_ivp {
 #ifdef NMO_HAS_CHECKPOINTS
     /* Net geometry-builder allocations, including the raw aligned-allocation header.
      * Checkpoint worlds use the system heap for geometry and the IVP region for dynamics. */
+#ifdef NMO_IVP_HANDLE_WORLD
+    /* Stable host resources. Only the typed handles and their CK bindings
+       roll back with the adapter. Dynamics roll back via ivp_world_restore. */
+    ivp_world_t *world;
+    ivp_world_snapshot_t *empty;
+    bool world_open, world_failed, in_event;
+    ivp_time_t event_time;
+    ivp_body_t **by_slot;
+    size_t slot_count, slot_capacity;
+    ivp_body_h_t *awake;
+    size_t awake_capacity;
+#endif
     size_t builder_bytes;
     ivp_memory_region_t *region;
     struct nmo_ivp_workspace *workspace; /* external to the restored region */
@@ -106,6 +130,18 @@ struct nmo_physics_ivp {
 #endif
 
 enum { IVP_STORAGE_ALIGNMENT = 16 };
+
+#ifdef NMO_IVP_HANDLE_WORLD
+bool nmo_ivp_world_init(nmo_physics_ivp_t *p);
+void nmo_ivp_world_dispose(nmo_physics_ivp_t *p);
+void nmo_ivp_world_reset(nmo_physics_ivp_t *p);
+void nmo_ivp_world_drain(nmo_physics_ivp_t *p);
+bool nmo_ivp_world_add(ivp_body_t *body, const ivp_object_template_t *t);
+bool nmo_ivp_world_join(nmo_physics_ivp_t *p, ivp_joint_t *joint,
+                        const nmo_engine_physics_constraint_t *c, ivp_body_t *a, ivp_body_t *b);
+void nmo_ivp_world_publish(nmo_physics_ivp_t *p);
+void nmo_ivp_publish_pose(ivp_body_t *body, const ivp_transform_r_t *m);
+#endif
 
 void nmo_ivp_release_shape(nmo_ivp_shape_t *shape);
 

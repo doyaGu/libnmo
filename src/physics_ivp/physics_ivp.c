@@ -50,6 +50,26 @@ size_t nmo_physics_ivp_body_count(const nmo_physics_ivp_t *p)
 static inline void read_body(const ivp_body_t *body, nmo_physics_ivp_body_state_t *out)
 {
     const ivp_object_t *object = body->object;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (body->owner->world) {
+        ivp_world_body_state_t state;
+        *out = (nmo_physics_ivp_body_state_t){.entity = body->entity};
+        if (ivp_world_body_get_state(body->owner->world, body->handle, &state) != IVP_OK) return;
+        out->present = true;
+        out->fixed = state.unmovable;
+        out->movement = (uint32_t)state.movement_state;
+        out->orientation[0] = state.orientation.x;
+        out->orientation[1] = state.orientation.y;
+        out->orientation[2] = state.orientation.z;
+        out->orientation[3] = state.orientation.w;
+        for (int i = 0; i < 3; ++i) {
+            out->position[i] = state.position.k[i];
+            out->velocity[i] = state.linear_velocity.k[i];
+            out->angular_velocity[i] = state.angular_velocity.k[i];
+        }
+        return;
+    }
+#endif
     out->entity = body->entity;
     out->present = object != NULL;
     if (object != NULL) {
@@ -97,6 +117,19 @@ bool nmo_physics_ivp_diagnostic(const nmo_physics_ivp_t *p, nmo_physics_ivp_diag
 {
     if (p == NULL || out == NULL) return false;
     *out = (nmo_physics_ivp_diagnostic_t){0};
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world) {
+        if (!p->world_open) return true;
+        out->has_env = true;
+        double time = ivp_world_time(p->world), next = ivp_world_next_psi_time(p->world);
+        memcpy(&out->time_bits, &time, sizeof(time));
+        memcpy(&out->next_psi_time_bits, &next, sizeof(next));
+        out->movement_check_countdown = ivp_world_movement_check_countdown(p->world);
+        out->joint_count = (uint32_t)ivp_world_joint_count(p->world);
+        out->liquid_count = (uint32_t)ivp_world_liquid_count(p->world);
+        return !p->world_failed;
+    }
+#endif
     if (p->env != NULL) {
         out->has_env = true;
         double now = ivp_environment_get_time(p->env);
@@ -170,6 +203,9 @@ static void free_surface_bytes(void *data, size_t size, void *ctx)
 void nmo_ivp_release_shape(nmo_ivp_shape_t *shape)
 {
     if (!shape || --shape->references != 0) return;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (shape->native) ivp_shape_release(shape->native);
+#endif
     nmo_allocator_t allocator = shape->allocator;
     const ivp_allocator_t release = {.free = free_surface_bytes, .ctx = &allocator};
 #ifdef NMO_HAS_CHECKPOINTS
@@ -505,8 +541,12 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
     *out_handle = NULL;
-    ivp_environment_t *env = environment(p);
-    if (env == NULL) return NMO_ERR_NOMEM;
+    ivp_environment_t *env = NULL;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world) p->world_open = true;
+    else
+#endif
+    if (!(env = environment(p))) return NMO_ERR_NOMEM;
     ivp_body_t *body = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(*body), IVP_STORAGE_ALIGNMENT);
     if (body == NULL) return NMO_ERR_NOMEM;
     if (!nmo_reserve_items(p->allocator, (void **)&p->bodies, p->body_count, &p->body_capacity,
@@ -576,14 +616,26 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
     t.client_data = body;
     t.enable_collision_detection = desc->enable_collision;
     t.start_in_simulation = false;
-    body->object = ivp_environment_create_object(env, &t, surman);
-    if (body->object == NULL) {
+    bool created;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world) created = nmo_ivp_world_add(body, &t);
+    else
+#endif
+    {
+        body->object = ivp_environment_create_object(env, &t, surman);
+        created = body->object != NULL;
+    }
+    if (!created) {
         if (p->shape_count > previous_shapes) nmo_ivp_release_shape(p->shapes[--p->shape_count]);
         free_body(body);
         return NMO_ERR_INVALID_ARGUMENT;
     }
     p->bodies[p->body_count++] = body;
     if (!desc->start_frozen) {
+#ifdef NMO_IVP_HANDLE_WORLD
+        if (p->world) ivp_world_body_ensure_in_simulation(p->world, body->handle);
+        else
+#endif
         ivp_object_ensure_in_simulation(body->object);
     }
     *out_handle = body;
@@ -592,6 +644,16 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
 
 static void retire_body_object(nmo_physics_ivp_t *p, ivp_body_t *body)
 {
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world && ivp_body_h_is_valid(body->handle)) {
+        p->by_slot[body->handle.slot] = NULL;
+        ivp_world_body_set_listen_collisions(p->world, body->handle, false);
+        ivp_world_destroy_body(p->world, body->handle);
+        body->handle = ivp_body_invalid();
+        nmo_ivp_world_drain(p);
+        return;
+    }
+#endif
     if (body->object != NULL && p->env != NULL) {
         if (body->listening) {
             ivp_object_remove_collision_listener(body->object, &body->listener);
@@ -664,6 +726,12 @@ static nmo_status_t create_constraint(void *user_data, const nmo_engine_physics_
     *out_handle = NULL;
     ivp_body_t *a = (ivp_body_t *)object1, *b = (ivp_body_t *)object2;
     bool force = c->kind == NMO_ENGINE_PHYSICS_FORCE;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world) {
+        if (!a || !ivp_world_body_is_alive(p->world, a->handle) ||
+            (!force && (!b || !ivp_world_body_is_alive(p->world, b->handle)))) return NMO_ERR_INVALID_ARGUMENT;
+    } else
+#endif
     if (p->env == NULL || a == NULL || a->object == NULL || (!force && (b == NULL || b->object == NULL))) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
@@ -677,6 +745,15 @@ static nmo_status_t create_constraint(void *user_data, const nmo_engine_physics_
         return NMO_ERR_NOMEM;
     }
     joint->kind = c->kind;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world) {
+        if (!nmo_ivp_world_join(p, joint, c, a, b)) {
+            nmo_free(p->allocator, joint);
+            return NMO_ERR_INVALID_ARGUMENT;
+        }
+        goto publish;
+    }
+#endif
     ivp_vec3r_t anchor = vec(c->anchor), axis = vec(c->axis);
     if (c->kind == NMO_ENGINE_PHYSICS_SPRING) {
         /* PhysicsSpringCall: anchors in world space, absolute values */
@@ -742,6 +819,9 @@ static nmo_status_t create_constraint(void *user_data, const nmo_engine_physics_
         nmo_free(p->allocator, joint);
         return NMO_ERR_INVALID_ARGUMENT;
     }
+#ifdef NMO_IVP_HANDLE_WORLD
+publish:
+#endif
     p->joints[p->joint_count++] = joint;
     joint->alive = true;
     *out_handle = joint;
@@ -755,6 +835,9 @@ static void destroy_constraint(void *user_data, void *handle)
     if (joint == NULL) {
         return;
     }
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (joint->alive && p->world) ivp_world_destroy_joint(p->world, joint->handle);
+#endif
     if (joint->alive && p->env != NULL) {
         ivp_environment_remove_controller(p->env, joint->controller);
     }
@@ -771,6 +854,14 @@ static void destroy_constraint(void *user_data, void *handle)
 /* async_push_object_ws */
 static void push(void *user_data, void *object, const float position[3], const float impulse[3])
 {
+#ifdef NMO_IVP_HANDLE_WORLD
+    nmo_physics_ivp_t *p = user_data;
+    if (p->world && object) {
+        ivp_vec3r_t at = vec(position), by = vec(impulse);
+        ivp_world_body_apply_impulse_ws(p->world, ((ivp_body_t *)object)->handle, &at, &by);
+        return;
+    }
+#endif
     ivp_body_t *body = (ivp_body_t *)object;
     (void)user_data;
     if (body != NULL && body->object != NULL) {
@@ -783,11 +874,18 @@ static bool read_core_pose(void *user_data, void *object, nmo_engine_physics_cor
 {
     nmo_physics_ivp_t *p = user_data;
     const ivp_body_t *body = object;
-    if (body == NULL || body->object == NULL || p->env == NULL) return false;
-
+    if (!body) return false;
     ivp_transform_r_t core_pose;
-    ivp_core_calc_at_matrix(ivp_object_get_core(body->object),
-                            ivp_environment_get_time(p->env), &core_pose);
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world) {
+        if (ivp_world_body_get_core_transform_at(p->world, body->handle, &core_pose) != IVP_OK) return false;
+    } else
+#endif
+    {
+        if (body->object == NULL || p->env == NULL) return false;
+        ivp_core_calc_at_matrix(ivp_object_get_core(body->object),
+                                ivp_environment_get_time(p->env), &core_pose);
+    }
     for (int i = 0; i < 3; i++) {
         out->center_of_mass[i] = core_pose.pos.k[i];
         for (int j = 0; j < 3; j++) out->axes[i][j] = core_pose.rot.rows[j].k[i];
@@ -797,16 +895,27 @@ static bool read_core_pose(void *user_data, void *object, nmo_engine_physics_cor
 
 static void push_core_impulse(ivp_body_t *body, const float point_core[3], const ivp_vec3r_t *world)
 {
-    ivp_core_t *core = ivp_object_get_core(body->object);
-    /* NeMo2 projects the double-precision impulse through the simulated
-     * object's rotation before storing either direction as a float. */
+    /* Keep the projection in this translation unit. libivp and the CK
+       adapter need not have identical FP contraction settings. */
     ivp_transform_r_t object_to_world;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (body->owner->world) {
+        if (ivp_world_body_get_transform_at(body->owner->world, body->handle,
+                                            &object_to_world) != IVP_OK) return;
+    } else
+#endif
     ivp_object_get_m_world_f_object_AT(body->object, &object_to_world);
     ivp_vec3r_t object_direction;
     ivp_transform_inv_dir(&object_direction, &object_to_world, world);
     const ivp_vec3f_t point = ivp_vec3f(point_core[0], point_core[1], point_core[2]);
     const ivp_vec3f_t local = ivp_vec3f_from_r(&object_direction), rounded_world = ivp_vec3f_from_r(world);
-    ivp_core_async_push_core(core, &point, &local, &rounded_world);
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (body->owner->world) {
+        ivp_world_body_apply_impulse_core(body->owner->world, body->handle, &point, &local, &rounded_world);
+        return;
+    }
+#endif
+    ivp_core_async_push_core(ivp_object_get_core(body->object), &point, &local, &rounded_world);
 }
 
 static void push_core(void *user_data, void *object, const float position_core[3],
@@ -815,7 +924,11 @@ static void push_core(void *user_data, void *object, const float position_core[3
     (void)user_data;
     (void)impulse_core;
     ivp_body_t *body = object;
-    if (body == NULL || body->object == NULL) return;
+    if (!body) return;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (!body->owner->world)
+#endif
+    if (!body->object) return;
     const ivp_vec3r_t world = vec(impulse_world);
     push_core_impulse(body, position_core, &world);
 }
@@ -824,7 +937,11 @@ static void apply_impulse(void *user_data, void *object, const nmo_engine_physic
 {
     (void)user_data;
     ivp_body_t *body = object;
-    if (body == NULL || body->object == NULL) return;
+    if (!body) return;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (!body->owner->world)
+#endif
+    if (!body->object) return;
     const double *dir = impulse->world_direction;
     ivp_vec3r_t world = ivp_vec3r(dir[0], dir[1], dir[2]);
     if (ivp_vec3r_dot(&world, &world) <= 0.0001f) world = ivp_vec3r(1, 0, 0);
@@ -834,12 +951,25 @@ static void apply_impulse(void *user_data, void *object, const nmo_engine_physic
         push_core_impulse(body, impulse->point, &world);
     } else {
         const ivp_vec3r_t point = vec(impulse->point);
+#ifdef NMO_IVP_HANDLE_WORLD
+        if (body->owner->world) {
+            ivp_world_body_apply_impulse_ws(body->owner->world, body->handle, &point, &world);
+            return;
+        }
+#endif
         ivp_object_async_push_ws(body->object, &point, &world);
     }
 }
 
 static void wake_up(void *user_data, void *object)
 {
+#ifdef NMO_IVP_HANDLE_WORLD
+    nmo_physics_ivp_t *p = user_data;
+    if (p->world && object) {
+        ivp_world_body_ensure_in_simulation(p->world, ((ivp_body_t *)object)->handle);
+        return;
+    }
+#endif
     ivp_body_t *body = (ivp_body_t *)object;
     (void)user_data;
     if (body != NULL && body->object != NULL) {
@@ -851,6 +981,9 @@ static void set_gravity(void *user_data, const float gravity[3])
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
     p->gravity = vec(gravity);
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world) ivp_world_set_gravity(p->world, &p->gravity);
+#endif
     if (p->env != NULL) {
         ivp_environment_set_gravity(p->env, &p->gravity);
     }
@@ -905,6 +1038,13 @@ static void heard_contact_ended(void *ctx, const ivp_friction_event_t *event)
 /* add_listener_collision (pre collision and friction) / remove_listener_collision */
 static void listen_object(void *user_data, void *object, bool on)
 {
+#ifdef NMO_IVP_HANDLE_WORLD
+    nmo_physics_ivp_t *p = user_data;
+    if (p->world && object) {
+        ivp_world_body_set_listen_collisions(p->world, ((ivp_body_t *)object)->handle, on);
+        return;
+    }
+#endif
     ivp_body_t *body = (ivp_body_t *)object;
     (void)user_data;
     if (body == NULL || body->object == NULL || body->listening == on) {
@@ -929,6 +1069,9 @@ static void listen_object(void *user_data, void *object, bool on)
 static double now(void *user_data)
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world) return (double)(p->in_event ? p->event_time : ivp_world_time(p->world));
+#endif
     return p->env != NULL ? (double)ivp_environment_get_time(p->env) : 0.0;
 }
 
@@ -978,7 +1121,51 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
     ivp_body_t *body = (ivp_body_t *)object;
-    if (p == NULL || p->env == NULL || body == NULL || body->object == NULL || b == NULL) {
+    if (!p || !body || !b) return NMO_ERR_INVALID_ARGUMENT;
+    /* IVP_U_Float_Hesse::calc_hesse and normize, in its float and double steps */
+    const float *p0 = b->surface[0], *p1 = b->surface[1], *p2 = b->surface[2];
+    double a[3], e[3];
+    for (int k = 0; k < 3; k++) {
+        a[k] = (double)p1[k] - p0[k];
+        e[k] = (double)p2[k] - p0[k];
+    }
+    float n[3] = {(float)(e[1] * a[2] - a[1] * e[2]), (float)(e[2] * a[0] - a[2] * e[0]),
+                  (float)(e[0] * a[1] - a[0] * e[1])};
+    float hesse = (float)-((double)n[0] * p0[0] + (double)n[1] * p0[1] + (double)n[2] * p0[2]);
+    double length = sqrt((double)n[0] * n[0] + (double)n[1] * n[1] + (double)n[2] * n[2]);
+    if (length < 1e-12) {
+        n[0] = n[1] = n[2] = 0.0f;
+        hesse = 0.0f;
+    } else {
+        double inv = 1.0 / length;
+        for (int k = 0; k < 3; k++) {
+            n[k] = (float)(n[k] * inv);
+        }
+        hesse = (float)(hesse * inv);
+    }
+    /* libivp's plane: the normal out of the liquid, normal . x = height on it */
+    ivp_vec3r_t out_normal = ivp_vec3r(-n[0], -n[1], -n[2]);
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world) {
+        ivp_liquid_desc_t desc;
+        ivp_liquid_desc_init(&desc, hesse, b->density);
+        desc.phantom_body = body->handle;
+        desc.surface_normal = out_normal;
+        desc.linear_drag = b->damp_factor;
+        desc.friction_damp_factor = b->friction_factor;
+        desc.angular_drag = 0.01f;
+        desc.viscosity_factor = b->viscosity;
+        desc.torque_factor = b->torque_factor;
+        desc.viscosity_input_factor = b->suction_factor;
+        desc.flow_velocity = vec(b->current);
+        ivp_result_t result;
+        ivp_world_create_liquid(p->world, &desc, &result);
+        nmo_ivp_world_drain(p);
+        return result == IVP_OK ? NMO_OK :
+            (result == IVP_ERR_OUT_OF_MEMORY ? NMO_ERR_NOMEM : NMO_ERR_INVALID_ARGUMENT);
+    }
+#endif
+    if (p->env == NULL || body->object == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     ivp_liquid_t *liquid = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(*liquid), IVP_STORAGE_ALIGNMENT);
@@ -1011,29 +1198,6 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
     if (intruding_cores == NULL) {
         return fail_buoyancy_after_phantom(p, body, new_phantom, liquid, t, NMO_ERR_INVALID_STATE);
     }
-    /* IVP_U_Float_Hesse::calc_hesse and normize, in its float and double steps */
-    const float *p0 = b->surface[0], *p1 = b->surface[1], *p2 = b->surface[2];
-    double a[3], e[3];
-    for (int k = 0; k < 3; k++) {
-        a[k] = (double)p1[k] - p0[k];
-        e[k] = (double)p2[k] - p0[k];
-    }
-    float n[3] = {(float)(e[1] * a[2] - a[1] * e[2]), (float)(e[2] * a[0] - a[2] * e[0]),
-                  (float)(e[0] * a[1] - a[0] * e[1])};
-    float hesse = (float)-((double)n[0] * p0[0] + (double)n[1] * p0[1] + (double)n[2] * p0[2]);
-    double length = sqrt((double)n[0] * n[0] + (double)n[1] * n[1] + (double)n[2] * n[2]);
-    if (length < 1e-12) {
-        n[0] = n[1] = n[2] = 0.0f;
-        hesse = 0.0f;
-    } else {
-        double inv = 1.0 / length;
-        for (int k = 0; k < 3; k++) {
-            n[k] = (float)(n[k] * inv);
-        }
-        hesse = (float)(hesse * inv);
-    }
-    /* libivp's plane: the normal out of the liquid, normal . x = height on it */
-    ivp_vec3r_t out_normal = ivp_vec3r(-n[0], -n[1], -n[2]);
     ivp_liquid_surface_simple_init_plane(&liquid->surface, &out_normal, hesse, b->density);
     liquid->surface.flow_velocity = vec(b->current);
     ivp_buoyancy_init_plane(t, &out_normal, hesse, b->density);
@@ -1093,6 +1257,12 @@ static void drop_liquids(nmo_physics_ivp_t *p)
 /* The environment's objects and controllers gone (their handles stay, inert) */
 static void drop_environment(nmo_physics_ivp_t *p)
 {
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (p->world) {
+        nmo_ivp_world_reset(p);
+        return;
+    }
+#endif
     while (p->last_awake != NULL) remove_awake_body(p->last_awake);
     for (size_t i = 0; i < p->joint_count; i++) {
         p->joints[i]->alive = false;
@@ -1118,6 +1288,13 @@ static void close_world(void *user_data)
 
 static void open_world(void *user_data)
 {
+#ifdef NMO_IVP_HANDLE_WORLD
+    nmo_physics_ivp_t *p = user_data;
+    if (p->world) {
+        p->world_open = true;
+        return;
+    }
+#endif
     environment(user_data);
 }
 
@@ -1133,14 +1310,48 @@ static void delete_surfaces(void *user_data)
 
 static void advance_world(void *user_data, nmo_engine_t *engine, float seconds)
 {
+#ifdef NMO_IVP_HANDLE_WORLD
+    nmo_physics_ivp_t *p = user_data;
+    if (p->world) {
+        p->world_open = true;
+        if (ivp_world_step_dtime(p->world, seconds) != IVP_OK) p->world_failed = true;
+        nmo_ivp_world_drain(p);
+        return;
+    }
+#endif
     (void)engine;
     ivp_environment_t *env = environment(user_data);
     if (env != NULL) ivp_environment_simulate_dtime(env, seconds);
 }
 
+#ifndef NMO_IVP_HANDLE_WORLD
+static
+#endif
+void nmo_ivp_publish_pose(ivp_body_t *body, const ivp_transform_r_t *m)
+{
+    float world[16] = {0};
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) {
+            world[c * 4 + r] = (float)m->rot.rows[r].k[c] * body->world_scale[c];
+        }
+    }
+    world[12] = (float)m->pos.k[0];
+    world[13] = (float)m->pos.k[1];
+    world[14] = (float)m->pos.k[2];
+    world[15] = 1.0f;
+    nmo_engine_set_entity_world_matrix(body->owner->engine, body->entity, world, false);
+}
+
 /* The manager processes contact delays before publishing in reverse revival order. */
 static void publish_poses(void *user_data, nmo_engine_t *engine)
 {
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (((nmo_physics_ivp_t *)user_data)->world) {
+        nmo_ivp_world_publish(user_data);
+        return;
+    }
+#endif
+    (void)engine;
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
     if (p->env == NULL) {
         return;
@@ -1152,17 +1363,7 @@ static void publish_poses(void *user_data, nmo_engine_t *engine)
         }
         ivp_transform_r_t m;
         ivp_object_get_m_world_f_object_AT(object, &m);
-        float world[16] = {0};
-        for (int r = 0; r < 3; r++) {
-            for (int c = 0; c < 3; c++) {
-                world[c * 4 + r] = (float)m.rot.rows[r].k[c] * body->world_scale[c];
-            }
-        }
-        world[12] = (float)m.pos.k[0];
-        world[13] = (float)m.pos.k[1];
-        world[14] = (float)m.pos.k[2];
-        world[15] = 1.0f;
-        nmo_engine_set_entity_world_matrix(engine, body->entity, world, false);
+        nmo_ivp_publish_pose(body, &m);
     }
 }
 
@@ -1170,6 +1371,9 @@ static void free_adapter(nmo_physics_ivp_t *p)
 {
 #ifdef NMO_HAS_CHECKPOINTS
     if (p->region) {
+#ifdef NMO_IVP_HANDLE_WORLD
+        nmo_ivp_world_dispose(p);
+#endif
         nmo_ivp_region_adapter_destroy(p);
         return;
     }
@@ -1191,6 +1395,12 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
         initialize_adapter(p, engine);
         p->allocator = &p->region_allocator;
         p->host = nmo_allocator_default();
+#ifdef NMO_IVP_HANDLE_WORLD
+        if (!nmo_ivp_world_init(p)) {
+            free_adapter(p);
+            return NMO_ERR_NOMEM;
+        }
+#endif
     } else
 #endif
     {

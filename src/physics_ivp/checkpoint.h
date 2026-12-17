@@ -11,6 +11,13 @@ nmo_ivp_image_t *nmo_ivp_capture(const nmo_physics_ivp_t *physics);
 bool nmo_ivp_restore(nmo_physics_ivp_t *physics, const nmo_ivp_image_t *image);
 void nmo_ivp_image_destroy(nmo_ivp_image_t *image);
 
+#ifdef NMO_IVP_HANDLE_WORLD
+#include <ivp/dynamics/ivp_world.h>
+/* Only the retained dynamics can travel. The image and all CK proxy
+ * bindings must remain on their owning thread. */
+ivp_world_snapshot_t *nmo_ivp_image_share_dynamics(const nmo_ivp_image_t *image);
+#endif
+
 void nmo_ivp_region_adapter_destroy(nmo_physics_ivp_t *physics);
 struct nmo_engine_checkpoint_provider;
 extern const struct nmo_engine_checkpoint_provider nmo_ivp_checkpoint_ops;
