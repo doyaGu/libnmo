@@ -208,6 +208,11 @@ list(TRANSFORM NMO_ENGINE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 # src/region: the fixed-address storage the engine's world lives in and the
 # checkpoint images of it, which the IVP adapter's images reuse the patches of.
 if(NMO_ENABLE_CHECKPOINTS)
+    option(NMO_COW_ENABLED "Enable cross-thread graph hot-page forks (experimental)" OFF)
+    if(NMO_COW_ENABLED)
+        target_compile_definitions(nmo PUBLIC NMO_COW_ENABLED=1)
+        list(APPEND NMO_ENGINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/kernel/graph/graph_snapshot.c")
+    endif()
     list(APPEND NMO_ENGINE_SOURCES
         "${PROJECT_SOURCE_DIR}/src/region/memory_region.c"
         "${PROJECT_SOURCE_DIR}/src/region/region_patch.c"

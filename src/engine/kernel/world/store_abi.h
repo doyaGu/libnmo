@@ -35,7 +35,11 @@ bool eng_paged_reserve(nmo_engine_t *engine, eng_paged_table_t *tbl, size_t coun
                        uint16_t elem_size, uint16_t page_shift);
 void eng_paged_destroy(nmo_engine_t *engine, eng_paged_table_t *tbl);
 
-/* A snapshot owns the old page until at least the end of the calling frame. */
+#ifdef NMO_COW_ENABLED
+void *eng_shared_page_new(const void *data, size_t bytes);
+bool eng_shared_page_retain(void *data);
+void eng_shared_page_release(void *data);
+#endif
 void *eng_paged_cow_clone_page(nmo_engine_t *engine, eng_paged_table_t *tbl, uint32_t page_idx);
 
 static inline const void *eng_paged_at_ro(const eng_paged_table_t *tbl, uint32_t idx,

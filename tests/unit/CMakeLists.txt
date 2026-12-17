@@ -109,6 +109,10 @@ set_tests_properties(test_allocator PROPERTIES ENVIRONMENT "ASAN_OPTIONS=allocat
 
 if(NMO_ENABLE_CHECKPOINTS)
     # Region layer: compiled into nmo_engine
+    if(NMO_COW_ENABLED)
+        add_unit_test(test_engine_graph_snapshot)
+        target_link_libraries(test_engine_graph_snapshot PRIVATE nmo_engine)
+    endif()
     add_unit_test(test_memory_region)
     target_link_libraries(test_memory_region PRIVATE nmo_engine)
     if(TARGET yyjson AND NMO_BUILD_TOOLS)
