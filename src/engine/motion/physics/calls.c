@@ -8,9 +8,11 @@
 
 /* A call's kind: a constraint kind, or one of these */
 static void cancel_waiting_calls_on(nmo_engine_t *engine, eng_physics_t *physics,
-                                    eng_physics_call_t *call, nmo_object_id_t entity)
+                                    eng_blob_h cursor, nmo_object_id_t entity)
 {
-    for (; call != NULL; call = call->next) {
+    while (cursor.value) {
+        eng_physics_call_t *call = eng_blob_resolve(engine, cursor);
+        cursor = call->next;
         if (call->cancelled || call->kind == NMO_ENGINE_PHYSICS_REQUEST_WAKE_UP ||
             call->kind == NMO_ENGINE_PHYSICS_REQUEST_DELETE_SURFACES ||
             !nmo_world_has(engine->world, call->behavior)) continue;
@@ -28,7 +30,8 @@ void eng_physics_cancel_calls_on(nmo_engine_t *engine, eng_physics_t *physics, n
 {
     /* In-flight calls may still be using the original provider handles. Waiting
      * calls instead follow the Behavior's current target and Object2. */
-    for (eng_physics_call_t *call = physics->active_call; call != NULL; call = call->next) {
+    for (eng_physics_active_t *a = physics->active_call; a; a = a->previous) {
+        eng_physics_call_t *call = a->call;
         if (call->object1 == entity || call->object2 == entity) call->cancelled = true;
     }
     /* Resolving a pin may run a parameter operation that cancels calls itself. */
@@ -36,7 +39,7 @@ void eng_physics_cancel_calls_on(nmo_engine_t *engine, eng_physics_t *physics, n
     cancel_waiting_calls_on(engine, physics, physics->calls.head, entity);
     cancel_waiting_calls_on(engine, physics, physics->call_batch.head, entity);
     physics->inspecting_calls--;
-    eng_physics_discard_calls(physics);
+    eng_physics_discard_calls(engine, physics);
 }
 
 

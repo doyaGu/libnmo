@@ -50,7 +50,7 @@ typedef struct eng_physics_contacts {
     int32_t node;
     nmo_object_id_t entity;
     float delay_start, delay_end;
-    eng_contact_group_t *groups;
+    eng_blob_h groups;
     int32_t group_count;
     bool alive;
 } eng_physics_contacts_t;
@@ -69,12 +69,19 @@ typedef struct eng_physics_call {
     nmo_object_id_t behavior;
     nmo_object_id_t object1, object2; /* endpoints observed by the latest attempt */
     bool cancelled;
-    struct eng_physics_call *next;
+    eng_blob_h next;
 } eng_physics_call_t;
 
 typedef struct eng_physics_calls {
-    eng_physics_call_t *head, *tail;
+    eng_blob_h head, tail;
 } eng_physics_calls_t;
+
+/* Exists only inside a callback, when checkpoint capture is prohibited.
+ * Never splice stack frames into either persistent retry queue. */
+typedef struct eng_physics_active {
+    eng_physics_call_t *call;
+    struct eng_physics_active *previous;
+} eng_physics_active_t;
 
 typedef enum eng_physics_world_reset {
     ENG_PHYSICS_WORLD_RESET_NONE,
@@ -97,7 +104,7 @@ typedef struct eng_physics {
     nmo_array_t /* eng_physics_object_t */ objects;
     nmo_array_t /* eng_physics_constraint_t */ constraints;
     eng_physics_calls_t calls, call_batch;
-    eng_physics_call_t *active_call; /* stack-owned during immediate calls */
+    eng_physics_active_t *active_call; /* stack-owned during immediate calls */
     unsigned inspecting_calls;
     unsigned provider_callbacks;
     eng_physics_world_reset_t reset_requested;

@@ -149,12 +149,17 @@ static bool call_continuous_contact(nmo_engine_t *engine, eng_physics_call_t *ca
         ? nmo_alloc_zeroed_array(physics->allocator, (size_t)count, sizeof(*groups), 0) : NULL;
     bool listened = physics_listened(engine, target);
     eng_physics_contacts_t *c = NULL;
-    if ((count > 0 && groups == NULL) || !NMO_ARRAY_PUSH(&physics->contacts, physics->allocator, c)) {
+    eng_blob_h handle;
+    if ((count > 0 && groups == NULL) || !eng_blob_bind(engine, groups, &handle)) {
         nmo_free(physics->allocator, groups);
         return true;
     }
+    if (!NMO_ARRAY_PUSH(&physics->contacts, physics->allocator, c)) {
+        eng_blob_drop(engine, handle);
+        return true;
+    }
     *c = (eng_physics_contacts_t){node, target, settings.delay_start, settings.delay_end,
-                                  groups, count, true};
+                                  handle, count, true};
     int32_t *slot = (int32_t *)nmo_engine_block_state(b, sizeof(int32_t));
     if (slot != NULL) {
         *slot = (int32_t)physics->contacts.count;
@@ -311,15 +316,14 @@ static void report_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_obj
         nmo_engine_block_t block = {engine, c->node};
         if (eng_physics_profiled_object(engine, object) < 0) return;
         if (id >= c->group_count) return;
-        eng_contact_group_t *g = &c->groups[id];
         double now = physics_now(engine);
         /* Reading the provider clock may synchronously remove the listened
          * object and free this contact's groups. Reacquire every pointer that
          * came from the physics arrays before observing or updating it. */
         if (engine->shutdown_requested || i >= physics->contacts.count) return;
         c = &NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts)[i];
-        if (!c->alive || c->entity != object || id >= c->group_count || c->groups == NULL) continue;
-        g = &c->groups[id];
+        if (!c->alive || c->entity != object || id >= c->group_count || !c->groups.value) continue;
+        eng_contact_group_t *g = (eng_contact_group_t *)eng_blob_resolve(engine, c->groups) + id;
         if (!started) {
             if (--g->number < 0) {
                 g->number = 0;
@@ -374,7 +378,7 @@ static void contacts_process(nmo_engine_t *engine)
     for (size_t r = physics->records.count; r-- > 0;) {
         eng_contact_record_t record = NMO_ARRAY_DATA(eng_contact_record_t, &physics->records)[r];
         eng_physics_contacts_t *c = &NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts)[record.contacts];
-        eng_contact_group_t *g = &c->groups[record.id];
+        eng_contact_group_t *g = (eng_contact_group_t *)eng_blob_resolve(engine, c->groups) + record.id;
         double elapsed = now - record.time;
         nmo_engine_block_t block = {engine, c->node};
         if (g->active) {
@@ -419,9 +423,10 @@ static void end_contact_outputs(nmo_engine_t *engine, nmo_engine_block_t *b,
                                 eng_physics_contacts_t *contacts)
 {
     const eng_physics_t *physics = eng_physics_of(engine);
+    eng_contact_group_t *groups = eng_blob_resolve(engine, contacts->groups);
     for (int32_t g = 0; g < contacts->group_count; g++) {
-        if (contacts->groups[g].active) {
-            contacts->groups[g].active = false;
+        if (groups[g].active) {
+            groups[g].active = false;
             if (physics->callbacks.activate_output != NULL) {
                 physics->callbacks.activate_output(b, 2 * g + 1);
             }
@@ -440,8 +445,8 @@ static void release_contacts(nmo_engine_t *engine, size_t index, bool pulse_off)
         nmo_engine_block_t block = {engine, contacts->node};
         end_contact_outputs(engine, &block, contacts);
     }
-    nmo_free(physics->allocator, contacts->groups);
-    contacts->groups = NULL;
+    eng_blob_drop(engine, contacts->groups);
+    contacts->groups = (eng_blob_h){0};
     stop_listening_if_unused(engine, contacts->entity);
 }
 
@@ -664,7 +669,7 @@ static void retire_physical_bindings(nmo_engine_t *engine, eng_physics_t *physic
         }
     }
     physics->inspecting_calls--;
-    eng_physics_discard_calls(physics);
+    eng_physics_discard_calls(engine, physics);
 }
 
 void eng_physics_retire_physical_object(nmo_engine_t *engine, eng_physics_t *physics, nmo_object_id_t entity)
@@ -697,7 +702,7 @@ void eng_physics_reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mod
     physics->world_open = false;
     const nmo_engine_physics_provider_t *provider = eng_physics_provider_of(engine);
     const nmo_engine_physics_world_lifecycle_t lifecycle = physics->provider.lifecycle;
-    eng_physics_clear_calls(physics, 0);
+    eng_physics_clear_calls(engine, physics, 0);
     clear_buoyancy_installations(engine, 0);
     for (size_t i = 0; i < physics->constraints.count; i++) {
         clear_world_slot(engine, NMO_ARRAY_DATA(eng_physics_constraint_t, &physics->constraints)[i].node, i);
@@ -722,7 +727,7 @@ void eng_physics_reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mod
             if (target != 0) (void)eng_physics_profiled_object(engine, target);
             end_contact_outputs(engine, &block, contacts);
         }
-        nmo_free(physics->allocator, contacts->groups);
+        eng_blob_drop(engine, contacts->groups);
     }
     physics->listeners.count = 0;
     physics->contacts.count = 0;
@@ -787,10 +792,10 @@ static bool run_pending_call(nmo_engine_t *engine, eng_physics_call_t *call)
 {
     if (!nmo_world_has(engine->world, call->behavior)) return false;
     eng_physics_t *physics = eng_physics_of(engine);
-    call->next = physics->active_call;
-    physics->active_call = call;
+    eng_physics_active_t active = {call, physics->active_call};
+    physics->active_call = &active;
     bool done = call_run(engine, call);
-    physics->active_call = call->next;
+    physics->active_call = active.previous;
     return !done && !call->cancelled && !engine->shutdown_requested &&
            nmo_world_has(engine->world, call->behavior);
 }
@@ -801,40 +806,47 @@ static void physics_call(nmo_engine_block_t *b, int kind)
     nmo_engine_t *engine = nmo_engine_block_engine(b);
     eng_physics_t *physics = eng_physics_of(engine);
     eng_physics_call_t call = {.kind = kind, .node = b->node, .behavior = nmo_engine_block_id(b)};
-    eng_physics_clear_calls(physics, call.behavior);
+    eng_physics_clear_calls(engine, physics, call.behavior);
     const bool retry = run_pending_call(engine, &call);
     finish_resource_releases(engine, physics);
     if (!retry) return;
 
     eng_physics_call_t *kept = nmo_alloc(physics->allocator, sizeof(*kept), 0);
     if (kept == NULL) return;
+    eng_blob_h handle;
+    if (!eng_blob_bind(engine, kept, &handle)) {
+        nmo_free(physics->allocator, kept);
+        return;
+    }
     *kept = call;
     kept->next = physics->calls.head;
-    physics->calls.head = kept;
-    if (physics->calls.tail == NULL) physics->calls.tail = kept;
+    physics->calls.head = handle;
+    if (!physics->calls.tail.value) physics->calls.tail = handle;
 }
 
 static void retry_physics_calls(nmo_engine_t *engine, eng_physics_t *physics)
 {
     physics->call_batch = physics->calls;
     physics->calls = (eng_physics_calls_t){0};
-    while (physics->call_batch.head != NULL && !engine->shutdown_requested) {
-        eng_physics_call_t *call = physics->call_batch.head;
+    while (physics->call_batch.head.value && !engine->shutdown_requested) {
+        eng_blob_h current = physics->call_batch.head;
+        eng_physics_call_t *call = eng_blob_resolve(engine, current);
         physics->call_batch.head = call->next;
-        if (physics->call_batch.head == NULL) physics->call_batch.tail = NULL;
+        if (!physics->call_batch.head.value) physics->call_batch.tail = (eng_blob_h){0};
         const bool retry = run_pending_call(engine, call);
         if (!engine->shutdown_requested) {
             finish_resource_releases(engine, physics);
         }
         if (!retry) {
-            nmo_free(physics->allocator, call);
+            eng_blob_drop(engine, current);
             continue;
         }
         /* Keep retrying in the same order, behind any newly queued calls. */
-        call->next = NULL;
-        if (physics->calls.tail != NULL) physics->calls.tail->next = call;
-        else physics->calls.head = call;
-        physics->calls.tail = call;
+        call->next = (eng_blob_h){0};
+        eng_physics_call_t *tail = eng_blob_resolve(engine, physics->calls.tail);
+        if (tail) tail->next = current;
+        else physics->calls.head = current;
+        physics->calls.tail = current;
     }
 }
 
@@ -1292,8 +1304,8 @@ bool nmo_engine_physics_binding_active(nmo_engine_block_t *block)
 
 void nmo_engine_physics_cancel_request(nmo_engine_block_t *block)
 {
-    eng_physics_clear_calls(eng_physics_of(nmo_engine_block_engine(block)),
-                            nmo_engine_block_id(block));
+    nmo_engine_t *engine = nmo_engine_block_engine(block);
+    eng_physics_clear_calls(engine, eng_physics_of(engine), nmo_engine_block_id(block));
 }
 
 void nmo_engine_physics_request(nmo_engine_block_t *block, nmo_engine_physics_request_t request)
@@ -1360,7 +1372,7 @@ bool nmo_engine_physics_retire_binding(nmo_engine_block_t *b, uint32_t message)
     if (physics->resetting) return false;
     /* A Context reset during simulation cleans up at the deferred PostReset. */
     if (message == NMO_ENGINE_MSG_RESET && engine->resetting && eng_physics_busy(physics)) return false;
-    eng_physics_clear_calls(physics, nmo_engine_block_id(b));
+    eng_physics_clear_calls(engine, physics, nmo_engine_block_id(b));
     return true;
 }
 

@@ -38,42 +38,46 @@ static const eng_manager_desc_t physics_manager = {
 };
 
 
-static void cancel_behavior_calls(eng_physics_call_t *call, nmo_object_id_t behavior)
+static void cancel_behavior_calls(nmo_engine_t *engine, eng_blob_h cursor, nmo_object_id_t behavior)
 {
-    for (; call != NULL; call = call->next) {
+    while (cursor.value) {
+        eng_physics_call_t *call = eng_blob_resolve(engine, cursor);
         if (behavior == 0 || call->behavior == behavior) call->cancelled = true;
+        cursor = call->next;
     }
 }
 
-static void discard_cancelled_calls(eng_physics_t *physics, eng_physics_calls_t *queue)
+static void discard_cancelled_calls(nmo_engine_t *engine, eng_physics_calls_t *queue)
 {
-    eng_physics_call_t **next = &queue->head;
-    queue->tail = NULL;
-    while (*next != NULL) {
-        eng_physics_call_t *call = *next;
+    eng_blob_h *next = &queue->head;
+    queue->tail = (eng_blob_h){0};
+    while (next->value) {
+        eng_blob_h current = *next;
+        eng_physics_call_t *call = eng_blob_resolve(engine, current);
         if (call->cancelled) {
             *next = call->next;
-            nmo_free(physics->allocator, call);
+            eng_blob_drop(engine, current);
         } else {
-            queue->tail = call;
+            queue->tail = current;
             next = &call->next;
         }
     }
 }
 
-void eng_physics_discard_calls(eng_physics_t *physics)
+void eng_physics_discard_calls(nmo_engine_t *engine, eng_physics_t *physics)
 {
     if (physics->inspecting_calls != 0) return;
-    discard_cancelled_calls(physics, &physics->calls);
-    discard_cancelled_calls(physics, &physics->call_batch);
+    discard_cancelled_calls(engine, &physics->calls);
+    discard_cancelled_calls(engine, &physics->call_batch);
 }
 
-void eng_physics_clear_calls(eng_physics_t *physics, nmo_object_id_t behavior)
+void eng_physics_clear_calls(nmo_engine_t *engine, eng_physics_t *physics, nmo_object_id_t behavior)
 {
-    cancel_behavior_calls(physics->active_call, behavior);
-    cancel_behavior_calls(physics->calls.head, behavior);
-    cancel_behavior_calls(physics->call_batch.head, behavior);
-    eng_physics_discard_calls(physics);
+    for (eng_physics_active_t *a = physics->active_call; a; a = a->previous)
+        if (!behavior || a->call->behavior == behavior) a->call->cancelled = true;
+    cancel_behavior_calls(engine, physics->calls.head, behavior);
+    cancel_behavior_calls(engine, physics->call_batch.head, behavior);
+    eng_physics_discard_calls(engine, physics);
 }
 
 void eng_physics_free_object(eng_physics_t *physics, eng_physics_object_t *object)
@@ -102,13 +106,13 @@ static void physics_destroy(nmo_engine_t *engine)
     }
     nmo_array_dispose(&physics->objects);
     nmo_array_dispose(&physics->constraints);
-    eng_physics_clear_calls(physics, 0);
+    eng_physics_clear_calls(engine, physics, 0);
     for (size_t i = 0; i < physics->surfaces.count; i++) {
         nmo_free(physics->allocator, NMO_ARRAY_DATA(char *, &physics->surfaces)[i]);
     }
     nmo_array_dispose(&physics->surfaces);
     for (size_t i = 0; i < physics->contacts.count; i++) {
-        nmo_free(physics->allocator, NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts)[i].groups);
+        eng_blob_drop(engine, NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts)[i].groups);
     }
     nmo_array_dispose(&physics->listeners);
     nmo_array_dispose(&physics->contacts);
@@ -405,7 +409,7 @@ static void physics_manager_sequence_to_be_deleted(nmo_engine_t *engine, void *s
             eng_physics_retire_physical_object(engine, physics, ids[i]);
             continue;
         }
-        eng_physics_clear_calls(physics, ids[i]);
+        eng_physics_clear_calls(engine, physics, ids[i]);
         const eng_node_t *behavior = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node];
         if (behavior->block == NULL) continue;
         nmo_engine_block_callback_fn callback = behavior->block->desc.callback;

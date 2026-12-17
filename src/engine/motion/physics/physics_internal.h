@@ -99,8 +99,8 @@ static inline void eng_physics_set3(float out[3], eng_vector_t v)
     out[2] = v.z;
 }
 
-void eng_physics_discard_calls(eng_physics_t *physics);
-void eng_physics_clear_calls(eng_physics_t *physics, nmo_object_id_t behavior);
+void eng_physics_discard_calls(nmo_engine_t *engine, eng_physics_t *physics);
+void eng_physics_clear_calls(nmo_engine_t *engine, eng_physics_t *physics, nmo_object_id_t behavior);
 void eng_physics_free_object(eng_physics_t *physics, eng_physics_object_t *object);
 int32_t eng_physics_profiled_object(nmo_engine_t *engine, nmo_object_id_t entity);
 
