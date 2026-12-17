@@ -307,9 +307,9 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
                     uint8x16_t d2 = veorq_u8(vld1q_u8(b + 32), t2);
                     uint8x16_t d3 = veorq_u8(vld1q_u8(b + 48), t3);
                     uint8x16_t diff = vorrq_u8(vorrq_u8(d0, d1), vorrq_u8(d2, d3));
-                    if (vmaxvq_u32(vreinterpretq_u32_u8(diff)) != 0) {
-                        lines |= UINT64_C(1) << line;
-                        if (directory) continue;
+                    const bool changed = vmaxvq_u32(vreinterpretq_u32_u8(diff)) != 0;
+                    lines |= (uint64_t)changed << line;
+                    if (!directory && changed) {
                         vst1q_u8(dst, t0);
                         vst1q_u8(dst + 16, t1);
                         vst1q_u8(dst + 32, t2);
