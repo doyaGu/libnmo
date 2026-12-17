@@ -49,6 +49,84 @@ void eng_shared_page_release(void *data)
     }
 }
 
+struct eng_page_view {
+    eng_page_view_t *next;
+    eng_paged_table_t *table;
+    void **local;
+    uint32_t count;
+    void *pages[]; /* followed by one flag per page */
+};
+
+static uint8_t *view_flags(eng_page_view_t *v)
+{
+    return (uint8_t *)(v->pages + v->count);
+}
+
+bool eng_page_view_stage(eng_page_view_t **views, eng_paged_table_t *table,
+                         uint32_t page, void *shared)
+{
+    if (page >= table->page_count || table->page_shared) return false;
+    eng_page_view_t *v = *views;
+    while (v && v->table != table) v = v->next;
+    if (!v) {
+        nmo_allocator_t heap = nmo_allocator_default();
+        size_t n = table->page_count;
+        if (n > (SIZE_MAX - sizeof(*v)) / (sizeof(void *) + 1)) return false;
+        v = nmo_alloc(&heap, sizeof(*v) + n * (sizeof(void *) + 1), _Alignof(eng_page_view_t));
+        if (!v) return false;
+        v->next = *views;
+        v->table = table;
+        v->local = table->pages;
+        v->count = table->page_count;
+        memcpy(v->pages, table->pages, n * sizeof(void *));
+        memset(view_flags(v), 0, n);
+        *views = v;
+    }
+    if (view_flags(v)[page] || !eng_shared_page_retain(shared)) return false;
+    v->pages[page] = shared;
+    view_flags(v)[page] = 1;
+    return true;
+}
+
+void eng_page_view_install(nmo_engine_t *engine, eng_page_view_t *views)
+{
+    engine->vm_host->page_view = views;
+    for (eng_page_view_t *v = views; v; v = v->next) {
+        v->table->pages = v->pages;
+        v->table->page_shared = view_flags(v);
+    }
+}
+
+void eng_page_view_cancel(eng_page_view_t *views)
+{
+    nmo_allocator_t heap = nmo_allocator_default();
+    while (views) {
+        eng_page_view_t *v = views;
+        views = v->next;
+        for (uint32_t i = 0; i < v->count; ++i)
+            if (view_flags(v)[i]) eng_shared_page_release(v->pages[i]);
+        nmo_free(&heap, v);
+    }
+}
+
+void eng_page_view_close(nmo_engine_t *engine, bool materialize)
+{
+    eng_page_view_t *views = engine->vm_host->page_view;
+    for (eng_page_view_t *v = views; v; v = v->next) {
+        eng_paged_table_t *t = v->table;
+        if (t->pages != v->pages) continue;
+        if (materialize) {
+            for (uint32_t i = 0; i < v->count; ++i)
+                if (view_flags(v)[i])
+                    memcpy(v->local[i], v->pages[i], (size_t)t->elem_size << t->page_shift);
+        }
+        t->pages = v->local;
+        t->page_shared = NULL;
+    }
+    engine->vm_host->page_view = NULL;
+    eng_page_view_cancel(views);
+}
+
 void eng_page_image_clear(eng_paged_table_t *t)
 {
     nmo_allocator_t heap = nmo_allocator_default();
@@ -156,6 +234,9 @@ bool eng_paged_reserve(nmo_engine_t *engine, eng_paged_table_t *tbl, size_t coun
 {
     if (count > UINT32_MAX) return false;
     if (count <= tbl->count) return true;
+#ifdef NMO_COW_ENABLED
+    if (engine->runtime_region && tbl->page_shared) eng_page_view_close(engine, true);
+#endif
     tbl->elem_size = elem_size;
     tbl->page_shift = page_shift;
     uint32_t needed = 1u + (((uint32_t)count - 1u) >> page_shift);
@@ -191,6 +272,20 @@ bool eng_paged_reserve(nmo_engine_t *engine, eng_paged_table_t *tbl, size_t coun
 
 void *eng_paged_cow_clone_page(nmo_engine_t *engine, eng_paged_table_t *tbl, uint32_t page)
 {
+#ifdef NMO_COW_ENABLED
+    if (engine->runtime_region) {
+        /* Region pages already have a private destination. The first
+         * write cannot fail and must not advance the region watermark. */
+        eng_page_view_t *v = (eng_page_view_t *)((unsigned char *)tbl->pages -
+                                                  offsetof(eng_page_view_t, pages));
+        void *dst = v->local[page];
+        memcpy(dst, tbl->pages[page], (size_t)tbl->elem_size << tbl->page_shift);
+        eng_shared_page_release(tbl->pages[page]);
+        tbl->pages[page] = dst;
+        tbl->page_shared[page] = 0;
+        return dst;
+    }
+#endif
     void *copy = nmo_alloc_zeroed_array(engine->world_allocator, 1u << tbl->page_shift,
                                         tbl->elem_size, 16);
     if (!copy) {
@@ -220,6 +315,7 @@ void eng_param_release_borrows(nmo_engine_t *engine)
 void eng_paged_destroy(nmo_engine_t *engine, eng_paged_table_t *tbl)
 {
 #ifdef NMO_COW_ENABLED
+    if (engine->runtime_region && tbl->page_shared) eng_page_view_close(engine, true);
     if (tbl == &engine->param_slots && engine->param_borrows) {
         eng_param_release_borrows(engine);
         nmo_free(engine->world_allocator, engine->param_borrows);

@@ -332,6 +332,9 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
         providers[i].desc = bindings.entries[i].desc;
         providers[i].ops = bindings.entries[i].ops;
     }
+#ifdef NMO_COW_ENABLED
+    if (engine->vm_host->page_view) eng_page_view_close(engine, true);
+#endif
     image->engine =
         nmo_memory_region_capture_relative(engine->runtime_region, root ? root->engine : NULL);
     if (!image->engine) {
@@ -428,6 +431,9 @@ bool nmo_engine_checkpoint_matches(nmo_engine_t *engine, const nmo_engine_checkp
     eng_checkpoint_bindings_t bindings;
     if (!image || checkpoint_status(engine, image->flags, false, &bindings) != NMO_OK)
         return false;
+#ifdef NMO_COW_ENABLED
+    if (engine->vm_host->page_view) eng_page_view_close(engine, true);
+#endif
     bool ok = bindings_match_image(&bindings, image) &&
               nmo_region_image_matches(engine->runtime_region, image->engine);
     const eng_checkpoint_provider_image_t *providers = image_providers(image);
@@ -1103,6 +1109,9 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
     eng_vm_host_t *host = engine->vm_host;
     bool same_topology = image->topology_epoch != 0 && image->topology_epoch == host->topology_epoch &&
                          host->region_generation == nmo_memory_region_restore_generation(region);
+#ifdef NMO_COW_ENABLED
+    if (engine->vm_host->page_view) eng_page_view_close(engine, false);
+#endif
     nmo_memory_region_commit(region, image->engine, source ? source->engine : NULL);
     /* Always invalidate the live dispatch indexes. A direct region restore or
        any structural edit also invalidates the immutable program. */

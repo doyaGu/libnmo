@@ -182,6 +182,9 @@ typedef struct eng_vm_reader {
 } eng_vm_reader_t;
 
 typedef struct eng_vm_host {
+#ifdef NMO_COW_ENABLED
+    struct eng_page_view *page_view;
+#endif
     uint64_t vm_epoch, reentries, region_generation;
     /* Epoch of the last change that invalidated graph bindings, including restore. */
     uint64_t binding_epoch, topology_epoch, keyboard_epoch;

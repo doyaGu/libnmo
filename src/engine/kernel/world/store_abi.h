@@ -54,6 +54,15 @@ void *eng_shared_page_new(const void *data, size_t bytes);
 bool eng_shared_page_retain(void *data);
 void eng_shared_page_release(void *data);
 
+/* Temporary host directories over region-backed bitmap columns. Stage all
+ * references before importing providers. No shared address enters an image. */
+typedef struct eng_page_view eng_page_view_t;
+bool eng_page_view_stage(eng_page_view_t **views, eng_paged_table_t *table,
+                         uint32_t page, void *shared);
+void eng_page_view_install(nmo_engine_t *engine, eng_page_view_t *views);
+void eng_page_view_cancel(eng_page_view_t *views);
+void eng_page_view_close(nmo_engine_t *engine, bool materialize);
+
 /* Zero-initialized destinations. On failure clear partial captures with
  * eng_page_image_clear and partial forks with eng_paged_destroy. */
 void eng_page_image_clear(eng_paged_table_t *t);
