@@ -88,6 +88,10 @@ typedef enum nmo_engine_transfer_status {
 NMO_API nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(
     nmo_engine_t *engine, const nmo_engine_checkpoint_t *child, uint64_t lineage,
     const nmo_engine_transfer_codec_t *codec, size_t *bytes, nmo_engine_transfer_status_t *status);
+/* Optional owner-thread hint before executing an advance. First writes
+ * allocate transferable pages. Ordinary captures materialize them, and
+ * allocation pressure falls back to region-backed writes. */
+NMO_API void nmo_engine_transfer_begin(nmo_engine_t *engine);
 /* Publish directly at the current frame boundary. On rejection the owner may
  * still take a regular local checkpoint. Optional undo receives an owned
  * directory usable ONLY as restore_timed's source until the next mutation.
