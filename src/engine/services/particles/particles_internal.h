@@ -57,6 +57,9 @@ typedef struct eng_emitter {
 
 typedef struct eng_particles {
     nmo_array_t /* eng_emitter_t */ emitters;
+#ifdef NMO_COW_ENABLED
+    size_t reserved;
+#endif
 } eng_particles_t;
 
 const eng_particles_t *eng_particles_state(const nmo_engine_t *engine);

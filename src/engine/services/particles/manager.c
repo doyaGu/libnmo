@@ -2,11 +2,22 @@
 
 #include "particles_internal.h"
 
+/* In region worlds reserve a bounded prefix of dormant emitters. The
+ * emitter count alone publishes a slot. Its arrays already belong to
+ * the receiving world, including when the sender activated it later. */
+static size_t emitter_slots(const eng_particles_t *state)
+{
+#ifdef NMO_COW_ENABLED
+    if (state->reserved > state->emitters.count) return state->reserved;
+#endif
+    return state->emitters.count;
+}
+
 static void particle_manager_destroy(nmo_engine_t *engine, void *state)
 {
     (void)engine;
     eng_particles_t *particles = state;
-    for (size_t i = 0; i < particles->emitters.count; i++) {
+    for (size_t i = 0; i < emitter_slots(particles); i++) {
         nmo_array_dispose(&NMO_ARRAY_DATA(eng_emitter_t, &particles->emitters)[i].particles);
         nmo_array_dispose(&NMO_ARRAY_DATA(eng_emitter_t, &particles->emitters)[i].impacts);
     }
@@ -52,7 +63,8 @@ static void visit_particles(const nmo_engine_t *engine, const void *state, eng_t
     (void)engine;
     const eng_particles_t *systems = state;
     const eng_emitter_t *items = NMO_ARRAY_DATA(eng_emitter_t, &systems->emitters);
-    for (size_t i = 0; i < systems->emitters.count; ++i) {
+    ENG_TRANSFER(v, systems->emitters.count);
+    for (size_t i = 0; i < emitter_slots(systems); ++i) {
         const eng_emitter_t *em = &items[i];
         v->visit(v, em, offsetof(eng_emitter_t, particles));
         ENG_TRANSFER(v, em->particles.count);
@@ -157,7 +169,23 @@ bool nmo_engine_block_prepare_particles(nmo_engine_block_t *block)
     }
     eng_particles_t *state = particle_state(block->engine);
     eng_emitter_t *emitter = NULL;
-    if (state == NULL || !NMO_ARRAY_PUSH(&state->emitters, block->engine->world_allocator, emitter)) {
+    if (!state) return false;
+#ifdef NMO_COW_ENABLED
+    if (!state->emitters.capacity && block->engine->runtime_region &&
+        NMO_ARRAY_RESERVE(eng_emitter_t, &state->emitters, 32, block->engine->world_allocator)) {
+        state->reserved = state->emitters.capacity;
+        memset(state->emitters.data, 0, state->reserved * sizeof(*emitter));
+        for (size_t i = 0; i < state->reserved; ++i) {
+            eng_emitter_t *slot = &NMO_ARRAY_DATA(eng_emitter_t, &state->emitters)[i];
+            if (!NMO_ARRAY_RESERVE(eng_particle_t, &slot->particles, 128,
+                                   block->engine->world_allocator)) break;
+        }
+    }
+    if (state->emitters.count < state->reserved) {
+        emitter = &NMO_ARRAY_DATA(eng_emitter_t, &state->emitters)[state->emitters.count++];
+    } else
+#endif
+    if (!NMO_ARRAY_PUSH(&state->emitters, block->engine->world_allocator, emitter)) {
         return false;
     }
     emitter->node = block->node;
