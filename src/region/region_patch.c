@@ -199,10 +199,10 @@ static bool store_lines(nmo_region_patch_t *patch, nmo_region_patch_encoding_t e
 static int compress_lines(const unsigned char *raw, int size, nmo_patch_policy_t policy,
                           unsigned char *dst, int bound) {
 #ifdef NMO_COMPACT_CHECKPOINTS
-    /* Large captures tend to retain entire inactive tiles. Prefer the
-       compact encoding to the quick word stream for these cold images. */
+    /* Use a modest skip step on large compact deltas. More aggressive
+     * skipping trades too many bytes for a shorter first pass. */
     if (policy == NMO_PATCH_PREFER_WORDS && size > FAST_STORAGE_ALLOWANCE)
-        policy = NMO_PATCH_COMPACT;
+        return LZ4_compress_fast((const char *)raw, (char *)dst, size, bound, 3);
 #endif
     if (policy != NMO_PATCH_COMPACT) {
         /* Allow a larger first pass only when it saves at least two thirds
