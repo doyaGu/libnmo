@@ -517,6 +517,40 @@ nmo_object_id_t nmo_engine_behavior_input_parameter(const nmo_engine_t *engine,
     return param >= 0 ? NMO_ARRAY_DATA(eng_param_t, &engine->params)[param].id : 0;
 }
 
+nmo_object_id_t nmo_engine_behavior_output_parameter(const nmo_engine_t *engine,
+                                                     nmo_object_id_t behavior_id,
+                                                     uint32_t index)
+{
+    const eng_node_t *node = eng_find_node(engine, behavior_id);
+    if (node == NULL || index >= node->pout_count) {
+        return 0;
+    }
+    int32_t param = *eng_index((nmo_engine_t *)engine, node->first_pout + index);
+    return param >= 0 ? NMO_ARRAY_DATA(eng_param_t, &engine->params)[param].id : 0;
+}
+
+nmo_object_id_t nmo_engine_behavior_find_sibling(const nmo_engine_t *engine,
+                                                 nmo_object_id_t behavior_id,
+                                                 nmo_guid_t prototype)
+{
+    const eng_node_t *node = eng_find_node(engine, behavior_id);
+    if (node == NULL || node->parent < 0) {
+        return 0;
+    }
+    const eng_node_t *nodes = NMO_ARRAY_DATA(eng_node_t, &engine->nodes);
+    const eng_node_t *parent = &nodes[node->parent];
+    nmo_object_id_t found = 0;
+    for (uint32_t i = 0; i < parent->child_count; i++) {
+        int32_t index = *eng_index((nmo_engine_t *)engine, parent->first_child + i);
+        if (index < 0 || &nodes[index] == node || !nmo_guid_equals(nodes[index].prototype, prototype)) {
+            continue;
+        }
+        if (found != 0) return 0;
+        found = nodes[index].id;
+    }
+    return found;
+}
+
 nmo_object_id_t nmo_engine_behavior_target(const nmo_engine_t *engine, nmo_object_id_t behavior_id)
 {
     const eng_node_t *node = eng_find_node(engine, behavior_id);

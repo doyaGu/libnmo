@@ -815,6 +815,25 @@ static void run_count_unknown(run_state_t *state, nmo_object_id_t id, const nmo_
     };
 }
 
+/* pExtraPointMfScript sends one message per TT Extra hit output. The
+ * script multiplies Current Hits by the piece value, even for a batch.
+ * Resolve the sender's own clone, without inferring hits from net Energy. */
+static int32_t run_piece_hits(const nmo_engine_t *engine, nmo_object_id_t sender)
+{
+    const nmo_guid_t extra = NMO_GUID_INIT(0x36106bd9, 0x51813906);
+    nmo_object_id_t block = nmo_engine_behavior_find_sibling(engine, sender, extra);
+    if (!block) return 0;
+    nmo_object_id_t output = nmo_engine_behavior_output_parameter(engine, block, 0);
+    const void *data = NULL;
+    size_t size = 0;
+    int32_t hits = 0;
+    if (output && nmo_engine_param_value(engine, output, &data, &size, NULL) == NMO_OK &&
+        data != NULL && size == sizeof(hits)) {
+        memcpy(&hits, data, sizeof(hits));
+    }
+    return hits;
+}
+
 static void run_pickup_message(run_state_t *state, const nmo_engine_event_t *event, const char *message)
 {
     const bool life = strcmp(message, "Life_Up") == 0;
@@ -831,14 +850,17 @@ static void run_pickup_message(run_state_t *state, const nmo_engine_event_t *eve
         run_pickup_t *p = &g->pickups[i];
         if (p->life != life || p->x != m[12] || p->y != m[13] || p->z != m[14]) continue;
         /* Life_Up is sent to two receivers. Count it once. */
-        if (piece && p->pieces < 6) ++p->pieces;
-        else if (!life) g->pickup_overflow = true;
+        if (life) return;
+        const int32_t hits = piece ? run_piece_hits(state->engine, event->behavior_id) : 0;
+        if (hits > 0 && hits <= 6 - p->pieces) p->pieces += (uint8_t)hits;
+        else g->pickup_overflow = true;
         return;
     }
     if (piece || g->pickup_count == RUN_MAX_PICKUPS) {
         g->pickup_overflow = true;
         return;
     }
+    if (life) g->life_hit_step = (uint64_t)event->frame + 1;
     g->pickups[g->pickup_count++] = (run_pickup_t){m[12], m[13], m[14], life, 0};
 }
 
@@ -849,7 +871,10 @@ static void run_gameplay_trace(const nmo_engine_event_t *event, void *user_data)
         const char *message = nmo_engine_message_type_name(state->engine, event->result);
         if (message && state->args->observe_arrays && strcmp(state->args->observe_arrays, "Energy") == 0)
             run_pickup_message(state, event, message);
-        if (message != NULL && strcmp(message, "Ball Off") == 0) {
+        /* One fall broadcasts Ball Off to multiple receivers. The life
+         * debit happens later, so count the event on its original frame. */
+        if (message != NULL && strcmp(message, "Ball Off") == 0 &&
+            (state->progress.gameplay.deaths == 0 || event->frame != state->progress.gameplay.death_frame)) {
             state->progress.gameplay.deaths++;
             state->progress.gameplay.death_frame = event->frame;
         }
@@ -1573,9 +1598,12 @@ static bool run_snapshot_fields(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_e
          yyjson_mut_obj_add_uint(doc, gameplay, "death_frame", state->progress.gameplay.death_frame) &&
          yyjson_mut_obj_add_uint(doc, gameplay, "checkpoints", state->progress.gameplay.checkpoints) &&
          yyjson_mut_obj_add_bool(doc, gameplay, "finished", state->progress.gameplay.finished);
-    if (ok && args->observe_arrays && strcmp(args->observe_arrays, "Energy") == 0)
-        ok = run_control_energy(doc, gameplay, engine) &&
-             run_control_pickups(doc, gameplay, &state->progress.gameplay);
+    if (ok && args->observe_arrays && strcmp(args->observe_arrays, "Energy") == 0) {
+        const run_gameplay_t *g = &state->progress.gameplay;
+        ok = run_control_energy(doc, gameplay, engine) && run_control_pickups(doc, gameplay, g);
+        if (ok && g->life_hit_step && g->life_hit_step == nmo_engine_frame(engine))
+            ok = yyjson_mut_obj_add_bool(doc, gameplay, "life_pending", true);
+    }
     if (ok && control->has_grounded) {
         yyjson_mut_val *grounded = yyjson_mut_obj_add_arr(doc, gameplay, "grounded");
         ok = grounded != NULL;

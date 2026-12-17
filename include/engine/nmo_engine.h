@@ -361,6 +361,14 @@ NMO_API size_t nmo_engine_behavior_path(const nmo_engine_t *engine, nmo_object_i
 NMO_API nmo_object_id_t nmo_engine_behavior_input_parameter(const nmo_engine_t *engine,
                                                             nmo_object_id_t behavior_id,
                                                             uint32_t index);
+/** The behavior's output parameter at `index` (from 0), or 0 if absent. */
+NMO_API nmo_object_id_t nmo_engine_behavior_output_parameter(const nmo_engine_t *engine,
+                                                             nmo_object_id_t behavior_id,
+                                                             uint32_t index);
+/** The unique other block with this prototype in the same live graph, or 0 if absent or ambiguous. */
+NMO_API nmo_object_id_t nmo_engine_behavior_find_sibling(const nmo_engine_t *engine,
+                                                         nmo_object_id_t behavior_id,
+                                                         nmo_guid_t prototype);
 /** The behavior's target parameter (read it with nmo_engine_param_value()); 0 for none. */
 NMO_API nmo_object_id_t nmo_engine_behavior_target(const nmo_engine_t *engine,
                                                    nmo_object_id_t behavior_id);

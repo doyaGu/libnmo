@@ -73,6 +73,8 @@ bool run_digest_state(const run_node_world_t *world, const nmo_physics_ivp_t *ph
     if (g->pickup_count || g->pickup_overflow) {
         run_digest_word(&h, g->pickup_overflow);
         run_digest_word(&h, g->pickup_count);
+        if (g->life_hit_step && g->life_hit_step == nmo_engine_frame(engine))
+            run_digest_word(&h, g->life_hit_step);
         for (unsigned i = 0; i < g->pickup_count; ++i) {
             const run_pickup_t *p = &g->pickups[i];
             run_digest_f32(&h, p->x);

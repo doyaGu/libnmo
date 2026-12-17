@@ -169,6 +169,11 @@ TEST(engine_arrays, get_cell_reads_a_cell_or_reports_not_found)
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
     int32_t value = 0;
+    ASSERT_EQ(not_found, nmo_engine_behavior_find_sibling(f.engine, found, GUID_NOP));
+    ASSERT_EQ(0u, nmo_engine_behavior_find_sibling(f.engine, not_found, GUID_GET_CELL));
+    ASSERT_EQ(0u, nmo_engine_behavior_find_sibling(f.engine, not_found, GUID_NOP));
+    ASSERT_EQ(BLOCK_POUT(&f, found, 0), nmo_engine_behavior_output_parameter(f.engine, found, 0));
+    ASSERT_EQ(0u, nmo_engine_behavior_output_parameter(f.engine, found, UINT32_MAX));
     read_value(&f, BLOCK_POUT(&f, found, 0), &value, sizeof(value));
     ASSERT_EQ(20, value);
     ASSERT_EQ(1u, runs(&f, missing));

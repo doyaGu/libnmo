@@ -54,6 +54,7 @@ typedef struct run_gameplay {
     run_pickup_t pickups[RUN_MAX_PICKUPS];
     uint8_t pickup_count;
     bool pickup_overflow;
+    uint64_t life_hit_step; /* post-step frame before the deferred Life_Up credit */
     uint64_t deaths;
     uint64_t death_frame;
     uint64_t checkpoints;      /* frames a "Checkpoint reached" was sent in */
