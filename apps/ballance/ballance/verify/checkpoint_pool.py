@@ -44,7 +44,7 @@ class Client(PoolConnection):
 
 
 @contextmanager
-def sector_worker(nmo, game, folder, level, sector, workers=1, cache=None):
+def sector_worker(nmo, game, folder, level, sector, workers=1, cache=None, *, opening_frame=None):
     with launch_control(
         nmo,
         game,
@@ -57,13 +57,15 @@ def sector_worker(nmo, game, folder, level, sector, workers=1, cache=None):
     ) as process:
         worker = Client(process)
         try:
-            target = steer_from(sector)
+            target = steer_from(sector) if opening_frame is None else opening_frame
             frame = worker.request('setup')['state']['frame']
             while frame < target:
                 state = worker.request('setup', command=f'step {target - frame} 0')['state']
                 if state['frame'] <= frame:
                     raise ValueError('opening made no progress')
                 frame = state['frame']
+            if opening_frame is not None and frame != target:
+                raise ValueError(f'expected root frame {target}, reached {frame}')
             worker.request('setup', command='bodies 2', observe=False)
             yield worker
             worker.close()
@@ -127,7 +129,9 @@ def migrate_inventory(nmo, game, folder, workers, cache):
         s['stats']['replayed_edges'] or s['stats'].get('simulation', {}).get('imports')
         for s in sectors
     ):
-        raise ValueError(f'{workers} workers: the inventory did not exercise migration and eviction')
+        raise ValueError(
+            f'{workers} workers: the inventory did not exercise migration and eviction'
+        )
     return dict(workers=workers, cache_capacity=cache, bytes=sizes, sectors=sectors)
 
 
