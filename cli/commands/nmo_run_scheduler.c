@@ -1207,9 +1207,50 @@ static const char *manage_job(scheduler_t *p, const char *op, yyjson_val *id,
     return error;
 }
 
+static bool simulation_stats(yyjson_mut_doc *doc, yyjson_mut_val *out,
+                             const run_pool_local_stats_t *s) {
+    static const char *const causes[RUN_REPLAY_REASONS] = {
+        [RUN_REPLAY_DISABLED] = "disabled",
+#ifdef NMO_COW_ENABLED
+        [NMO_ENGINE_TRANSFER_BOUNDARY] = "boundary",
+        [NMO_ENGINE_TRANSFER_TOPOLOGY] = "topology",
+        [NMO_ENGINE_TRANSFER_RESOURCES] = "resources",
+        [NMO_ENGINE_TRANSFER_REGION_SIZE] = "region_size",
+        [NMO_ENGINE_TRANSFER_UNMAPPED] = "unmapped",
+        [NMO_ENGINE_TRANSFER_SCHEMA] = "schema",
+        [NMO_ENGINE_TRANSFER_STORAGE] = "storage",
+        [NMO_ENGINE_TRANSFER_BINDING] = "binding",
+        [NMO_ENGINE_TRANSFER_PROVIDER] = "provider",
+        [RUN_REPLAY_ROOT] = "root",
+        [RUN_REPLAY_IMPORT] = "import",
+#endif
+    };
+    yyjson_mut_val *sim = yyjson_mut_obj_add_obj(doc, out, "simulation");
+    if (!sim) return false;
+    yyjson_mut_val *replay = yyjson_mut_obj_add_obj(doc, sim, "replay");
+    if (!replay) return false;
+    for (size_t i = 0; i < RUN_REPLAY_REASONS; ++i) {
+        const run_replay_stats_t *r = &s->replay[i];
+        if (!r->requests) continue;
+        yyjson_mut_val *item = yyjson_mut_obj_add_obj(doc, replay, causes[i]);
+        if (!item || !yyjson_mut_obj_add_uint(doc, item, "requests", r->requests) ||
+            !yyjson_mut_obj_add_uint(doc, item, "frames", r->frames) ||
+            !yyjson_mut_obj_add_uint(doc, item, "ns", r->ns)) return false;
+    }
+    return yyjson_mut_obj_add_uint(doc, sim, "materialize_ns", s->elapsed_ns[SIM_MATERIALIZE]) &&
+           yyjson_mut_obj_add_uint(doc, sim, "execute_ns", s->elapsed_ns[SIM_EXECUTE]) &&
+           yyjson_mut_obj_add_uint(doc, sim, "observe_ns", s->elapsed_ns[SIM_OBSERVE]) &&
+           yyjson_mut_obj_add_uint(doc, sim, "capture_ns", s->elapsed_ns[SIM_CAPTURE]) &&
+           yyjson_mut_obj_add_uint(doc, sim, "rollback_ns", s->elapsed_ns[SIM_ROLLBACK]) &&
+           yyjson_mut_obj_add_uint(doc, sim, "freeze_ns", s->freeze_ns) &&
+           yyjson_mut_obj_add_uint(doc, sim, "imports", s->imports) &&
+           yyjson_mut_obj_add_uint(doc, sim, "ancestor_imports", s->ancestor_imports);
+}
+
 static bool cache_stats(yyjson_mut_doc *doc, yyjson_mut_val *out,
                         const run_pool_local_stats_t *s) {
-    return yyjson_mut_obj_add_uint(doc, out, "local_hits", s->local_hits) &&
+    return simulation_stats(doc, out, s) &&
+           yyjson_mut_obj_add_uint(doc, out, "local_hits", s->local_hits) &&
            yyjson_mut_obj_add_uint(doc, out, "ancestor_hits", s->ancestor_hits) &&
            yyjson_mut_obj_add_uint(doc, out, "replayed_edges", s->replayed_edges) &&
            yyjson_mut_obj_add_uint(doc, out, "replayed_frames", s->replayed_frames) &&
@@ -1240,6 +1281,16 @@ static bool stats(scheduler_t *p, yyjson_mut_doc *doc) {
         running += lane->running;
         queue_wait_ns += lane->queue_wait_ns;
         busy_ns += lane->busy_ns;
+        for (size_t k = 0; k < SIM_PHASE_COUNT; ++k)
+            totals.elapsed_ns[k] += s->elapsed_ns[k];
+        for (size_t k = 0; k < RUN_REPLAY_REASONS; ++k) {
+            totals.replay[k].requests += s->replay[k].requests;
+            totals.replay[k].frames += s->replay[k].frames;
+            totals.replay[k].ns += s->replay[k].ns;
+        }
+        totals.imports += s->imports;
+        totals.ancestor_imports += s->ancestor_imports;
+        totals.freeze_ns += s->freeze_ns;
         totals.local_hits += s->local_hits;
         totals.ancestor_hits += s->ancestor_hits;
         totals.replayed_edges += s->replayed_edges;

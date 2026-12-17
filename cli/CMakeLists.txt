@@ -25,7 +25,7 @@ if(TARGET nmo_engine)
             "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_scheduler.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_scheduler_cost.c"
         )
-        target_link_libraries(nmo_cli_behavior_run INTERFACE Threads::Threads)
+        target_link_libraries(nmo_cli_behavior_run INTERFACE Threads::Threads nmo_sim_pool)
     endif()
     target_link_libraries(nmo_cli_behavior_run INTERFACE
         nmo_bb_virtools nmo_bb_physics nmo_bb_terratools nmo_engine

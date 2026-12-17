@@ -38,7 +38,7 @@ struct run_pool_local {
     size_t root_count;
     run_pool_presence_fn presence;
     void *presence_context;
-    bool retired;
+    sim_worker_t lane;
     run_pool_local_stats_t stats;
 };
 
@@ -55,7 +55,7 @@ run_pool_local_t *run_pool_local_create(run_pool_worker_t *worker, size_t capaci
 }
 
 bool run_pool_local_retired(const run_pool_local_t *local) {
-    return local->retired;
+    return local->lane.retired;
 }
 
 static size_t index_bytes(const run_pool_local_t *local) {
@@ -65,6 +65,7 @@ static size_t index_bytes(const run_pool_local_t *local) {
 
 void run_pool_local_stats(const run_pool_local_t *local, run_pool_local_stats_t *out) {
     *out = local->stats;
+    memcpy(out->elapsed_ns, local->lane.elapsed_ns, sizeof(out->elapsed_ns));
     out->root_bytes += index_bytes(local);
 }
 
@@ -125,7 +126,7 @@ static bool drop(run_pool_local_t *local, cached_node_t *entry, bool live) {
     --local->stats.cached_nodes;
     free(entry);
     if (!ok)
-        local->retired = true;
+        local->lane.retired = true;
     return ok;
 }
 
@@ -165,7 +166,7 @@ static const char *restore(run_pool_local_t *local, uint32_t serial, bool rollba
     if (result == RUN_RESTORE_COMPLETE)
         return NULL;
     if (rollback || result == RUN_RESTORE_CLEANUP_FAILED)
-        local->retired = true;
+        local->lane.retired = true;
     return rollback ? "rollback_failed" : "restore_failed";
 }
 
@@ -209,7 +210,7 @@ static const char *verify_state(run_pool_local_t *local, const run_pool_observat
     if (!w->digest(w->context, &w->world, &actual))
         return "snapshot_failed";
     if (!run_pool_observation_equal(&actual, expected)) {
-        local->retired = true;
+        local->lane.retired = true;
         return "replay_mismatch";
     }
     return NULL;
@@ -238,7 +239,7 @@ static bool add_metrics(yyjson_mut_doc *doc, yyjson_mut_val *out, const run_node
 
 const char *run_pool_local_setup(run_pool_local_t *local, const char *command, bool observe,
                                  yyjson_mut_doc *doc, yyjson_mut_val *out) {
-    if (local->retired)
+    if (local->lane.retired)
         return "worker_retired";
     if (local->root_count)
         return "invalid_setup";
@@ -246,7 +247,7 @@ const char *run_pool_local_setup(run_pool_local_t *local, const char *command, b
     if (command) {
         int status = w->command(w->context, &w->world, command);
         if (status < 0)
-            local->retired = true;
+            local->lane.retired = true;
         if (status <= 0)
             return "command_failed";
     }
@@ -257,7 +258,7 @@ const char *run_pool_local_root(run_pool_local_t *local, uint32_t serial, bool o
                                 yyjson_mut_doc *doc, yyjson_mut_val *out,
                                 run_pool_observation_t **observation) {
     *observation = NULL;
-    if (local->retired)
+    if (local->lane.retired)
         return "worker_retired";
     if (local->root_count)
         return "invalid_root";
@@ -280,7 +281,7 @@ const char *run_pool_local_root(run_pool_local_t *local, uint32_t serial, bool o
     local->stats.root_bytes = roots_bytes(local);
     if (!add_metrics(doc, out, &m, local->stats.root_bytes + index_bytes(local))) {
         free(observed);
-        local->retired = true;
+        local->lane.retired = true;
         return "allocation_failed";
     }
     *observation = observed;
@@ -335,9 +336,14 @@ static const char *execute_commands(run_pool_local_t *local, const char *const *
 
 #ifdef NMO_COW_ENABLED
 void run_pool_local_freeze(run_pool_local_t *local, run_logical_node_t *child) {
-    if (child->parent && local->worker->store->external_history)
-        child->transfer = run_node_freeze(local->worker->store, &local->worker->world,
-                                          child->serial, &child->transfer_bytes);
+    if (!child->parent || !local->worker->store->external_history) return;
+    uint64_t start, end;
+    bool timed = nmo_platform_monotonic_ns(&start);
+    child->transfer = run_node_freeze(local->worker->store, &local->worker->world,
+                                          child->serial, &child->transfer_bytes,
+                                      &child->transfer_status);
+    if (timed && nmo_platform_monotonic_ns(&end) && end >= start)
+        local->stats.freeze_ns += end - start;
 }
 #endif
 
@@ -384,14 +390,17 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
     }
     if (!hit && (!root || !run_pool_observation_equal(ancestor->observation,
                                                         root->observation))) {
-        local->retired = true;
+        local->lane.retired = true;
         return "root_mismatch";
     }
+    unsigned reason = RUN_REPLAY_DISABLED;
 #ifdef NMO_COW_ENABLED
+    reason = source->transfer_status;
     /* A cached parent is useful for replay, but the portable packet is
      * always relative to the encoding root. Prefer that root even when
      * this worker has already visited another branch of the search. */
     if (depth && source->transfer) {
+        reason = RUN_REPLAY_ROOT;
         uint32_t base = encoding_root(local);
         const run_logical_node_t *owner = ancestor;
         while (owner && owner->serial != base) owner = owner->parent;
@@ -399,8 +408,10 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
         if (boundary && run_pool_observation_equal(owner->observation, boundary->observation)) {
             const char *error = restore(local, base, false);
             if (error) return error;
+            reason = RUN_REPLAY_IMPORT;
             if (run_node_import(local->worker->store, &local->worker->world, base, source->transfer)) {
                 error = verify_state(local, source->observation);
+                if (!error) ++local->stats.imports;
                 /* The job pins both packet and root until rollback. Only
                  * rebase requires a second local checkpoint here. */
                 if (!error && borrowed_root) {
@@ -438,6 +449,15 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
             push_recent(local, hit);
         }
     }
+    if (!depth || error) {
+        free(path);
+        return error;
+    }
+    /* Attribute the entire replay suffix to the requested snapshot, once. */
+    run_replay_stats_t *sample = &local->stats.replay[reason];
+    ++sample->requests;
+    uint64_t before = local->stats.replayed_frames, start, end;
+    bool timed = nmo_platform_monotonic_ns(&start);
     uint32_t last_saved = ancestor->serial;
     for (size_t i = 0; i < depth && !error; ++i) {
         bool cache_node = (i + 1u == depth) || !run_pool_atomic_load_bool(&path[i]->ephemeral);
@@ -445,6 +465,9 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
         if (!error && cache_node)
             last_saved = path[i]->serial;
     }
+    sample->frames += local->stats.replayed_frames - before;
+    if (timed && nmo_platform_monotonic_ns(&end) && end >= start)
+        sample->ns += end - start;
     free(path);
     return error;
 }
@@ -472,14 +495,14 @@ static void remove_root(run_pool_local_t *local, local_root_t *root) {
  * has been dropped, a failed capture loses it, which retires the worker. */
 static void compact_roots(run_pool_local_t *local) {
     run_pool_worker_t *w = local->worker;
-    for (size_t i = 0; i + 1 < local->root_count && !local->retired; ++i) {
+    for (size_t i = 0; i + 1 < local->root_count && !local->lane.retired; ++i) {
         local_root_t *root = &local->roots[i];
         run_node_metrics_t m;
         if (restore(local, root->serial, false))
             continue;
         if (!run_node_drop(w->store, root->serial) ||
             !run_node_capture(w->store, &w->world, root->serial, &m)) {
-            local->retired = true;
+            local->lane.retired = true;
             return;
         }
         root->bytes = node_bytes(&m) + run_pool_observation_bytes(root->observation);
@@ -489,7 +512,7 @@ static void compact_roots(run_pool_local_t *local) {
 const char *run_pool_local_rebase(run_pool_local_t *local, const run_logical_node_t *node,
                                   bool keep_previous, yyjson_mut_doc *doc,
                                   yyjson_mut_val *out) {
-    if (local->retired)
+    if (local->lane.retired)
         return "worker_retired";
     if (!node || !local->root_count)
         return "missing_node";
@@ -519,7 +542,7 @@ const char *run_pool_local_rebase(run_pool_local_t *local, const run_logical_nod
     if ((entry && !drop(local, entry, true)) ||
         (!keep_previous && !drop_encoded_against(local, previous->serial))) {
         free(copy);
-        local->retired = true;
+        local->lane.retired = true;
         return "release_failed";
     }
     run_node_metrics_t m;
@@ -527,18 +550,18 @@ const char *run_pool_local_rebase(run_pool_local_t *local, const run_logical_nod
     if (!run_node_rebase(w->store, &w->world, node->serial, !keep_previous, &m)) {
         free(copy);
         if (!keep_previous)
-            local->retired = true; /* No root remains. */
+            local->lane.retired = true; /* No root remains. */
         return keep_previous ? "capture_failed" : "rebase_failed";
     }
     if (!keep_previous)
         remove_root(local, previous);
     else if (!drop_encoded_against(local, previous->serial))
-        local->retired = true;
+        local->lane.retired = true;
     uint64_t bytes = node_bytes(&m) + run_pool_observation_bytes(copy);
     local->roots[local->root_count++] = (local_root_t){node->serial, copy, bytes};
     compact_roots(local);
     local->stats.root_bytes = roots_bytes(local);
-    if (local->retired)
+    if (local->lane.retired)
         return "release_failed";
     return add_metrics(doc, out, &m, bytes) ? NULL : "allocation_failed";
 }
@@ -552,16 +575,61 @@ bool run_pool_local_unroot(run_pool_local_t *local, uint32_t serial) {
     remove_root(local, root);
     local->stats.root_bytes = roots_bytes(local);
     if (!ok)
-        local->retired = true;
+        local->lane.retired = true;
     return ok;
 }
 
-static const char *elapsed(yyjson_mut_doc *doc, yyjson_mut_val *out, const char *key,
-                           uint64_t start) {
-    uint64_t end;
-    if (!nmo_platform_monotonic_ns(&end) || end < start)
-        return "clock_failed";
-    return yyjson_mut_obj_add_uint(doc, out, key, end - start) ? NULL : "allocation_failed";
+typedef struct run_rollout {
+    run_pool_local_t *local;
+    yyjson_mut_doc *doc;
+    yyjson_mut_val *out;
+    bool observe, omit_bodies, lookahead, advance;
+} run_rollout_t;
+
+static const char *load_source(void *ctx, const void *source, uint32_t *borrowed) {
+    return materialize(((run_rollout_t *)ctx)->local, source, borrowed);
+}
+
+static const char *apply_input(void *ctx, const void *input, bool *mutated) {
+    run_rollout_t *r = ctx;
+    if (!r->lookahead) return execute_commands(r->local, input, 1, mutated);
+    run_pool_worker_t *w = r->local->worker;
+    *mutated = true;
+    const char *command = *(const char *const *)input;
+    return w->lookahead(w->context, &w->world, command + 10, r->doc, r->out)
+               ? NULL : "command_failed";
+}
+
+static const char *observe_output(void *ctx, void *output) {
+    run_rollout_t *r = ctx;
+    if (r->lookahead) return NULL;
+    return observe_state(r->local, r->doc, r->out, r->observe, r->omit_bodies,
+                         r->advance ? output : NULL);
+}
+
+static const char *capture_output(void *ctx, const void *child) {
+    run_rollout_t *r = ctx;
+    return save_child(r->local, child, r->doc, r->out);
+}
+
+static const char *rollback_source(void *ctx, const void *snapshot, uint32_t borrowed) {
+    run_pool_local_t *local = ((run_rollout_t *)ctx)->local;
+    const run_logical_node_t *source = snapshot;
+    const char *error = restore(local, borrowed ? borrowed : source->serial, true);
+#ifdef NMO_COW_ENABLED
+    run_pool_worker_t *w = local->worker;
+    if (!error && borrowed &&
+        (!run_node_import(w->store, &w->world, borrowed, source->transfer) ||
+         verify_state(local, source->observation)))
+        return "rollback_failed";
+#endif
+    return error;
+}
+
+static const char *report_time(void *ctx, sim_phase_t phase, uint64_t ns) {
+    run_rollout_t *r = ctx;
+    const char *key = phase == SIM_MATERIALIZE ? "restore_ns" : "rollback_ns";
+    return yyjson_mut_obj_add_uint(r->doc, r->out, key, ns) ? NULL : "allocation_failed";
 }
 
 const char *run_pool_local_execute_ex(run_pool_local_t *local, const char *action,
@@ -571,7 +639,7 @@ const char *run_pool_local_execute_ex(run_pool_local_t *local, const char *actio
                                       bool omit_bodies, yyjson_mut_doc *doc, yyjson_mut_val *out,
                                       run_pool_observation_t **observation) {
     *observation = NULL;
-    if (local->retired)
+    if (local->lane.retired)
         return "worker_retired";
     if (!source || !local->root_count)
         return "missing_node";
@@ -585,48 +653,23 @@ const char *run_pool_local_execute_ex(run_pool_local_t *local, const char *actio
     if (!advance && !probe && count)
         return "invalid_request";
 
-    uint64_t start;
-    if (!nmo_platform_monotonic_ns(&start))
-        return "clock_failed";
-    uint32_t borrowed_root = 0;
-    const char *error = materialize(local, source, &borrowed_root);
-    if (error)
-        return error;
-    error = elapsed(doc, out, "restore_ns", start);
-    if (error)
-        return error;
-    bool mutated = false;
+    static const sim_ops_t ops = {
+        .clock_ns = nmo_platform_monotonic_ns, .materialize = load_source, .apply = apply_input,
+        .observe = observe_output, .capture = capture_output, .rollback = rollback_source,
+        .report = report_time
+    };
     run_pool_observation_t *observed = NULL;
-    run_pool_worker_t *w = local->worker;
-    if (count && run_pool_is_lookahead(probe, count, commands[0]) && w->lookahead) {
-        mutated = true;
-        if (!w->lookahead(w->context, &w->world, commands[0] + 10, doc, out))
-            error = "command_failed";
-    } else {
-        error = execute_commands(local, commands, count, &mutated);
-        if (!error)
-            error = observe_state(local, doc, out, observe, omit_bodies,
-                                  advance ? &observed : NULL);
-    }
-    if (!error && advance)
-        error = save_child(local, child, doc, out);
-    if (mutated && (probe || error)) {
-        /* A clock failure still requires rollback of speculative world and file effects. */
-        bool timed = nmo_platform_monotonic_ns(&start);
-        const char *rollback = restore(local, borrowed_root ? borrowed_root : source->serial, true);
-#ifdef NMO_COW_ENABLED
-        if (!rollback && borrowed_root &&
-            (!run_node_import(w->store, &w->world, borrowed_root, source->transfer) ||
-             verify_state(local, source->observation))) {
-            local->retired = true;
-            rollback = "rollback_failed";
-        }
-#endif
-        if (rollback)
-            error = rollback;
-        else if (!error)
-            error = timed ? elapsed(doc, out, "rollback_ns", start) : "clock_failed";
-    }
+    run_rollout_t r = {
+        .local = local, .doc = doc, .out = out, .observe = observe, .omit_bodies = omit_bodies,
+        .advance = advance,
+        .lookahead = count && run_pool_is_lookahead(probe, count, commands[0]) && local->worker->lookahead
+    };
+    sim_request_t request = {
+        .action = advance ? SIM_ADVANCE : probe ? SIM_PROBE : SIM_RESTORE,
+        .source = source, .child = child, .inputs = commands, .count = count,
+        .stride = sizeof(*commands), .output = &observed
+    };
+    const char *error = sim_pool_execute(&local->lane, &ops, &r, &request);
     if (!error && advance && !trim_cache(local))
         error = "release_failed";
     if (error)

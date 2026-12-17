@@ -4,6 +4,7 @@
 #include "nmo_run_pool.h"
 
 #ifdef NMO_HAS_CHECKPOINT_PROBE
+#include "../../src/sim_pool/sim_pool.h"
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__)
 #include <stdatomic.h>
 typedef atomic_bool run_pool_atomic_bool_t;
@@ -33,6 +34,7 @@ typedef struct run_logical_node {
 #ifdef NMO_COW_ENABLED
     struct run_node_transfer *transfer;
     size_t transfer_bytes;
+    nmo_engine_transfer_status_t transfer_status;
 #endif
 } run_logical_node_t;
 
@@ -47,7 +49,22 @@ enum { RUN_POOL_ROOT_LIMIT = 8 };
  * reported. Calls run on the worker thread while it owns the world. */
 typedef void (*run_pool_presence_fn)(void *context, const run_logical_node_t *node,
                                      bool present);
+enum {
+    RUN_REPLAY_DISABLED,
+#ifdef NMO_COW_ENABLED
+    RUN_REPLAY_ROOT = NMO_ENGINE_TRANSFER_PROVIDER + 1,
+    RUN_REPLAY_IMPORT,
+#endif
+    RUN_REPLAY_REASONS
+};
+
+typedef struct run_replay_stats {
+    uint64_t requests, frames, ns;
+} run_replay_stats_t;
+
 typedef struct run_pool_local_stats {
+    uint64_t elapsed_ns[SIM_PHASE_COUNT], freeze_ns, imports, ancestor_imports;
+    run_replay_stats_t replay[RUN_REPLAY_REASONS];
     /* Hits distinguish an exact match (including the root) from a nonroot ancestor.
      * Edges count verified replays; frames include work discarded on mismatch. */
     uint64_t local_hits, ancestor_hits, replayed_edges, replayed_frames, evictions;

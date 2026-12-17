@@ -128,9 +128,11 @@ typedef struct run_node_metrics {
 } run_node_metrics_t;
 
 #ifdef NMO_COW_ENABLED
+#include "engine/nmo_engine_checkpoint_provider.h"
 typedef struct run_node_transfer run_node_transfer_t;
 run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *world,
-                                     uint32_t serial, size_t *bytes);
+                                     uint32_t serial, size_t *bytes,
+                                     nmo_engine_transfer_status_t *status);
 bool run_node_import(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
                      const run_node_transfer_t *transfer);
 void run_node_transfer_free(run_node_transfer_t *transfer);

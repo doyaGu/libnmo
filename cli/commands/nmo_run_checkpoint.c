@@ -116,7 +116,9 @@ void run_node_transfer_free(run_node_transfer_t *t) {
 }
 
 run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *world,
-                                     uint32_t serial, size_t *bytes) {
+                                     uint32_t serial, size_t *bytes,
+                                     nmo_engine_transfer_status_t *status) {
+    *status = NMO_ENGINE_TRANSFER_BOUNDARY;
     const run_node_t *node = store->current, *root = store->root;
     if (!store->at_saved_boundary || !node || !root || root == node ||
         node->edge->serial != serial ||
@@ -126,9 +128,10 @@ run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *
     codec = nmo_physics_ivp_transfer_codec();
 #endif
     size_t size;
-    nmo_engine_transfer_t *engine = nmo_engine_transfer_capture_saved(
-        world->engine, node->image, root->edge->serial, codec, &size);
+    nmo_engine_transfer_t *engine = nmo_engine_transfer_capture_saved_ex(
+        world->engine, node->image, root->edge->serial, codec, &size, status);
     if (!engine) return NULL;
+    *status = NMO_ENGINE_TRANSFER_STORAGE;
     run_node_transfer_t *t = calloc(1, sizeof(*t));
     if (!t) {
         nmo_engine_transfer_release(engine);
@@ -145,6 +148,7 @@ run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *
     t->steer.objects = NULL;
     t->has_camera = node->has_camera;
     if (t->has_camera) memcpy(t->camera, node->camera, sizeof(t->camera));
+    *status = NMO_ENGINE_TRANSFER_OK;
     *bytes = sizeof(*t) + size;
     return t;
 }

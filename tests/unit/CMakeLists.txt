@@ -124,7 +124,7 @@ if(NMO_ENABLE_CHECKPOINTS)
                        "${PROJECT_SOURCE_DIR}/cli/commands/nmo_run_pool_local.c")
         target_include_directories(test_run_pool_local PRIVATE "${PROJECT_SOURCE_DIR}/include")
         target_compile_definitions(test_run_pool_local PRIVATE NMO_HAS_CHECKPOINTS=1 NMO_HAS_CHECKPOINT_PROBE=1)
-        target_link_libraries(test_run_pool_local PRIVATE test_framework yyjson)
+        target_link_libraries(test_run_pool_local PRIVATE nmo_sim_pool test_framework yyjson)
         add_test(NAME test_run_pool_local COMMAND test_run_pool_local)
 
         add_executable(test_run_scheduler test_run_scheduler.c
@@ -136,7 +136,7 @@ if(NMO_ENABLE_CHECKPOINTS)
                                    "${PROJECT_SOURCE_DIR}/include"
                                    "${PROJECT_SOURCE_DIR}/src/platform")
         target_compile_definitions(test_run_scheduler PRIVATE NMO_HAS_CHECKPOINTS=1 NMO_HAS_CHECKPOINT_PROBE=1)
-        target_link_libraries(test_run_scheduler PRIVATE test_framework yyjson Threads::Threads)
+        target_link_libraries(test_run_scheduler PRIVATE nmo_sim_pool test_framework yyjson Threads::Threads)
         add_test(NAME test_run_scheduler COMMAND test_run_scheduler)
         set_tests_properties(test_run_pool_local test_run_scheduler PROPERTIES LABELS "simulation_pool")
     endif()

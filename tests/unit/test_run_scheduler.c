@@ -288,6 +288,10 @@ TEST(run_scheduler, rebase_prunes_obsolete_ancestor_chain) {
         yyjson_val *root = yyjson_doc_get_root(reply);
         ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(root, "ok")));
         if (id == 20) {
+            yyjson_val *sim = yyjson_obj_get(root, "simulation");
+            ASSERT_TRUE(yyjson_is_obj(yyjson_obj_get(sim, "replay")));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(sim, "materialize_ns")));
+            ASSERT_TRUE(yyjson_is_uint(yyjson_obj_get(sim, "capture_ns")));
             ASSERT_EQ(1u, yyjson_get_uint(yyjson_obj_get(root, "roots")));
             ASSERT_EQ(1u, yyjson_get_uint(yyjson_obj_get(root, "handles")));
             ASSERT_EQ(0u, yyjson_get_uint(yyjson_obj_get(root, "cached_nodes")));
