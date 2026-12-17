@@ -108,6 +108,10 @@ add_unit_test(test_allocator)
 set_tests_properties(test_allocator PROPERTIES ENVIRONMENT "ASAN_OPTIONS=allocator_may_return_null=1;MSAN_OPTIONS=allocator_may_return_null=1")
 
 if(NMO_ENABLE_CHECKPOINTS)
+    add_executable(test_sim_pool test_sim_pool.c)
+    target_link_libraries(test_sim_pool PRIVATE nmo_sim_pool test_framework)
+    add_test(NAME test_sim_pool COMMAND test_sim_pool)
+    set_tests_properties(test_sim_pool PROPERTIES LABELS "simulation_pool")
     # Region layer: compiled into nmo_engine
     if(NMO_COW_ENABLED)
         add_unit_test(test_engine_graph_snapshot)

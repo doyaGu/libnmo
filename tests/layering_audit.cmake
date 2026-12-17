@@ -15,7 +15,7 @@ if(NOT SOURCE_DIR)
 endif()
 
 # Lowest layer first. Must match the README layer table.
-set(layers platform core io format type extension object export document chunk behavior region engine bb physics_ivp render view edit lua project)
+set(layers platform core io format type extension object export document chunk behavior region engine bb physics_ivp sim_pool render view edit lua project)
 
 file(STRINGS "${SOURCE_DIR}/tests/layering_allowlist.txt" allowlist_lines)
 set(allowlist "")
