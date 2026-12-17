@@ -213,9 +213,10 @@ static void mesh_handle_remove(void *user, nmo_world_t *world, nmo_object_id_t i
 eng_mesh_handle_t *eng_mesh_handle_find(const nmo_engine_t *engine, nmo_object_id_t mesh)
 {
     const eng_meshes_t *meshes = meshes_state(engine);
-    return meshes != NULL && meshes->handle_cid != 0 && mesh != 0
+    eng_mesh_handle_t *handle = meshes != NULL && meshes->handle_cid != 0 && mesh != 0
         ? (eng_mesh_handle_t *)nmo_world_get(engine->world, mesh, meshes->handle_cid)
         : NULL;
+    return handle && handle->mesh ? handle : NULL;
 }
 
 /* The index of the mesh layer's field `name`, for nmo_world_buffer_mut() */
@@ -236,6 +237,39 @@ static nmo_vertex_t *mesh_vertices_mut(nmo_engine_t *engine, nmo_object_id_t mes
     return state != NULL && state->vertex_count > 0 && state->vertices != NULL
         ? nmo_world_buffer_mut(engine->world, mesh, NMO_CID_MESH, mesh_field(engine, "vertices")) : NULL;
 }
+
+#ifdef NMO_COW_ENABLED
+/* Do not evaluate an operation or expose a handle during load. The first
+ * actual edit still derives normals, constructs channels and bumps version. */
+int nmo_engine_mesh_reserve_target(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_LOAD || !block->engine->runtime_region) return NMO_ENGINE_BR_OK;
+    nmo_engine_t *e = block->engine;
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[block->node];
+    nmo_object_id_t id = node->owner;
+    if (node->target >= 0) {
+        eng_param_t *pin = &NMO_ARRAY_DATA(eng_param_t, &e->params)[node->target];
+        const eng_param_t *source = eng_param_real_source(e, pin);
+        if (!source || source->operation >= 0 || source->array_value || source->value.size != sizeof(id))
+            return NMO_ENGINE_BR_OK;
+        memcpy(&id, eng_param_view(e, source).data, sizeof(id));
+    }
+    const eng_meshes_t *meshes = meshes_state(e);
+    const nmo_mesh_state_t *state = eng_mesh_state(e, id);
+    if (!meshes || !meshes->handle_cid || !state || !state->vertex_count ||
+        state->vertex_count > 4096 || state->material_channel_count ||
+        nmo_world_get(e->world, id, meshes->handle_cid)) return NMO_ENGINE_BR_OK;
+    nmo_vertex_t *vertices = mesh_vertices_mut(e, id);
+    if (vertices) {
+        eng_mesh_handle_t *copy = nmo_world_sparse_ensure(e->world, id, meshes->handle_cid);
+        if (copy) {
+            copy->storage = e->world_allocator;
+            copy->vertices = vertices;
+        }
+    }
+    return NMO_ENGINE_BR_OK;
+}
+#endif
 
 /* A mesh's handle for the blocks that change it: the world's vertices, made writable, with the
    normals CK builds from the faces when the file saved none (built the first time) */
@@ -1457,6 +1491,7 @@ static void visit_mesh_values(const nmo_engine_t *engine, const void *state, eng
         for (uint32_t i = 0; i < it.count; ++i) {
             const eng_mesh_handle_t *mesh = nmo_world_get(engine->world, it.ids[i], meshes->handle_cid);
             if (!mesh) continue;
+            ENG_TRANSFER(v, mesh->mesh);
             ENG_TRANSFER(v, mesh->version);
             const nmo_mesh_state_t *data = nmo_world_get(engine->world, it.ids[i], NMO_CID_MESH);
             if (data && mesh->vertices && mesh->vertices == data->vertices)

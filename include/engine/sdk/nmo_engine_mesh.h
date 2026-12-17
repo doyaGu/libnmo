@@ -12,6 +12,15 @@
 extern "C" {
 #endif
 
+#ifdef NMO_COW_ENABLED
+struct nmo_engine_block;
+/** Load callback for blocks editing a fixed mesh target. */
+NMO_API int nmo_engine_mesh_reserve_target(struct nmo_engine_block *block, uint32_t message);
+#define NMO_ENGINE_MESH_RESERVE_TARGET nmo_engine_mesh_reserve_target
+#else
+#define NMO_ENGINE_MESH_RESERVE_TARGET NULL
+#endif
+
 /** Resolve an editable runtime copy of the mesh. */
 NMO_API bool nmo_engine_mesh_prepare(nmo_engine_t *engine, nmo_object_id_t mesh);
 /** Color a 3D sprite's material or the vertices of the entity's current mesh. */

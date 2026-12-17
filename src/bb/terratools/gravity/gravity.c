@@ -1,5 +1,6 @@
 /** @file gravity.c TT_Gravity_RT.dll registration. */
 
+#include "engine/sdk/nmo_engine_mesh.h"
 #include "gravity.h"
 #include "engine/sdk/nmo_engine_scene_effects.h"
 
@@ -8,7 +9,7 @@ static const nmo_engine_block_desc_t gravity_blocks[] = {
      NULL},
     {NMO_GUID_INIT(0x36691920, 0x3b261630), "TT Sky", tt_gravity_sky, tt_gravity_sky_callback, NULL},
     {NMO_GUID_INIT(0x51bd5521, 0x672c67bf), "TT SpeedOMeter", tt_gravity_speedometer, NULL, NULL},
-    {NMO_GUID_INIT(0x009c1208, 0x3a8d779e), "TT_TextureSine", tt_gravity_texture_sine, NULL, NULL},
+    {NMO_GUID_INIT(0x009c1208, 0x3a8d779e), "TT_TextureSine", tt_gravity_texture_sine, NMO_ENGINE_MESH_RESERVE_TARGET, NULL},
     {NMO_GUID_INIT(0x38571b61, 0x64cd2174), "TT ProximityVolumeControl", tt_gravity_proximity_volume_control,
      NULL, NULL},
     {NMO_GUID_INIT(0x7f0517c2, 0x52cc76bb), "TT Simple Shadow", tt_gravity_simple_shadow, tt_gravity_simple_shadow_callback,

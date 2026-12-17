@@ -480,7 +480,7 @@ static const nmo_engine_block_desc_t materials_blocks[] = {
     {NMO_GUID_INIT(0x1144022f, 0x68fd055c), "Set Material Z Buffer", bb_set_material_z_buffer, NULL, NULL},
     {NMO_GUID_INIT(0xaaaa213a, 0xeaa8d52a), "Set Current Slot", bb_set_current_slot, NULL, NULL},
     {NMO_GUID_INIT(0x60415d44, 0x0d0174ea), "Set Prelit Color", bb_set_prelit_color, NULL, NULL},
-    {NMO_GUID_INIT(0xf11d010a, 0xfb1d010a), "Texture Scroller", bb_texture_scroller, NULL, NULL},
+    {NMO_GUID_INIT(0xf11d010a, 0xfb1d010a), "Texture Scroller", bb_texture_scroller, NMO_ENGINE_MESH_RESERVE_TARGET, NULL},
     {NMO_GUID_INIT(0xaaaaaaaa, 0xaeae1287), "Set Ambient", bb_set_ambient, NULL, NULL},
     {NMO_GUID_INIT(0x20202020, 0x30303030), "Set Specular", bb_set_specular, NULL, NULL},
     {NMO_GUID_INIT(0x45454545, 0x15151515), "Set Specular Power", bb_set_specular_power, NULL, NULL},

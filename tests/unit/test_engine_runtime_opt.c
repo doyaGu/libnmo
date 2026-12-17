@@ -626,7 +626,61 @@ TEST(engine_runtime_opt, eng_map_flat_table_churn_backward_shift_and_rollback)
 
 #ifdef NMO_COW_ENABLED
 #include "engine/nmo_engine_checkpoint_provider.h"
+#include "engine/sdk/nmo_engine_mesh.h"
+#include "../../src/engine/services/particles/particles_internal.h"
 #include "engine/nmo_engine_render.h"
+
+TEST(engine_runtime_opt, dormant_mesh_and_emitter_activate_after_transfer)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t mesh = make_box_mesh(&f, "Box", -1, -1, -1, 1, 1, 1);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t a = fixture_block(&f, GUID_NOP, "First");
+    nmo_object_id_t b = fixture_block(&f, GUID_NOP, "Second");
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    nmo_engine_t *e = f.engine;
+    if (!eng_particles_state(e)) ASSERT_EQ(NMO_OK, nmo_engine_particles_register(e));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+    nmo_engine_block_t first = {e, eng_map_get(&e->node_map, a)};
+    nmo_engine_block_t second = {e, eng_map_get(&e->node_map, b)};
+    ASSERT_TRUE(first.node >= 0 && second.node >= 0);
+    eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[first.node];
+    node->owner = mesh;
+    ASSERT_EQ(NMO_ENGINE_BR_OK, nmo_engine_mesh_reserve_target(&first, NMO_ENGINE_MSG_LOAD));
+    ASSERT_NULL(eng_mesh_handle_find(e, mesh));
+    ASSERT_TRUE(nmo_engine_block_prepare_particles(&first));
+    const eng_particles_t *systems = eng_particles_state(e);
+    ASSERT_EQ(1u, systems->emitters.count);
+    nmo_engine_checkpoint_t *root = NULL, *child = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
+    ASSERT_TRUE(nmo_engine_block_prepare_particles(&second));
+    eng_mesh_handle_t *handle = eng_mesh_handle(e, mesh);
+    ASSERT_NOT_NULL(handle);
+    uint32_t version = handle->version;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(e, root, &child));
+    size_t bytes;
+    nmo_engine_transfer_t *packet = nmo_engine_transfer_capture(e, child, 9, NULL, &bytes);
+    ASSERT_NOT_NULL(packet);
+    nmo_engine_checkpoint_destroy(child);
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+        ASSERT_NULL(eng_mesh_handle_find(e, mesh));
+        ASSERT_EQ(1u, systems->emitters.count);
+        ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 9, packet));
+        ASSERT_EQ(2u, systems->emitters.count);
+        ASSERT_TRUE(nmo_engine_block_prepare_particles(&second));
+        ASSERT_EQ(2u, systems->emitters.count);
+        ASSERT_NOT_NULL(eng_mesh_handle_find(e, mesh));
+        ASSERT_EQ(version, eng_mesh_handle_find(e, mesh)->version);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    }
+    nmo_engine_transfer_release(packet);
+    nmo_engine_checkpoint_destroy(root);
+    fixture_end(&f);
+}
 
 TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_local_root)
 {
@@ -1148,6 +1202,7 @@ TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_col
 
 TEST_MAIN_BEGIN()
 #ifdef NMO_COW_ENABLED
+    REGISTER_TEST(engine_runtime_opt, dormant_mesh_and_emitter_activate_after_transfer);
     REGISTER_TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_local_root);
     REGISTER_TEST(engine_runtime_opt, transfer_rejects_wrong_root_and_undeclared_private_bytes);
 #endif
