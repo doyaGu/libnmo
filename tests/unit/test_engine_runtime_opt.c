@@ -700,7 +700,9 @@ TEST(engine_runtime_opt, manager_handles_resolve_private_state_after_restore)
         ASSERT_EQ(NMO_OK, eng_add_manager_ex(f.engine, &desc, &state, &slot));
         ASSERT_NOT_NULL(state);
         ASSERT_NE(0u, slot);
-        eng_manager_state_h handle = f.engine->manager_states.slots[slot];
+        const nmo_array_t *managers = &f.engine->managers;
+        eng_manager_state_h handle = NMO_ARRAY_DATA(eng_manager_t, managers)[managers->count - 1].state;
+        ASSERT_EQ((uintptr_t)state - (uintptr_t)f.engine, f.engine->manager_states.offsets[slot]);
         ASSERT_TRUE(eng_manager_resolve(f.engine, handle) == state);
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         *(uint32_t *)state = 37;

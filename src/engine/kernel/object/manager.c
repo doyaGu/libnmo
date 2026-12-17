@@ -225,10 +225,16 @@ static size_t sdk_manager_index(const nmo_engine_t *engine, const nmo_engine_man
     return SIZE_MAX;
 }
 
+static inline void *hook_state(const nmo_engine_t *engine, const eng_manager_t *m)
+{
+    if (m->slot) return eng_manager_slot_state(engine, m->slot);
+    return eng_manager_resolve(engine, m->state);
+}
+
 static void *manager_state_at(const nmo_engine_t *engine, size_t index)
 {
     const eng_manager_t *managers = NMO_ARRAY_DATA(eng_manager_t, &engine->managers);
-    return eng_manager_resolve(engine, managers[index].state);
+    return hook_state(engine, &managers[index]);
 }
 
 static bool bind_manager_state(nmo_engine_t *engine, void *state, eng_manager_state_h *out)
@@ -307,7 +313,7 @@ static nmo_status_t add_manager_entry(nmo_engine_t *engine, const eng_manager_de
         .inactive_order = active ? 0 : ++engine->manager_inactive_sequence};
     if (slot != ENG_MANAGER_SLOT_NONE) {
         if (slot >= ENG_MANAGER_BUILTIN_SLOT_COUNT) engine->next_dynamic_slot = slot + 1u;
-        engine->manager_states.slots[slot] = handle;
+        engine->manager_states.offsets[slot] = state ? (uintptr_t)state - (uintptr_t)engine : 0;
         engine->manager_slot_descs[slot] = desc;
     }
     if (active && native) insert_native_manager(engine, index);
@@ -710,7 +716,7 @@ void eng_managers_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
     EACH_SCHEDULED_HOOK(engine, engine_hook_order, forget_object) {
         const eng_manager_t *m = &NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[stage_ids_[stage_k_]];
-        m->desc->engine_hooks->forget_object(engine, eng_manager_resolve(engine, m->state), id);
+        m->desc->engine_hooks->forget_object(engine, hook_state(engine, m), id);
     }
 }
 
@@ -743,7 +749,7 @@ nmo_status_t eng_managers_objects_loaded(nmo_engine_t *engine, const eng_range_t
     nmo_status_t status = NMO_OK;
     EACH_SCHEDULED_HOOK(engine, engine_hook_order, objects_loaded) {
         const eng_manager_t *m = &NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[stage_ids_[stage_k_]];
-        status = m->desc->engine_hooks->objects_loaded(engine, eng_manager_resolve(engine, m->state), range);
+        status = m->desc->engine_hooks->objects_loaded(engine, hook_state(engine, m), range);
         if (status != NMO_OK) {
             release_stage_snapshot(engine, stage_ids_, local_stage_ids_);
             return status;
@@ -756,7 +762,7 @@ void eng_managers_post_copy(nmo_engine_t *engine, const eng_copy_t *set)
 {
     EACH_SCHEDULED_HOOK(engine, engine_hook_order, post_copy) {
         const eng_manager_t *m = &NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[stage_ids_[stage_k_]];
-        m->desc->engine_hooks->post_copy(engine, eng_manager_resolve(engine, m->state), set);
+        m->desc->engine_hooks->post_copy(engine, hook_state(engine, m), set);
     }
 }
 
@@ -772,7 +778,7 @@ void eng_managers_reset_level(nmo_engine_t *engine)
 {
     EACH_SCHEDULED_HOOK(engine, engine_hook_order, reset_level) {
         const eng_manager_t *m = &NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[stage_ids_[stage_k_]];
-        m->desc->engine_hooks->reset_level(engine, eng_manager_resolve(engine, m->state));
+        m->desc->engine_hooks->reset_level(engine, hook_state(engine, m));
     }
 }
 
@@ -780,7 +786,7 @@ void eng_managers_apply_scene_environment(nmo_engine_t *engine, const eng_scene_
 {
     EACH_SCHEDULED_HOOK(engine, engine_hook_order, apply_scene_environment) {
         const eng_manager_t *m = &NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[stage_ids_[stage_k_]];
-        m->desc->engine_hooks->apply_scene_environment(engine, eng_manager_resolve(engine, m->state), scene);
+        m->desc->engine_hooks->apply_scene_environment(engine, hook_state(engine, m), scene);
     }
 }
 
@@ -788,6 +794,6 @@ void eng_managers_diagnose(const nmo_engine_t *engine, nmo_engine_diagnostic_sum
 {
     EACH_SCHEDULED_HOOK(engine, engine_hook_order, diagnose) {
         const eng_manager_t *m = &NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[stage_ids_[stage_k_]];
-        m->desc->engine_hooks->diagnose(engine, eng_manager_resolve(engine, m->state), out);
+        m->desc->engine_hooks->diagnose(engine, hook_state(engine, m), out);
     }
 }

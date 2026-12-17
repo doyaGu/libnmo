@@ -213,7 +213,9 @@ typedef struct { uint32_t value; } eng_manager_state_h;
 #define ENG_MANAGER_INDIRECT (UINT32_C(1) << 31)
 
 typedef struct eng_manager_states {
-    eng_manager_state_h slots[ENG_MANAGER_MAX_SLOTS];
+    /* A predecoded displacement per slot. Region offsets roll back with the
+     * engine. Heap displacements are local and never enter a packet. */
+    uintptr_t offsets[ENG_MANAGER_MAX_SLOTS];
     nmo_array_t indirect;
 } eng_manager_states_t;
 
@@ -257,8 +259,10 @@ static inline void *eng_manager_slot_state(const nmo_engine_t *engine, uint32_t 
         return NULL;
     }
     const eng_manager_states_t *states = (const eng_manager_states_t *)engine;
-    return eng_manager_resolve(engine, states->slots[slot]);
+    uintptr_t offset = states->offsets[slot];
+    return offset ? (void *)((uintptr_t)engine + offset) : NULL;
 }
+
 /* Resolve the active instance's interface and state. Sharing a GUID alone does
    not declare support for the interface. */
 const eng_manager_interface_t *eng_active_manager_interface(const nmo_engine_t *engine,
