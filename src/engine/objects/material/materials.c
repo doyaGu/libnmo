@@ -362,7 +362,33 @@ static void free_materials(nmo_engine_t *engine, void *manager_state)
     nmo_array_dispose(&materials->custom_effect_ports);
 }
 
+#ifdef NMO_COW_ENABLED
+static void visit_material_values(const nmo_engine_t *engine, const void *state,
+                                  eng_transfer_visitor_t *v)
+{
+    (void)state;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world,
+                          &(nmo_world_query_desc_t){.class_id = NMO_CID_MATERIAL, .derived = true}, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; ++i) {
+            nmo_world_row_t row = nmo_world_iter_row(&it, i);
+            const nmo_material_state_t *m = nmo_world_row_get(&row, NMO_CID_MATERIAL);
+            if (!m) continue;
+            /* Only plain color values. Texture and effect references stay local. */
+            ENG_TRANSFER(v, m->diffuse);
+            ENG_TRANSFER(v, m->ambient);
+            ENG_TRANSFER(v, m->specular);
+            ENG_TRANSFER(v, m->emissive);
+        }
+    }
+}
+#endif
+
 const eng_manager_desc_t eng_materials_desc = {
+#ifdef NMO_COW_ENABLED
+    .visit_transfer = visit_material_values,
+#endif
     .name = "materials",
     .state_size = sizeof(eng_materials_t),
     .slot = ENG_MANAGER_SLOT_MATERIALS,
