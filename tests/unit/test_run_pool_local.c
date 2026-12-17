@@ -167,19 +167,78 @@ static run_pool_observation_t *observation(uint64_t frame, uint64_t physics) {
     return obs;
 }
 
+#ifdef NMO_COW_ENABLED
+struct run_node_transfer {
+    uint64_t frame;
+    bool rejected;
+};
+
+run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *world,
+                                     uint32_t serial, size_t *bytes,
+                                     nmo_engine_transfer_status_t *status) {
+    (void)store;
+    (void)world;
+    (void)serial;
+    (void)bytes;
+    *status = NMO_ENGINE_TRANSFER_REGION_SIZE;
+    return NULL;
+}
+
+bool run_node_import(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
+                     const run_node_transfer_t *transfer) {
+    if (transfer->rejected || serial != store->root->serial ||
+        world->engine->frame != store->root->frame) return false;
+    world->engine->frame = transfer->frame;
+    return true;
+}
+
+TEST(pool_local, borrows_verified_prefix_and_checks_rejected_imports) {
+    local_fixture_t f = {0};
+    ASSERT_TRUE(start(&f, 1));
+    const char *two[] = {"step 2 0"}, *three[] = {"step 3 1"};
+    run_pool_observation_t obs[] = {{2, 0}, {5, 0}, {7, 0}}, *unused;
+    run_node_transfer_t packets[] = {{2, false}, {5, true}};
+    run_logical_node_t a = {.parent = &f.root, .serial = 2, .commands = two, .count = 1,
+                            .observation = &obs[0], .transfer = &packets[0]};
+    run_logical_node_t b = {.parent = &a, .serial = 3, .commands = three, .count = 1,
+                            .observation = &obs[1], .transfer = &packets[1]};
+    run_logical_node_t c = {.parent = &b, .serial = 4, .commands = two, .count = 1,
+                            .observation = &obs[2]};
+    run_pool_local_freeze(f.local, &c);
+    ASSERT_NULL(request(&f, "probe", &c, NULL, three, 1, &unused));
+    ASSERT_EQ(7u, f.engine.frame);
+    run_pool_local_stats_t stats;
+    run_pool_local_stats(f.local, &stats);
+    ASSERT_EQ(1u, stats.ancestor_imports);
+    ASSERT_EQ(5u, stats.replayed_frames);
+    ASSERT_EQ(5u, stats.replay[NMO_ENGINE_TRANSFER_REGION_SIZE].frames);
+    ASSERT_EQ(1u, stats.evictions);
+    ASSERT_TRUE(run_pool_local_forget(f.local, c.serial));
+
+    packets[1].rejected = false;
+    ASSERT_NULL(request(&f, "probe", &b, NULL, three, 1, &unused));
+    ASSERT_EQ(5u, f.engine.frame);
+    packets[1].frame = 6;
+    ASSERT_STR_EQ("replay_mismatch", request(&f, "restore", &c, NULL, NULL, 0, &unused));
+    ASSERT_EQ(0u, f.engine.frame);
+    ASSERT_TRUE(run_pool_local_retired(f.local));
+    finish(&f);
+}
+#endif
+
 TEST(pool_local, replays_missing_edges_from_the_closest_verified_ancestor) {
     local_fixture_t f = {0};
     ASSERT_TRUE(start(&f, 2));
     ASSERT_TRUE(f.store.external_history);
     const char *first[] = {"step 2 0"}, *second[] = {"step 3 1"};
     run_pool_observation_t *a_obs, *b_obs, *c_obs, *unused;
-    run_logical_node_t a = {&f.root, 2, first, 1, NULL, false};
+    run_logical_node_t a = {&f.root, 2, first, 1, NULL, .ephemeral = false};
     ASSERT_NULL(request(&f, "advance", &f.root, &a, first, 1, &a_obs));
     a.observation = a_obs;
-    run_logical_node_t b = {&a, 3, second, 1, NULL, false};
+    run_logical_node_t b = {&a, 3, second, 1, NULL, .ephemeral = false};
     ASSERT_NULL(request(&f, "advance", &a, &b, second, 1, &b_obs));
     b.observation = b_obs;
-    run_logical_node_t c = {&b, 4, first, 1, NULL, false};
+    run_logical_node_t c = {&b, 4, first, 1, NULL, .ephemeral = false};
     ASSERT_NULL(request(&f, "advance", &b, &c, first, 1, &c_obs));
     c.observation = c_obs;
     run_pool_observation_t *seven = observation(7, 0);
@@ -221,7 +280,7 @@ TEST(pool_local, validates_replayed_observations_and_discards_unpublished_state)
     ASSERT_TRUE(start(&f, 1));
     const char *partial[] = {"step 2 0", "invalid"};
     run_pool_observation_t *state;
-    run_logical_node_t child = {&f.root, 2, partial, 2, NULL, false};
+    run_logical_node_t child = {&f.root, 2, partial, 2, NULL, .ephemeral = false};
     ASSERT_STR_EQ("command_failed", request(&f, "advance", &f.root, &child, partial, 2, &state));
     ASSERT_NULL(state);
     ASSERT_EQ(0u, f.engine.frame);
@@ -229,7 +288,7 @@ TEST(pool_local, validates_replayed_observations_and_discards_unpublished_state)
 
     const char *first[] = {"step 2 0"};
     run_pool_observation_t *three = observation(3, 0);
-    run_logical_node_t missing = {&f.root, 2, first, 1, three, false};
+    run_logical_node_t missing = {&f.root, 2, first, 1, three, .ephemeral = false};
     ASSERT_STR_EQ("replay_mismatch", request(&f, "restore", &missing, NULL, NULL, 0, &state));
     ASSERT_EQ(0u, f.engine.frame);
     ASSERT_TRUE(run_pool_local_retired(f.local));
@@ -279,7 +338,7 @@ TEST(pool_local, checks_physics_even_when_clients_hide_it_from_the_response) {
     const char *commands[] = {"step 3 1"};
     yyjson_mut_val *out = yyjson_mut_obj(f.doc);
     run_pool_observation_t *signature, *unused;
-    run_logical_node_t source = {&f.root, 2, commands, 1, NULL, false};
+    run_logical_node_t source = {&f.root, 2, commands, 1, NULL, .ephemeral = false};
     ASSERT_NULL(run_pool_local_execute(f.local, "advance", &f.root, &source, commands, 1, true,
                                        f.doc, out, &signature));
     source.observation = signature;
@@ -316,9 +375,9 @@ typedef struct chain {
 static const char *chain_first[] = {"step 2 0"}, *chain_second[] = {"step 3 1"};
 
 static bool build_chain(local_fixture_t *f, chain_t *n) {
-    n->a = (run_logical_node_t){&f->root, 2, chain_first, 1, NULL, false};
-    n->b = (run_logical_node_t){&n->a, 3, chain_second, 1, NULL, false};
-    n->c = (run_logical_node_t){&n->b, 4, chain_first, 1, NULL, false};
+    n->a = (run_logical_node_t){&f->root, 2, chain_first, 1, NULL, .ephemeral = false};
+    n->b = (run_logical_node_t){&n->a, 3, chain_second, 1, NULL, .ephemeral = false};
+    n->c = (run_logical_node_t){&n->b, 4, chain_first, 1, NULL, .ephemeral = false};
     if (request(f, "advance", &f->root, &n->a, chain_first, 1, &n->obs[0]) ||
         request(f, "advance", &n->a, &n->b, chain_second, 1, &n->obs[1]) ||
         request(f, "advance", &n->b, &n->c, chain_first, 1, &n->obs[2]))
@@ -406,7 +465,7 @@ TEST(pool_local, failed_rebase_keeps_the_previous_baseline_or_retires) {
     ASSERT_EQ(7u, f.engine.frame);
     /* A replay that does not reproduce the node never becomes a root. */
     run_pool_observation_t *wrong = observation(8, 0);
-    run_logical_node_t bad = {&n.c, 9, chain_first, 1, wrong, false};
+    run_logical_node_t bad = {&n.c, 9, chain_first, 1, wrong, .ephemeral = false};
     ASSERT_STR_EQ("replay_mismatch",
                   run_pool_local_rebase(f.local, &bad, true, f.doc, yyjson_mut_obj(f.doc)));
     ASSERT_TRUE(run_pool_local_retired(f.local));
@@ -490,6 +549,9 @@ TEST(pool_local, skips_caching_ephemeral_intermediates_during_replay) {
 }
 
 TEST_MAIN_BEGIN()
+#ifdef NMO_COW_ENABLED
+    REGISTER_TEST(pool_local, borrows_verified_prefix_and_checks_rejected_imports);
+#endif
     REGISTER_TEST(pool_local, canonical_digest_distinguishes_bits_and_string_boundaries);
     REGISTER_TEST(pool_local, serial_index_closes_wrapped_clusters);
     REGISTER_TEST(pool_local, replays_missing_edges_from_the_closest_verified_ancestor);

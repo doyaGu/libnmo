@@ -396,11 +396,17 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
     unsigned reason = RUN_REPLAY_DISABLED;
 #ifdef NMO_COW_ENABLED
     reason = source->transfer_status;
-    /* A cached parent is useful for replay, but the portable packet is
-     * always relative to the encoding root. Prefer that root even when
-     * this worker has already visited another branch of the search. */
-    if (depth && source->transfer) {
-        reason = RUN_REPLAY_ROOT;
+    /* Only consider packets closer than the best local hit. Packets are
+     * relative to the full encoding root, never to their search parent. */
+    const run_logical_node_t *packet = source;
+    size_t suffix = 0;
+    while (suffix < depth && !packet->transfer) {
+        ++suffix;
+        packet = packet->parent;
+    }
+    bool imported = false;
+    if (suffix < depth) {
+        if (!suffix) reason = RUN_REPLAY_ROOT;
         uint32_t base = encoding_root(local);
         const run_logical_node_t *owner = ancestor;
         while (owner && owner->serial != base) owner = owner->parent;
@@ -408,25 +414,39 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
         if (boundary && run_pool_observation_equal(owner->observation, boundary->observation)) {
             const char *error = restore(local, base, false);
             if (error) return error;
-            reason = RUN_REPLAY_IMPORT;
-            if (run_node_import(local->worker->store, &local->worker->world, base, source->transfer)) {
-                error = verify_state(local, source->observation);
-                if (!error) ++local->stats.imports;
-                /* The job pins both packet and root until rollback. Only
-                 * rebase requires a second local checkpoint here. */
-                if (!error && borrowed_root) {
+            for (; suffix < depth; ++suffix, packet = packet->parent) {
+                if (!packet->transfer) continue;
+                if (!suffix) reason = RUN_REPLAY_IMPORT;
+                if (!run_node_import(local->worker->store, &local->worker->world, base,
+                                     packet->transfer)) continue;
+                error = verify_state(local, packet->observation);
+                if (!error && !suffix && borrowed_root) {
+                    ++local->stats.imports;
                     *borrowed_root = base;
                     return NULL;
                 }
-                if (!error) error = save_child(local, source, NULL, NULL);
+                if (!error && !suffix) error = save_child(local, source, NULL, NULL);
                 if (error) {
                     const char *rollback = restore(local, base, true);
                     return rollback ? rollback : error;
                 }
-                return trim_cache(local) ? NULL : "release_failed";
+                if (!suffix) {
+                    ++local->stats.imports;
+                    return trim_cache(local) ? NULL : "release_failed";
+                }
+                /* Borrow this verified prefix for the lifetime of the job.
+                 * Until we save a suffix edge the full local root remains
+                 * the rollback point. No extra checkpoint or LRU eviction. */
+                ++local->stats.ancestor_imports;
+                depth = suffix;
+                ancestor = owner;
+                imported = true;
+                break;
             }
         }
     }
+#else
+    const bool imported = false;
 #endif
     const run_logical_node_t **path = NULL;
     if (depth) {
@@ -438,8 +458,8 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
             node = node->parent;
         }
     }
-    const char *error = restore(local, ancestor->serial, false);
-    if (!error) {
+    const char *error = imported ? NULL : restore(local, ancestor->serial, false);
+    if (!error && !imported) {
         if (!depth)
             ++local->stats.local_hits;
         else if (!root)
