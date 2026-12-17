@@ -33,6 +33,9 @@ typedef struct eng_owned_value {
         size_t payload;    /* bound: region offset or one-based heap slot, zero if inline */
     };
     uint32_t size;
+#ifdef NMO_COW_ENABLED
+    uint32_t text_capacity; /* fixed region allocation, zero for ordinary values */
+#endif
 } eng_owned_value_t;
 
 typedef struct eng_value {

@@ -328,6 +328,14 @@ bool eng_param_resize(nmo_engine_t *engine, eng_param_t *param, size_t size)
 {
     if (size > UINT32_MAX) return false;
     const uint32_t old_size = param->value.size;
+#ifdef NMO_COW_ENABLED
+    if (param->value.text_capacity && size <= param->value.text_capacity &&
+        !param->array_value && !param->deletion_shortcuts.value) {
+        if (size > old_size) memset(eng_param_payload(engine, param) + old_size, 0, size - old_size);
+        param->value.size = (uint32_t)size;
+        return true;
+    }
+#endif
     bool hot = param->slot_plus_one && size <= 16 && !param->array_value && !param->deletion_shortcuts.value;
     if (size == old_size && (!size || hot == (eng_param_payload(engine, param) == NULL))) return true;
     eng_param_h h = {param->slot_plus_one - 1u};
@@ -579,7 +587,11 @@ nmo_status_t eng_param_clear(nmo_engine_t *engine, eng_param_t *param)
     if (param == NULL || param->kind == ENG_PARAM_INPUT || param->myself) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    eng_param_release_data(engine, param);
+#ifdef NMO_COW_ENABLED
+    if (param->value.text_capacity) param->value.size = 0;
+    else
+#endif
+        eng_param_release_data(engine, param);
     return eng_param_data_changed(engine, param);
 }
 

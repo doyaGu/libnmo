@@ -463,9 +463,10 @@ bool nmo_engine_checkpoint_matches(nmo_engine_t *engine, const nmo_engine_checkp
 #include "type/nmo_param_guids.h"
 #include "type/nmo_object_guids.h"
 #include "object/nmo_class_ids.h"
+#include "object/builtin/nmo_object_schemas.h"
 /* Fields are named by traversal order, never by the sender's address.
  * Match the complete layout before accepting the selected changes. */
-enum { TRANSFER_FIELDS = 512, TRANSFER_LIMIT = 262144 };
+enum { TRANSFER_FIELDS = 1024, TRANSFER_LIMIT = 262144 };
 typedef struct transfer_record {
     uint32_t ordinal, binding, origin;
     uint16_t extent, offset, size, shared;
@@ -619,6 +620,8 @@ static void visit_execution(nmo_engine_t *e, eng_transfer_visitor_t *v)
     v->visit(v, objects, (size_t)count * sizeof(*objects));
     for (size_t i = 0; i < e->nodes.count; ++i) {
         const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[i];
+        ENG_TRANSFER(v, node->flags);
+        ENG_TRANSFER(v, node->reset_generation);
         ENG_TRANSFER(v, node->physics_binding);
         ENG_TRANSFER(v, node->scene_active);
         ENG_TRANSFER(v, node->delayed_count);
@@ -631,6 +634,15 @@ static void visit_execution(nmo_engine_t *e, eng_transfer_visitor_t *v)
             ENG_TRANSFER(v, NMO_ARRAY_DATA(eng_scene_member_t, &scene->members)[j].flags);
     }
     nmo_world_iter_t it;
+    nmo_world_query_begin(e->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_BEOBJECT,
+                                                               .derived = true}, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; ++i) {
+            nmo_world_row_t row = nmo_world_iter_row(&it, i);
+            const nmo_object_state_t *obj = nmo_world_row_get(&row, NMO_CID_OBJECT);
+            if (obj) ENG_TRANSFER(v, obj->visibility_flags);
+        }
+    }
     nmo_world_query_begin(e->world, &(nmo_world_query_desc_t){.class_id = NMO_CID_DATAARRAY}, &it);
     while (nmo_world_query_next(&it)) {
         const eng_array_t *arrays = nmo_world_row_get(&it.row, e->array_cid);
@@ -698,6 +710,22 @@ static bool transfer_schema(nmo_engine_t *e, transfer_schema_t *s)
     /* Only standard value types. A custom inline parameter can hide a pointer. */
     for (uint32_t i = 0; i < e->params.count; ++i) {
         const eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &e->params)[i];
+        if (p->slot_plus_one == i + 1 && p->value.text_capacity &&
+            nmo_guid_equals(p->type, CKPGUID_STRING)) {
+            ENG_TRANSFER(v, p->value.size);
+            visit_field(v, eng_param_payload(e, p), p->value.text_capacity);
+            continue;
+        }
+        if (p->slot_plus_one == i + 1 && !p->value.payload && !p->array_value &&
+            !p->deletion_shortcuts.value && nmo_guid_equals(p->type, CKPGUID_STRING)) {
+            uint32_t page = i >> ENG_HOT_PAGE_SHIFT;
+            if ((e->param_slots.page_shared && e->param_slots.page_shared[page]) ||
+                (e->param_tags.page_shared && e->param_tags.page_shared[page])) return false;
+            ENG_TRANSFER(v, p->value.size);
+            visit_field(v, eng_param_slot_ro(e, i), sizeof(eng_param_hot_slot_t));
+            visit_field(v, eng_paged_at_ro(&e->param_tags, i, ENG_HOT_PAGE_SHIFT, 1), 1);
+            continue;
+        }
         if (p->slot_plus_one != i + 1 || p->value.payload || p->array_value ||
             p->deletion_shortcuts.value || p->value.size > 16 || !p->value.size) continue;
         nmo_guid_t type = p->type;
@@ -706,6 +734,7 @@ static bool transfer_schema(nmo_engine_t *e, transfer_schema_t *s)
             nmo_guid_equals(type, CKPGUID_PERCENTAGE) || nmo_guid_equals(type, CKPGUID_TIME) ||
             nmo_guid_equals(type, CKPGUID_VECTOR) || nmo_guid_equals(type, CKPGUID_QUATERNION) ||
             nmo_guid_equals(type, CKPGUID_COLOR) || nmo_guid_equals(type, CKPGUID_BEOBJECT) ||
+            nmo_guid_equals(type, CKPGUID_OBJECT3D) ||
             nmo_guid_equals(type, CKPGUID_3DENTITY) || nmo_guid_equals(type, CKPGUID_WAVESOUND)) {
             uint32_t page = i >> ENG_HOT_PAGE_SHIFT;
             if (e->param_slots.page_shared && e->param_slots.page_shared[page]) return false;
@@ -904,7 +933,11 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     *status = NMO_ENGINE_TRANSFER_REGION_SIZE;
     if (nmo_region_image_size(child->engine) != nmo_region_image_size(root->engine)) return NULL;
     *status = NMO_ENGINE_TRANSFER_SCHEMA;
-    transfer_schema_t s = {.root = root->engine};
+    /* Only the header needs clearing. visit_field initializes each selected
+     * record in full, and the receiver resolves each binding before use. */
+    transfer_schema_t s;
+    memset(&s, 0, offsetof(transfer_schema_t, samples));
+    s.root = root->engine;
     if (root->ranges) {
         projection_t p = {.root = root, .schema = &s};
         if (!nmo_region_visit_saved_changes(child->engine, project_run, &p)) {
@@ -1041,7 +1074,10 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
         nmo_memory_region_used(e->runtime_region) != nmo_region_image_size(root->engine) ||
         root->type_version != t->types || root->operation_version != t->operations ||
         root->provider_count != (size_t)(t->dynamics != NULL)) return false;
-    transfer_schema_t s = {.root = root->engine, .packet = t};
+    transfer_schema_t s;
+    memset(&s, 0, offsetof(transfer_schema_t, samples));
+    s.root = root->engine;
+    s.packet = t;
     if (!resolve_fields(e, root, &s) || s.layout != t->layout || s.bytes != t->bytes ||
         s.count != t->count) return false;
     const nmo_region_field_t *fields = s.fields;
@@ -1085,7 +1121,11 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
         ok = b.entries[0].ops == t->codec->ops;
         for (size_t i = 0; ok && i < s.count; ++i) {
             uint32_t key = t->records[i].binding;
-            if (!key || key == UINT32_MAX) continue;
+            if (!key) continue;
+            if (key == UINT32_MAX) {
+                s.resolved[i] = NULL;
+                continue;
+            }
             s.resolved[i] = t->codec->constraint_at(b.entries[0].provider, t->dynamics, key);
             ok = s.resolved[i] != NULL;
         }

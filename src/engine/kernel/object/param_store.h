@@ -51,6 +51,9 @@ static inline uint8_t *eng_param_payload(const nmo_engine_t *engine, const eng_p
 /* The caller has reserved the slot and transferred ownership of data. */
 static inline void eng_param_take_payload(nmo_engine_t *engine, eng_param_t *p, uint8_t *data)
 {
+#ifdef NMO_COW_ENABLED
+    p->value.text_capacity = 0;
+#endif
     if (!p->slot_plus_one) {
         p->value.data = data;
         return;
@@ -71,6 +74,9 @@ static inline void eng_param_take_payload(nmo_engine_t *engine, eng_param_t *p, 
 
 static inline eng_value_t eng_param_view(const nmo_engine_t *engine, const eng_param_t *param)
 {
+#ifdef NMO_COW_ENABLED
+    if (!param->value.size && param->value.text_capacity) return (eng_value_t){0};
+#endif
     const uint8_t *data = eng_param_payload(engine, param);
     if (!data && param->value.size && param->slot_plus_one)
         data = eng_param_slot_ro(engine, param->slot_plus_one - 1u);
@@ -81,6 +87,9 @@ static inline eng_value_t eng_param_view(const nmo_engine_t *engine, const eng_p
 
 static inline uint8_t *eng_param_bytes_mut(nmo_engine_t *engine, eng_param_t *param)
 {
+#ifdef NMO_COW_ENABLED
+    if (!param->value.size && param->value.text_capacity) return NULL;
+#endif
     if (!param->slot_plus_one || param->value.payload || !param->value.size)
         return eng_param_payload(engine, param);
     return eng_param_slot_mut(engine, param->slot_plus_one - 1u);

@@ -31,6 +31,7 @@
 #include "document/nmo_document_edit.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
+#include "type/nmo_type_guids.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -242,7 +243,29 @@ static bool eng_param_load_value(nmo_engine_t *engine, const eng_module_t *modul
     }
     eng_param_release_data(engine, param);
     param->value = (eng_owned_value_t){.data = data, .size = size};
-    eng_param_bind(engine, (uint32_t)(param - NMO_ARRAY_DATA(eng_param_t, &engine->params)));
+    uint32_t index = (uint32_t)(param - NMO_ARRAY_DATA(eng_param_t, &engine->params));
+#ifdef NMO_COW_ENABLED
+    /* Keep short mutable text in one receiver-owned slot across length
+     * changes. Never transfer the slot address or an allocator free list. */
+    enum { TEXT_CAPACITY = 32 };
+    if (engine->runtime_region && !param->array_value && !param->deletion_shortcuts.value &&
+        nmo_guid_equals(param->type, CKPGUID_STRING) && size <= 128) {
+        uint8_t *text = size >= TEXT_CAPACITY ? data :
+                        eng_storage_calloc(engine->world_allocator, 1, TEXT_CAPACITY);
+        if (text) {
+            if (text != data) {
+                if (size) memcpy(text, data, size);
+                nmo_free(engine->world_allocator, data);
+            }
+            param->slot_plus_one = index + 1u;
+            eng_param_take_payload(engine, param, text);
+            param->value.text_capacity = size >= TEXT_CAPACITY ? (uint32_t)size : TEXT_CAPACITY;
+            eng_param_set_tag(engine, (eng_param_h){index}, ENG_PARAM_TAG_OVERFLOW);
+            return true;
+        }
+    }
+#endif
+    eng_param_bind(engine, index);
     return true;
 }
 
