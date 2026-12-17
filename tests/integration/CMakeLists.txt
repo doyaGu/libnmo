@@ -147,6 +147,7 @@ if(TARGET nmo_cli)
         target_link_libraries(test_cli_behavior_run PRIVATE nmo_bb_virtools nmo_bb_physics
                               nmo_bb_terratools nmo_engine nmo_edit test_framework yyjson)
         if(NMO_ENABLE_CHECKPOINTS AND TARGET nmo_physics_ivp)
+            target_sources(test_cli_behavior_run PRIVATE cli_behavior_checkpoints.c)
             target_compile_definitions(test_cli_behavior_run PRIVATE NMO_HAS_CHECKPOINT_PROBE=1)
         endif()
         add_dependencies(test_cli_behavior_run nmo_cli)
