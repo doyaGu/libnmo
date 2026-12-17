@@ -41,7 +41,6 @@ tests/unit/test_engine_media.c 3040
 tests/unit/test_engine_physics.c 3408
 tests/unit/test_engine_scene.c 3116
 tests/unit/test_engine_transform.c 2031
-tests/unit/test_engine_tt.c 4042
 tests/unit/test_engine_visuals.c 1916
 tests/unit/test_interface_chunk.c 3382
 tests/unit/test_load_options.c 1714

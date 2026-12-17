@@ -513,6 +513,10 @@ if(TARGET nmo_engine)
         test_engine_calculator
         test_engine_attributes
         test_engine_tt
+        test_engine_tt_database
+        test_engine_tt_geometry
+        test_engine_tt_render
+        test_engine_tt_interface
         test_engine_world
         test_engine_toolbox
         test_engine_grids
