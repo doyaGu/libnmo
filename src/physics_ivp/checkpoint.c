@@ -840,11 +840,11 @@ static void *capture_transfer(void *provider, const void *base, const void *chil
             m->order[i] = j;
         }
     }
-    ivp_world_snapshot_stats_t stats = {0};
-    ivp_world_snapshot_get_stats(m->snapshot, &stats);
+    /* The local image already accounts for snapshot_own_bytes (including
+     * unique_bytes). The packet retains that exact snapshot, with no copy. */
     *bytes = sizeof(*m) + (m->order ? m->slots * sizeof(*m->order) : 0) +
              (m->map == root->map ? 0 : sizeof(*m->map) + m->body_count * sizeof(motion_body_t)) +
-             (m->joint_count + m->slots) * sizeof(*m->joints) + stats.snapshot_own_bytes + stats.unique_bytes;
+             (m->joint_count + m->slots) * sizeof(*m->joints);
     return m;
 }
 
