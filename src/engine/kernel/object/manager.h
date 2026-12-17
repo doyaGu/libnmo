@@ -207,12 +207,33 @@ typedef struct eng_engine_hooks {
     void (*diagnose)(const nmo_engine_t *engine, const void *state, nmo_engine_diagnostic_summary_t *out);
 } eng_engine_hooks_t;
 
+/* Zero is stateless. Region allocations follow the engine in its arena.
+ * Heap allocations and unusually large offsets use a world-local directory. */
+typedef struct { uint32_t value; } eng_manager_state_h;
+#define ENG_MANAGER_INDIRECT (UINT32_C(1) << 31)
+
+typedef struct eng_manager_states {
+    eng_manager_state_h slots[ENG_MANAGER_MAX_SLOTS];
+    nmo_array_t indirect;
+} eng_manager_states_t;
+
+static inline void *eng_manager_resolve(const nmo_engine_t *engine, eng_manager_state_h handle)
+{
+    if (!handle.value) return NULL;
+    if (handle.value & ENG_MANAGER_INDIRECT) {
+        const eng_manager_states_t *states = (const eng_manager_states_t *)engine;
+        size_t index = handle.value & ~ENG_MANAGER_INDIRECT;
+        return index < states->indirect.count ? NMO_ARRAY_DATA(void *, &states->indirect)[index] : NULL;
+    }
+    return (void *)((uintptr_t)engine + handle.value);
+}
+
 typedef struct eng_manager {
     const eng_manager_desc_t *desc;
     const nmo_engine_manager_desc_t *sdk_desc;
     eng_manager_desc_t *sdk_adapter_desc;
     eng_engine_hooks_t *sdk_adapter_hooks;
-    void *state;
+    eng_manager_state_h state;
     size_t bucket_next; /* manager index plus one, or zero */
     size_t tie_order;
     size_t inactive_order;
@@ -229,15 +250,14 @@ nmo_status_t eng_add_manager_ex(nmo_engine_t *engine, const eng_manager_desc_t *
 nmo_status_t eng_set_manager_active(nmo_engine_t *engine, const eng_manager_desc_t *desc, bool active);
 /* The state of the manager added with `desc`; NULL when it was not added */
 void *eng_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *desc);
-/* O(1) slot state lookup; struct nmo_engine places manager_slots[] at offset 0. */
+/* O(1) slot state lookup; struct nmo_engine places manager_states at offset 0. */
 static inline void *eng_manager_slot_state(const nmo_engine_t *engine, uint32_t slot)
 {
     if (engine == NULL || slot == ENG_MANAGER_SLOT_NONE || slot >= ENG_MANAGER_MAX_SLOTS) {
         return NULL;
     }
-    void *state = NULL;
-    memcpy(&state, (const char *)engine + (size_t)slot * sizeof(void *), sizeof(state));
-    return state;
+    const eng_manager_states_t *states = (const eng_manager_states_t *)engine;
+    return eng_manager_resolve(engine, states->slots[slot]);
 }
 /* Resolve the active instance's interface and state. Sharing a GUID alone does
    not declare support for the interface. */

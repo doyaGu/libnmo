@@ -624,6 +624,49 @@ TEST(engine_runtime_opt, eng_map_flat_table_churn_backward_shift_and_rollback)
     fixture_end(&f);
 }
 
+TEST(engine_runtime_opt, manager_handles_resolve_private_state_after_restore)
+{
+    static const eng_manager_desc_t desc = {.state_size = sizeof(uint32_t)};
+    for (unsigned region = 0; region < 2; ++region) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        fixture_begin_edit(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+        if (region) f.region_capacity = 8u * 1024u * 1024u;
+#endif
+        fixture_commit(&f, NULL);
+        void *state = NULL;
+        uint32_t slot = 0;
+        ASSERT_EQ(NMO_OK, eng_add_manager_ex(f.engine, &desc, &state, &slot));
+        ASSERT_NOT_NULL(state);
+        ASSERT_NE(0u, slot);
+        eng_manager_state_h handle = f.engine->manager_states.slots[slot];
+        ASSERT_TRUE(eng_manager_resolve(f.engine, handle) == state);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        *(uint32_t *)state = 37;
+#ifdef NMO_HAS_CHECKPOINTS
+        if (region) {
+            ASSERT_EQ(0u, handle.value & ENG_MANAGER_INDIRECT);
+            ASSERT_EQ(0u, f.engine->manager_states.indirect.count);
+            nmo_engine_checkpoint_t *image = NULL;
+            ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &image));
+            *(uint32_t *)eng_manager_slot_state(f.engine, slot) = 59;
+            ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, image));
+            nmo_engine_checkpoint_destroy(image);
+        } else
+#endif
+        {
+            ASSERT_TRUE((handle.value & ENG_MANAGER_INDIRECT) != 0);
+        }
+        ASSERT_EQ(37u, *(uint32_t *)eng_manager_state(f.engine, &desc));
+        ASSERT_EQ(37u, *(uint32_t *)eng_manager_slot_state(f.engine, slot));
+        fixture_end(&f);
+#ifndef NMO_HAS_CHECKPOINTS
+        break;
+#endif
+    }
+}
+
 TEST(engine_runtime_opt, entity_slots_follow_column_growth_and_rollback)
 {
     engine_fixture_t f;
@@ -919,6 +962,7 @@ TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_col
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_color_input);
+    REGISTER_TEST(engine_runtime_opt, manager_handles_resolve_private_state_after_restore);
     REGISTER_TEST(engine_runtime_opt, entity_slots_follow_column_growth_and_rollback);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_runtime_opt, restore_execution_counter_and_trace_filter);

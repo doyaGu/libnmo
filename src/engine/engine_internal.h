@@ -32,7 +32,7 @@
 
 struct nmo_engine {
     /* Must stay at offset 0 for O(1) inline eng_manager_slot_state() reads. */
-    void *manager_slots[ENG_MANAGER_MAX_SLOTS];
+    eng_manager_states_t manager_states;
 #ifdef NMO_HAS_CHECKPOINTS
     nmo_memory_region_t *runtime_region;
     nmo_engine_module_cache_t *module_cache;

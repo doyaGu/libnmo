@@ -105,7 +105,7 @@ static bool collect_bindings(const nmo_engine_t *engine, eng_checkpoint_bindings
         if (!manager->active || !manager->desc->checkpoint_binding)
             continue;
         nmo_engine_checkpoint_binding_t binding =
-            manager->desc->checkpoint_binding(manager->state);
+            manager->desc->checkpoint_binding(eng_manager_resolve(engine, manager->state));
         out->quiescent = out->quiescent && binding.quiescent;
         if (binding.kind == NMO_CHECKPOINT_BINDING_ABSENT)
             continue;
@@ -210,7 +210,7 @@ static bool retain_shares(const nmo_engine_t *engine, nmo_engine_checkpoint_t *i
         const eng_manager_t *manager = &NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i];
         if (!manager->active || !manager->desc->checkpoint_shared)
             continue;
-        void *data = manager->desc->checkpoint_shared(engine, manager->state);
+        void *data = manager->desc->checkpoint_shared(engine, eng_manager_resolve(engine, manager->state));
         if (!manager->desc->retain_shared(data))
             return false;
         image->shares[image->share_count++] =
