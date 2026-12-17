@@ -421,7 +421,49 @@ TEST(run_scheduler, balance_resident_parents_without_serializing_one_parent) {
     free(output);
 }
 
+TEST(run_scheduler, reserve_single_replica_before_placing_flexible_advances) {
+    /* Both parents originate on lane 0. Only the first has a second
+     * verified copy. A greedy assignment would replay the second parent. */
+    static const char *const script[] = {
+        "{\"id\":1,\"op\":\"root\"}",
+        "{\"id\":2,\"op\":\"advance\",\"worker\":0,\"node\":1,\"commands\":[\"step 2 0\"]}",
+        "{\"id\":3,\"op\":\"advance\",\"worker\":0,\"node\":1,\"commands\":[\"step 2 0\"]}",
+        "{\"id\":4,\"op\":\"probe\",\"worker\":1,\"node\":2,\"commands\":[\"step 1 0\"]}",
+        "{\"id\":5,\"op\":\"stats\"}",
+        "{\"id\":6,\"op\":\"submit_batch\",\"items\":[{\"action\":\"advance\",\"node\":2,\"commands\":[\"step 300 0\"]},{\"action\":\"probe\",\"node\":2,\"commands\":[\"step 300 0\"]},{\"action\":\"advance\",\"node\":3,\"commands\":[\"step 300 0\"]},{\"action\":\"probe\",\"node\":3,\"commands\":[\"step 300 0\"]}]}",
+        "{\"id\":7,\"op\":\"wait\",\"job\":1}",
+        "{\"id\":8,\"op\":\"wait\",\"job\":2}",
+        "{\"id\":9,\"op\":\"wait\",\"job\":3}",
+        "{\"id\":10,\"op\":\"wait\",\"job\":4}",
+        "{\"id\":11,\"op\":\"stats\"}",
+        "{\"id\":12,\"op\":\"close\"}",
+    };
+    char *output = NULL;
+    ASSERT_TRUE(run_script_and_capture(2u, 8u, script, sizeof(script) / sizeof(script[0]),
+                                       "test_run_scheduler_replicas.jsonl", &output));
+    yyjson_doc *before = find_reply_by_id(output, 5);
+    yyjson_doc *after = find_reply_by_id(output, 11);
+    ASSERT_NOT_NULL(before);
+    ASSERT_NOT_NULL(after);
+    uint64_t replayed = yyjson_get_uint(yyjson_obj_get(yyjson_doc_get_root(before), "replayed_frames"));
+    ASSERT_EQ(2u, replayed);
+    ASSERT_EQ(replayed, yyjson_get_uint(yyjson_obj_get(yyjson_doc_get_root(after), "replayed_frames")));
+    yyjson_doc_free(before);
+    yyjson_doc_free(after);
+    for (unsigned i = 0; i < 4; ++i) {
+        yyjson_doc *doc = find_reply_by_id(output, 7 + i);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *result = yyjson_doc_get_root(doc);
+        ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(result, "ok")));
+        ASSERT_EQ(i < 2 ? 1u : 0u, yyjson_get_uint(yyjson_obj_get(result, "worker")));
+        ASSERT_EQ(302u, yyjson_get_uint(yyjson_obj_get(yyjson_obj_get(result, "state"), "frame")));
+        yyjson_doc_free(doc);
+    }
+    free(output);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(run_scheduler, reserve_single_replica_before_placing_flexible_advances);
     REGISTER_TEST(run_scheduler, balance_resident_parents_without_serializing_one_parent);
     REGISTER_TEST(run_scheduler, rebase_prunes_obsolete_ancestor_chain);
     REGISTER_TEST(run_scheduler, retire_roots_preserves_live_intermediate_branch_then_prunes);

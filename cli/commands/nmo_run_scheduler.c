@@ -770,7 +770,7 @@ static const char *submit_batch(scheduler_t *p, yyjson_val *items, yyjson_mut_do
         batch[prepared] = job;
         bool is_held = held && yyjson_get_bool(held);
         held_flags[prepared] = is_held;
-        movable = movable && !worker && !is_held && action == PROBE && !h->node->root;
+        movable = movable && !worker && !is_held && !h->node->root;
         would_replay = would_replay || replay != 0;
         ++prepared;
         /* Mark source and its uncached ancestors as temporarily planned on this

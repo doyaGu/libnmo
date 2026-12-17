@@ -28,44 +28,58 @@ uint64_t run_pool_estimate_command_frames(char *const *commands, size_t count) {
     return frames;
 }
 
-/* Compare the original load-balanced plan with a replay-free placement for
- * an entire batch. A single hot parent must not serialize a wide frontier.
- * Only probe batches with neither pins nor holds are eligible. The scheduler
- * lock protects presence while planning. Eviction before the job runs still
- * goes through the normal verified restore/replay path. */
+/* Unpinned, runnable batches only. Place single-replica parents first, then
+ * spread the others across verified copies. Never count a planned replay
+ * as a replica. The scheduler lock protects presence while planning, and
+ * materialization still checks for eviction on the owning worker. */
 void run_pool_balance_resident(scheduler_t *p, job_t **jobs, size_t count, yyjson_mut_val *replies)
 {
     uint64_t load[MAX_WORKERS], limit = 0;
+    uint32_t available = 0;
     for (uint32_t i = 0; i < p->count; ++i) {
         load[i] = p->lanes[i].backlog;
         if (load[i] > limit) limit = load[i];
+        if (!p->lanes[i].retired) available |= 1u << i;
     }
     for (size_t i = 0; i < count; ++i) {
         job_t *job = jobs[i];
-        logical_t *source = job->source;
-        uint32_t origin = source->origin;
-        if (origin >= p->count || p->lanes[origin].retired ||
-            !(source->present & ~source->forget_mask & (1u << origin))) return;
         if (load[job->lane->index] < job->estimate) return;
         load[job->lane->index] -= job->estimate;
     }
-    for (size_t i = 0; i < count; ++i) {
-        job_t *job = jobs[i];
-        uint32_t origin = job->source->origin;
-        uint64_t work = job->command_cost;
-        if (work > limit - load[origin]) return;
-        load[origin] += work;
+    uint8_t *placement = malloc(count);
+    if (!placement) return;
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        for (size_t i = 0; i < count; ++i) {
+            job_t *job = jobs[i];
+            logical_t *source = job->source;
+            uint32_t mask = source->present & ~source->forget_mask & available;
+            if (!mask) goto done;
+            if (((mask & (mask - 1u)) != 0) != (pass != 0)) continue;
+            uint32_t best = MAX_WORKERS;
+            for (uint32_t lane = 0; lane < p->count; ++lane) {
+                if (!(mask & (1u << lane))) continue;
+                if (best == MAX_WORKERS || load[lane] < load[best] ||
+                    (load[lane] == load[best] && lane == source->origin))
+                    best = lane;
+            }
+            if (job->command_cost > limit - load[best]) goto done;
+            load[best] += job->command_cost;
+            placement[i] = (uint8_t)best;
+        }
     }
-    /* No allocation or failure past here. Replies already contain a worker
-       field and match the original submission order. */
-    for (uint32_t i = 0; i < p->count; ++i) p->lanes[i].backlog = load[i];
+    /* Only publish a complete plan within the original makespan. No child
+     * is visible to a worker or a client before this loop completes. */
+    for (uint32_t lane = 0; lane < p->count; ++lane) p->lanes[lane].backlog = load[lane];
     size_t i, n;
     yyjson_mut_val *entry;
     yyjson_mut_arr_foreach(replies, i, n, entry) {
         job_t *job = jobs[i];
-        job->lane = &p->lanes[job->source->origin];
+        job->lane = &p->lanes[placement[i]];
+        if (job->child) job->child->origin = placement[i];
         job->estimate = job->command_cost;
         yyjson_mut_set_uint(yyjson_mut_obj_get(entry, "worker"), job->lane->index);
     }
+done:
+    free(placement);
 }
 #endif
