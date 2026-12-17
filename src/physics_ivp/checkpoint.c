@@ -632,3 +632,41 @@ const nmo_engine_checkpoint_provider_t nmo_ivp_checkpoint_ops = {
     .commit = commit_provider,
     .destroy = destroy_provider_image,
 };
+
+#ifdef NMO_COW_ENABLED
+#ifdef NMO_IVP_HANDLE_WORLD
+static void *capture_transfer(void *provider, const void *base, const void *child,
+                              uint64_t lineage, size_t *bytes) {
+    const nmo_ivp_image_t *root = base, *image = child;
+    /* All adapter bindings must still be the ones at the common root. */
+    if (!root || !image || image->root != root || image->size != root->size ||
+        image->patch.count) return NULL;
+    nmo_ivp_motion_t *m = capture_motion(provider, lineage, image);
+    if (!m) return NULL;
+    ivp_world_snapshot_stats_t stats = {0};
+    ivp_world_snapshot_get_stats(m->snapshot, &stats);
+    *bytes = sizeof(*m) + m->body_count * sizeof(*m->bodies) +
+             m->joint_count * sizeof(*m->joints) + stats.snapshot_own_bytes + stats.unique_bytes;
+    return m;
+}
+
+static bool apply_transfer(void *provider, uint64_t lineage, const void *packet) {
+    return nmo_ivp_motion_restore(provider, lineage, packet);
+}
+
+static void release_transfer(void *packet) {
+    nmo_ivp_motion_destroy(packet);
+}
+#endif
+
+const nmo_engine_transfer_codec_t *nmo_physics_ivp_transfer_codec(void) {
+#ifdef NMO_IVP_HANDLE_WORLD
+    static const nmo_engine_transfer_codec_t codec = {
+        &nmo_ivp_checkpoint_ops, capture_transfer, apply_transfer, release_transfer
+    };
+    return &codec;
+#else
+    return NULL;
+#endif
+}
+#endif

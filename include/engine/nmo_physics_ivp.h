@@ -97,6 +97,12 @@ typedef struct nmo_physics_ivp_diagnostic {
 bool nmo_physics_ivp_diagnostic(const nmo_physics_ivp_t *physics,
                                 nmo_physics_ivp_diagnostic_t *out);
 
+#if defined(NMO_COW_ENABLED) && defined(NMO_HAS_CHECKPOINTS)
+struct nmo_engine_transfer_codec;
+/** Optional handle-world transfer codec. NULL for legacy providers. */
+const struct nmo_engine_transfer_codec *nmo_physics_ivp_transfer_codec(void);
+#endif
+
 /** Make the provider and set it on `engine` (nmo_engine_set_physics_provider). */
 nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **out_physics);
 /** Take the provider off its engine and free it when the engine is between callbacks. */
