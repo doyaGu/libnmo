@@ -32,6 +32,13 @@ typedef struct joint_root {
 } joint_root_t;
 #endif
 
+/* Local relative images may share the ordered pins only when the entire
+ * adapter is unchanged outside joint slots. These never cross workers. */
+typedef struct shape_pins {
+    size_t refs;
+    nmo_ivp_shape_t *items[];
+} shape_pins_t;
+
 struct nmo_ivp_image {
 #if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
     joint_root_t *bindings; /* only kept by a local full root */
@@ -48,7 +55,8 @@ struct nmo_ivp_image {
 #ifdef NMO_IVP_HANDLE_WORLD
     ivp_world_snapshot_t *snapshot;
 #endif
-    nmo_ivp_shape_t *shapes[];
+    shape_pins_t *pins;
+    nmo_ivp_shape_t **shapes;
 };
 
 /* The physics provider allocator accepts unsized frees. Keep IVP's exact allocation
@@ -182,14 +190,13 @@ static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_
         return NULL;
     if (root && root->root)
         return NULL;
-    size_t limit = (SIZE_MAX - sizeof(nmo_ivp_image_t)) / sizeof(nmo_ivp_shape_t *);
+    size_t limit = (SIZE_MAX - sizeof(shape_pins_t)) / sizeof(nmo_ivp_shape_t *);
     if (p->shape_count > limit || p->body_count > limit - p->shape_count)
         return NULL;
     size_t capacity = p->shape_count + p->body_count;
-    nmo_ivp_image_t *image = calloc(1, sizeof(*image) + capacity * sizeof(*image->shapes));
+    nmo_ivp_image_t *image = calloc(1, sizeof(*image));
     if (!image)
         return NULL;
-    image->shape_capacity = capacity;
     image->root = root;
     image->size = ivp_memory_region_used(p->region);
     struct nmo_ivp_workspace *workspace = p->workspace;
@@ -226,14 +233,6 @@ static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_
                                                image->size, NULL, 0, 0, NMO_PATCH_PREFER_RAW,
                                                &workspace->lines, &workspace->encode_scratch)))
         goto fail;
-    for (size_t i = 0; i < p->shape_count; ++i) {
-        if (!pin_shape(image, p->shapes[i]))
-            goto fail;
-    }
-    for (size_t i = 0; i < p->body_count; ++i) {
-        if (!pin_shape(image, p->bodies[i]->shape))
-            goto fail;
-    }
 #ifdef NMO_IVP_HANDLE_WORLD
     if (p->world_failed) goto fail;
 #ifdef NMO_COW_ENABLED
@@ -251,6 +250,29 @@ static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_
         image->bindings_only = only_joint_changes(p, root, export_buf);
     }
 #endif
+#endif
+    bool same = root && root->size == image->size && !image->patch.count;
+#if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+    same = same || image->bindings_only;
+#endif
+    if (same && root->pins) {
+        if (root->pins->refs == SIZE_MAX) goto fail;
+        image->pins = root->pins;
+        ++image->pins->refs;
+        image->shapes = image->pins->items;
+        image->shape_count = root->shape_count;
+    } else if (capacity) {
+        image->pins = malloc(sizeof(shape_pins_t) + capacity * sizeof(*image->shapes));
+        if (!image->pins) goto fail;
+        image->pins->refs = 1;
+        image->shapes = image->pins->items;
+        image->shape_capacity = capacity;
+        for (size_t i = 0; i < p->shape_count; ++i)
+            if (!pin_shape(image, p->shapes[i])) goto fail;
+        for (size_t i = 0; i < p->body_count; ++i)
+            if (!pin_shape(image, p->bodies[i]->shape)) goto fail;
+    }
+#ifdef NMO_IVP_HANDLE_WORLD
     image->snapshot = ivp_world_capture_with_parent(p->world, root ? root->snapshot : NULL, NULL);
     if (!image->snapshot) goto fail;
 #endif
@@ -437,8 +459,11 @@ bool nmo_ivp_restore(nmo_physics_ivp_t *p, const nmo_ivp_image_t *image) {
 void nmo_ivp_image_destroy(nmo_ivp_image_t *image) {
     if (!image)
         return;
-    for (size_t i = 0; i < image->shape_count; ++i)
-        nmo_ivp_release_shape(image->shapes[i]);
+    if (image->pins && !--image->pins->refs) {
+        for (size_t i = 0; i < image->shape_count; ++i)
+            nmo_ivp_release_shape(image->shapes[i]);
+        free(image->pins);
+    }
 #ifdef NMO_IVP_HANDLE_WORLD
 #ifdef NMO_COW_ENABLED
     free(image->bindings);
@@ -635,7 +660,7 @@ static size_t image_bytes(const void *handle, nmo_engine_checkpoint_stats_t *sta
     stats->physics_raw_bytes += dynamics.used_bytes;
     dynamics_bytes = dynamics.snapshot_own_bytes;
 #endif
-    for (size_t i = 0; i < image->shape_count; ++i) {
+    for (size_t i = 0; image->shape_capacity && i < image->shape_count; ++i) {
         const nmo_ivp_shape_t *shape = image->shapes[i];
         if ((image->root &&
              ((i < image->root->shape_count && image->root->shapes[i] == shape) ||
@@ -649,8 +674,9 @@ static size_t image_bytes(const void *handle, nmo_engine_checkpoint_stats_t *sta
             stats->geometry_bytes +=
                 nmo_platform_aligned_heap_bytes(shape->name, strlen(shape->name) + 1, 1);
     }
-    return dynamics_bytes + nmo_platform_heap_bytes(image, sizeof(*image) +
-                                              image->shape_capacity * sizeof(*image->shapes)) +
+    return dynamics_bytes + nmo_platform_heap_bytes(image, sizeof(*image)) +
+           (image->shape_capacity ? nmo_platform_heap_bytes(image->pins, sizeof(shape_pins_t) +
+                                             image->shape_capacity * sizeof(*image->shapes)) : 0) +
 #if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
            nmo_platform_heap_bytes(image->bindings, image->joint_slots * sizeof(*image->bindings)) +
 #endif
