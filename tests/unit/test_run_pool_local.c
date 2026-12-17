@@ -10,7 +10,7 @@ struct nmo_engine {
     bool reject_restore, reject_capture;
 #ifdef NMO_COW_ENABLED
     run_node_transfer_t *packet;
-    size_t image_bytes;
+    size_t image_bytes, begins;
 #endif
 };
 
@@ -175,6 +175,16 @@ static run_pool_observation_t *observation(uint64_t frame, uint64_t physics) {
 }
 
 #ifdef NMO_COW_ENABLED
+void nmo_engine_transfer_begin(nmo_engine_t *engine) {
+    ++engine->begins;
+}
+
+static void track_presence(void *context, const run_logical_node_t *node, bool present) {
+    (void)context;
+    (void)node;
+    (void)present;
+}
+
 struct run_node_transfer {
     uint64_t frame;
     bool rejected;
@@ -205,6 +215,7 @@ bool run_node_import(run_node_store_t *store, run_node_world_t *world, uint32_t 
 TEST(pool_local, releases_only_the_duplicate_delta_after_successful_export) {
     local_fixture_t f = {0};
     ASSERT_TRUE(start(&f, 2));
+    run_pool_local_set_presence(f.local, track_presence, NULL);
     f.engine.image_bytes = 160u * 1024u;
     const char *steps[] = {"step 2 0"};
     run_logical_node_t child = {.parent = &f.root, .serial = 2, .commands = steps, .count = 1};
@@ -212,6 +223,7 @@ TEST(pool_local, releases_only_the_duplicate_delta_after_successful_export) {
     run_pool_observation_t *obs, *unused;
     ASSERT_NULL(run_pool_local_execute(f.local, "advance", &f.root, &child, steps, 1, false,
                                        f.doc, out, &obs));
+    ASSERT_EQ(1u, f.engine.begins);
     child.observation = obs;
     uint64_t bytes = yyjson_mut_get_uint(yyjson_mut_obj_get(out, "bytes"));
     ASSERT_TRUE(run_pool_local_freeze(f.local, &child, out));
@@ -248,6 +260,7 @@ TEST(pool_local, borrows_verified_prefix_and_checks_rejected_imports) {
                             .observation = &obs[2]};
     ASSERT_TRUE(run_pool_local_freeze(f.local, &c, NULL));
     ASSERT_NULL(request(&f, "probe", &c, NULL, three, 1, &unused));
+    ASSERT_EQ(0u, f.engine.begins);
     ASSERT_EQ(7u, f.engine.frame);
     run_pool_local_stats_t stats;
     run_pool_local_stats(f.local, &stats);

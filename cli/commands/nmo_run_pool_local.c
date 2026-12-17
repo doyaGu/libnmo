@@ -634,7 +634,13 @@ typedef struct run_rollout {
 } run_rollout_t;
 
 static const char *load_source(void *ctx, const void *source, uint32_t *borrowed) {
-    return materialize(((run_rollout_t *)ctx)->local, source, borrowed);
+    run_rollout_t *r = ctx;
+    const char *error = materialize(r->local, source, borrowed);
+#ifdef NMO_COW_ENABLED
+    if (!error && r->advance && r->local->presence)
+        nmo_engine_transfer_begin(r->local->worker->world.engine);
+#endif
+    return error;
 }
 
 static const char *apply_input(void *ctx, const void *input, bool *mutated) {
