@@ -129,6 +129,7 @@ struct nmo_physics_ivp {
     ivp_body_t *last_awake;
     ivp_joint_t **joints;
     size_t joint_count, joint_capacity;
+    size_t joint_slots; /* handle worlds retain inactive proxies after the live prefix */
     /* CKIpionManager::m_LiquidSurfaces: the liquids' surfaces, which their buoyancy reads */
     ivp_liquid_t **liquids;
     size_t liquid_count, liquid_capacity;

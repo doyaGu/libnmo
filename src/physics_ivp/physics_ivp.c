@@ -743,20 +743,23 @@ static nmo_status_t create_constraint(void *user_data, const nmo_engine_physics_
         return NMO_ERR_INVALID_ARGUMENT;
     }
     size_t bytes = nmo_ivp_uses_handles(p) ? sizeof(ivp_joint_t) : sizeof(ivp_legacy_joint_t);
-    ivp_joint_t *joint = nmo_alloc_zeroed_array(p->allocator, 1, bytes, IVP_STORAGE_ALIGNMENT);
+    bool reuse = nmo_ivp_uses_handles(p) && p->joint_count < p->joint_slots;
+    ivp_joint_t *joint = reuse ? p->joints[p->joint_count] :
+        nmo_alloc_zeroed_array(p->allocator, 1, bytes, IVP_STORAGE_ALIGNMENT);
     if (joint == NULL) {
         return NMO_ERR_NOMEM;
     }
     if (!nmo_reserve_items(p->allocator, (void **)&p->joints, p->joint_count, &p->joint_capacity,
                            p->joint_count + 1u, sizeof(*p->joints))) {
-        nmo_free(p->allocator, joint);
+        if (!reuse) nmo_free(p->allocator, joint);
         return NMO_ERR_NOMEM;
     }
     joint->kind = c->kind;
 #ifdef NMO_IVP_HANDLE_WORLD
     if (p->world) {
         if (!nmo_ivp_world_join(p, joint, c, a, b)) {
-            nmo_free(p->allocator, joint);
+            if (reuse) memset(joint, 0, sizeof(*joint));
+            else nmo_free(p->allocator, joint);
             return NMO_ERR_INVALID_ARGUMENT;
         }
         goto publish;
@@ -834,6 +837,16 @@ static nmo_status_t create_constraint(void *user_data, const nmo_engine_physics_
 publish:
 #endif
     p->joints[p->joint_count++] = joint;
+    if (nmo_ivp_uses_handles(p) && p->joint_slots < p->joint_count) {
+        /* Reserve the proxy prefix with the pointer array, while never
+         * making an unused spare a prerequisite for publishing a joint. */
+        p->joint_slots = p->joint_count;
+        while (p->joint_slots < p->joint_capacity) {
+            ivp_joint_t *spare = nmo_alloc_zeroed_array(p->allocator, 1, bytes, IVP_STORAGE_ALIGNMENT);
+            if (!spare) break;
+            p->joints[p->joint_slots++] = spare;
+        }
+    }
     joint->alive = true;
     *out_handle = joint;
     return NMO_OK;
@@ -856,6 +869,11 @@ static void destroy_constraint(void *user_data, void *handle)
         if (p->joints[i] == joint) {
             memmove(&p->joints[i], &p->joints[i + 1], (p->joint_count - i - 1u) * sizeof(*p->joints));
             p->joint_count--;
+            if (nmo_ivp_uses_handles(p)) {
+                memset(joint, 0, sizeof(*joint));
+                p->joints[p->joint_count] = joint;
+                return;
+            }
             break;
         }
     }
@@ -1471,7 +1489,8 @@ nmo_status_t nmo_physics_ivp_try_detach(nmo_physics_ivp_t *p)
     for (size_t i = 0; i < p->body_count; i++) {
         free_body(p->bodies[i]);
     }
-    for (size_t i = 0; i < p->joint_count; i++) {
+    size_t slots = p->joint_slots ? p->joint_slots : p->joint_count;
+    for (size_t i = 0; i < slots; i++) {
         nmo_free(p->allocator, p->joints[i]);
     }
     delete_surfaces(p);

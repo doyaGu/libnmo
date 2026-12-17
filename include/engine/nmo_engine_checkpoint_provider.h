@@ -47,6 +47,10 @@ typedef struct nmo_engine_transfer_codec {
                      uint64_t lineage, size_t *bytes);
     bool (*apply)(void *provider, uint64_t lineage, const void *packet);
     void (*release)(void *packet);
+    /* A binding key is meaningful only within this common root. Neither
+     * callback mutates the world. Resolve before committing the provider. */
+    uint32_t (*constraint_key)(void *provider, const void *handle);
+    void *(*constraint_at)(void *provider, const void *packet, uint32_t key);
 } nmo_engine_transfer_codec_t;
 
 typedef struct nmo_engine_transfer nmo_engine_transfer_t;

@@ -267,7 +267,84 @@ TEST(ivp_world, restore_motion_into_peer_bindings_after_sender_exit)
     ASSERT_TRUE(jobs[0].ok && jobs[1].ok);
 }
 
+#ifdef NMO_COW_ENABLED
+static bool prepare_joint_slots(nmo_physics_ivp_t *p)
+{
+    if (!bind_ball(p, 71)) return false;
+    p->joints = nmo_alloc_zeroed_array(p->allocator, 2, sizeof(*p->joints), IVP_STORAGE_ALIGNMENT);
+    if (!p->joints) return false;
+    p->joint_slots = p->joint_capacity = 2;
+    for (size_t i = 0; i < 2; ++i) {
+        p->joints[i] = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(ivp_joint_t), IVP_STORAGE_ALIGNMENT);
+        if (!p->joints[i]) return false;
+    }
+    return true;
+}
+
+TEST(ivp_world, transfer_rebinds_permuted_joint_slots_after_sender_exit)
+{
+    nmo_physics_ivp_t *from = new_adapter(), *to = new_adapter();
+    ASSERT_NOT_NULL(from);
+    ASSERT_NOT_NULL(to);
+    ASSERT_TRUE(prepare_joint_slots(from) && prepare_joint_slots(to));
+    const nmo_engine_transfer_codec_t *codec = nmo_physics_ivp_transfer_codec();
+    ASSERT_NOT_NULL(codec);
+    nmo_ivp_image_t *base = nmo_ivp_capture(from), *root = nmo_ivp_capture(to);
+    ASSERT_NOT_NULL(base);
+    ASSERT_NOT_NULL(root);
+    ivp_joint_t *first = from->joints[0];
+    from->joints[0] = from->joints[1];
+    from->joints[1] = first;
+    nmo_engine_physics_constraint_t force = {.kind = NMO_ENGINE_PHYSICS_FORCE, .axis = {1, 0, 0}};
+    ivp_joint_t *active = from->joints[0];
+    ASSERT_TRUE(nmo_ivp_world_join(from, active, &force, from->bodies[0], NULL));
+    active->kind = force.kind;
+    active->alive = true;
+    from->joint_count = 1;
+    nmo_ivp_image_t *child = nmo_ivp_checkpoint_ops.capture(from, base);
+    ASSERT_NOT_NULL(child);
+    size_t bytes = 0;
+    uint32_t key = codec->constraint_key(from, active);
+    ASSERT_EQ(1u, key);
+    ivp_world_snapshot_t *snapshot = nmo_ivp_image_share_dynamics(child);
+    void *packet = codec->capture(from, base, child, 5, &bytes);
+    ASSERT_EQ(snapshot != NULL, packet != NULL);
+    if (snapshot) ivp_world_snapshot_release(snapshot);
+    /* An extra, unregistered adapter mutation invalidates the whole projection. */
+    from->bodies[0]->world_scale[0] = 2;
+    nmo_ivp_image_t *changed = nmo_ivp_checkpoint_ops.capture(from, base);
+    ASSERT_NOT_NULL(changed);
+    ASSERT_NULL(codec->capture(from, base, changed, 5, &bytes));
+    nmo_ivp_image_destroy(changed);
+    nmo_ivp_image_destroy(child);
+    nmo_ivp_image_destroy(base);
+    drop_adapter(from);
+    if (packet) {
+        ivp_joint_t *local = to->joints[1];
+        ASSERT_TRUE(codec->constraint_at(to, packet, key) == local);
+        ASSERT_NULL(codec->constraint_at(to, packet, 2));
+        ASSERT_FALSE(codec->apply(to, 6, packet));
+        ASSERT_TRUE(nmo_ivp_checkpoint_ops.matches(to, root));
+        for (int i = 0; i < 2; ++i) {
+            ASSERT_TRUE(codec->apply(to, 5, packet));
+            ASSERT_EQ(1u, to->joint_count);
+            ASSERT_TRUE(to->joints[0] == local && local->alive);
+            ASSERT_EQ(1u, ivp_world_joint_count(to->world));
+            ASSERT_TRUE(nmo_ivp_restore(to, root));
+            ASSERT_TRUE(nmo_ivp_checkpoint_ops.matches(to, root));
+            ASSERT_TRUE(to->joints[1] == local && !local->alive);
+        }
+        codec->release(packet);
+    }
+    nmo_ivp_image_destroy(root);
+    drop_adapter(to);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_COW_ENABLED
+    REGISTER_TEST(ivp_world, transfer_rebinds_permuted_joint_slots_after_sender_exit);
+#endif
     REGISTER_TEST(ivp_world, restore_motion_into_peer_bindings_after_sender_exit);
     REGISTER_TEST(ivp_world, reject_stale_generation_after_binding_compaction);
     REGISTER_TEST(ivp_world, share_dynamics_without_adapter_pointers);

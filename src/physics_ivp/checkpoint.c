@@ -25,7 +25,19 @@ struct nmo_ivp_workspace {
     bool staged_active;
 };
 
+#if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+typedef struct joint_root {
+    ivp_joint_t *local;
+    ivp_joint_t value;
+} joint_root_t;
+#endif
+
 struct nmo_ivp_image {
+#if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+    joint_root_t *bindings; /* only kept by a local full root */
+    size_t joint_count, joint_slots;
+    bool bindings_only;
+#endif
     ivp_memory_image_info_t info;
     size_t size, shape_capacity;
     const struct nmo_ivp_image *root;
@@ -134,6 +146,37 @@ static void remember_image(struct nmo_ivp_workspace *w, const nmo_ivp_image_t *i
     w->cached_root_serial = image->root->serial;
 }
 
+#if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+static size_t changed_bytes(const void *a, const void *b, size_t size)
+{
+    const unsigned char *x = a, *y = b;
+    size_t count = 0;
+    for (size_t i = 0; i < size; ++i) count += x[i] != y[i];
+    return count;
+}
+
+/* The count and distinct, allocator-owned proxies are disjoint subsets
+ * of the exported adapter. Equality of exact difference counts proves
+ * no other byte changed, without relying on allocator header offsets. */
+static bool only_joint_changes(const nmo_physics_ivp_t *p, const nmo_ivp_image_t *root,
+                               const unsigned char *live)
+{
+    size_t n = changed_bytes(&p->joint_count, &root->joint_count, sizeof(size_t));
+    for (size_t i = 0; i < p->joint_slots; ++i) {
+        /* Slot storage is retained until teardown. Retiring a constraint
+         * can permute the pointer array without moving any proxy. */
+        if (root->bindings[i].local != p->joints[i]) {
+            size_t j = 0;
+            while (j < p->joint_slots && root->bindings[i].local != p->joints[j]) ++j;
+            if (j == p->joint_slots) return false;
+        }
+        n += changed_bytes(&root->bindings[i].local, &p->joints[i], sizeof(ivp_joint_t *));
+        n += changed_bytes(&root->bindings[i].value, root->bindings[i].local, sizeof(ivp_joint_t));
+    }
+    return n == changed_bytes(root->bytes, live, root->size);
+}
+#endif
+
 static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_t *root) {
     if (!p || !p->region || p->workspace->last_serial == UINT64_MAX)
         return NULL;
@@ -193,6 +236,21 @@ static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_
     }
 #ifdef NMO_IVP_HANDLE_WORLD
     if (p->world_failed) goto fail;
+#ifdef NMO_COW_ENABLED
+    if (!root && p->joint_slots) {
+        image->bindings = calloc(p->joint_slots, sizeof(*image->bindings));
+        if (!image->bindings) goto fail;
+        image->joint_count = p->joint_count;
+        image->joint_slots = p->joint_slots;
+        for (size_t i = 0; i < p->joint_slots; ++i) {
+            image->bindings[i].local = p->joints[i];
+            memcpy(&image->bindings[i].value, p->joints[i], sizeof(ivp_joint_t));
+        }
+    } else if (root && image->patch.count && root->joint_slots &&
+               root->joint_slots == p->joint_slots && root->size == image->size) {
+        image->bindings_only = only_joint_changes(p, root, export_buf);
+    }
+#endif
     image->snapshot = ivp_world_capture_with_parent(p->world, root ? root->snapshot : NULL, NULL);
     if (!image->snapshot) goto fail;
 #endif
@@ -382,6 +440,9 @@ void nmo_ivp_image_destroy(nmo_ivp_image_t *image) {
     for (size_t i = 0; i < image->shape_count; ++i)
         nmo_ivp_release_shape(image->shapes[i]);
 #ifdef NMO_IVP_HANDLE_WORLD
+#ifdef NMO_COW_ENABLED
+    free(image->bindings);
+#endif
     if (image->snapshot) ivp_world_snapshot_release(image->snapshot);
 #endif
     nmo_region_patch_free(&image->patch);
@@ -409,6 +470,9 @@ struct nmo_ivp_motion {
     unsigned char gravity[sizeof(ivp_vec3r_t)];
     size_t body_count, joint_count;
     ivp_joint_t *joints;
+    size_t root_count, slots;
+    ivp_joint_t *expected;
+    size_t *order; /* destination index -> ordinal at the common root */
     motion_body_t bodies[];
 };
 
@@ -423,6 +487,8 @@ void nmo_ivp_motion_destroy(nmo_ivp_motion_t *motion)
 {
     if (!motion) return;
     if (motion->snapshot) ivp_world_snapshot_release(motion->snapshot);
+    free(motion->order);
+    free(motion->expected);
     free(motion->joints);
     free(motion);
 }
@@ -490,7 +556,9 @@ nmo_ivp_image_t *nmo_ivp_capture_with_motion(nmo_physics_ivp_t *p, uint64_t root
 bool nmo_ivp_motion_restore(nmo_physics_ivp_t *p, uint64_t root, const nmo_ivp_motion_t *m)
 {
     if (!m || !motion_ready(p) || root != m->root ||
-        m->body_count != p->body_count || m->joint_count != p->joint_count)
+        m->body_count != p->body_count ||
+        (m->expected ? (p->joint_count != m->root_count || p->joint_slots != m->slots ||
+                        m->joint_count > m->slots) : m->joint_count != p->joint_count))
         return false;
     for (size_t i = 0; i < m->body_count; ++i) {
         const ivp_body_t *b = p->bodies[i];
@@ -500,15 +568,35 @@ bool nmo_ivp_motion_restore(nmo_physics_ivp_t *p, uint64_t root, const nmo_ivp_m
             (ivp_body_h_is_valid(b->handle) && nmo_ivp_world_lookup(p, b->handle) != b))
             return false;
     }
-    for (size_t i = 0; i < m->joint_count; ++i) {
+    const ivp_joint_t *expected = m->expected ? m->expected : m->joints;
+    for (size_t i = 0; i < p->joint_count; ++i) {
         const ivp_joint_t *j = p->joints[i];
-        if (j->kind != m->joints[i].kind || j->alive != m->joints[i].alive ||
-            !ivp_joint_h_eq(j->handle, m->joints[i].handle)) return false;
+        if (j->kind != expected[i].kind || j->alive != expected[i].alive ||
+            !ivp_joint_h_eq(j->handle, expected[i].handle)) return false;
     }
     /* Preparation and commit run on this world's owner. All CK proxy
      * addresses, immutable geometry caches and scratch remain local. */
+    ivp_joint_t **local = NULL;
+    if (m->order) {
+        local = calloc(m->slots, sizeof(*local));
+        if (!local) return false;
+        for (size_t i = 0; i < m->slots; ++i) local[i] = p->joints[m->order[i]];
+    }
     if (ivp_world_prepare_restore(p->world, m->snapshot) != IVP_OK ||
-        ivp_world_restore(p->world, m->snapshot) != IVP_OK) return false;
+        ivp_world_restore(p->world, m->snapshot) != IVP_OK) {
+        free(local);
+        return false;
+    }
+    if (local) {
+        memcpy(p->joints, local, m->slots * sizeof(*local));
+        free(local);
+    }
+    if (m->expected) {
+        for (size_t i = 0; i < m->joint_count; ++i) *p->joints[i] = m->joints[i];
+        for (size_t i = m->joint_count; i < p->joint_count; ++i)
+            memset(p->joints[i], 0, sizeof(ivp_joint_t));
+        p->joint_count = m->joint_count;
+    }
     memcpy(&p->gravity, m->gravity, sizeof(p->gravity));
     return true;
 }
@@ -563,6 +651,9 @@ static size_t image_bytes(const void *handle, nmo_engine_checkpoint_stats_t *sta
     }
     return dynamics_bytes + nmo_platform_heap_bytes(image, sizeof(*image) +
                                               image->shape_capacity * sizeof(*image->shapes)) +
+#if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+           nmo_platform_heap_bytes(image->bindings, image->joint_slots * sizeof(*image->bindings)) +
+#endif
            nmo_platform_heap_bytes(image->bytes, image->size) +
            nmo_region_patch_bytes(&image->patch);
 }
@@ -638,16 +729,62 @@ const nmo_engine_checkpoint_provider_t nmo_ivp_checkpoint_ops = {
 static void *capture_transfer(void *provider, const void *base, const void *child,
                               uint64_t lineage, size_t *bytes) {
     const nmo_ivp_image_t *root = base, *image = child;
-    /* All adapter bindings must still be the ones at the common root. */
+    /* Only previously reserved proxy slots can be rebound. */
     if (!root || !image || image->root != root || image->size != root->size ||
-        image->patch.count) return NULL;
+        (image->patch.count && !image->bindings_only)) return NULL;
     nmo_ivp_motion_t *m = capture_motion(provider, lineage, image);
     if (!m) return NULL;
+    if (image->bindings_only) {
+        m->slots = root->joint_slots;
+        m->root_count = root->joint_count;
+        m->expected = calloc(m->slots, sizeof(*m->expected));
+        if (!m->expected) {
+            nmo_ivp_motion_destroy(m);
+            return NULL;
+        }
+        const nmo_physics_ivp_t *p = provider;
+        for (size_t i = 0; i < m->slots; ++i) {
+            m->expected[i] = root->bindings[i].value;
+            if (p->joints[i] == root->bindings[i].local) continue;
+            if (!m->order) {
+                m->order = calloc(m->slots, sizeof(*m->order));
+                if (!m->order) {
+                    nmo_ivp_motion_destroy(m);
+                    return NULL;
+                }
+                for (size_t j = 0; j < m->slots; ++j) m->order[j] = j;
+            }
+            size_t j = 0;
+            while (j < m->slots && p->joints[i] != root->bindings[j].local) ++j;
+            if (j == m->slots) {
+                nmo_ivp_motion_destroy(m);
+                return NULL;
+            }
+            m->order[i] = j;
+        }
+    }
     ivp_world_snapshot_stats_t stats = {0};
     ivp_world_snapshot_get_stats(m->snapshot, &stats);
-    *bytes = sizeof(*m) + m->body_count * sizeof(*m->bodies) +
-             m->joint_count * sizeof(*m->joints) + stats.snapshot_own_bytes + stats.unique_bytes;
+    *bytes = sizeof(*m) + (m->order ? m->slots * sizeof(*m->order) : 0) + m->body_count * sizeof(*m->bodies) +
+             (m->joint_count + m->slots) * sizeof(*m->joints) + stats.snapshot_own_bytes + stats.unique_bytes;
     return m;
+}
+
+static uint32_t constraint_key(void *provider, const void *handle)
+{
+    nmo_physics_ivp_t *p = provider;
+    for (size_t i = 0; i < p->joint_count && i < UINT32_MAX; ++i)
+        if (p->joints[i] == handle) return (uint32_t)i + 1;
+    return 0;
+}
+
+static void *constraint_at(void *provider, const void *packet, uint32_t key)
+{
+    nmo_physics_ivp_t *p = provider;
+    const nmo_ivp_motion_t *m = packet;
+    if (!key || key > m->joint_count || key > p->joint_slots) return NULL;
+    if (m->order && m->slots != p->joint_slots) return NULL;
+    return p->joints[m->order ? m->order[key - 1] : key - 1];
 }
 
 static bool apply_transfer(void *provider, uint64_t lineage, const void *packet) {
@@ -662,7 +799,8 @@ static void release_transfer(void *packet) {
 const nmo_engine_transfer_codec_t *nmo_physics_ivp_transfer_codec(void) {
 #ifdef NMO_IVP_HANDLE_WORLD
     static const nmo_engine_transfer_codec_t codec = {
-        &nmo_ivp_checkpoint_ops, capture_transfer, apply_transfer, release_transfer
+        &nmo_ivp_checkpoint_ops, capture_transfer, apply_transfer, release_transfer,
+        constraint_key, constraint_at
     };
     return &codec;
 #else
