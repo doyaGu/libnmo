@@ -341,6 +341,14 @@ TEST(memory_region, arbitrary_writes_rollback_after_saved_and_unsaved_transition
     nmo_region_image_t *root = nmo_region_image_create(region);
     ASSERT_NOT_NULL(root);
     data[9] = 3;
+#ifdef NMO_COW_ENABLED
+    nmo_region_image_t *directory = nmo_region_project_changes(region, root);
+    ASSERT_NOT_NULL(directory);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_memory_region_prepare(region, directory));
+    ASSERT_FALSE(nmo_region_image_matches(region, directory));
+    ASSERT_EQ(3, data[9]);
+    nmo_region_image_destroy(directory);
+#endif
     nmo_region_image_t *left = nmo_memory_region_capture_relative(region, root);
     ASSERT_NOT_NULL(left);
     ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, root));

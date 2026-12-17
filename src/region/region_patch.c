@@ -202,7 +202,7 @@ static int compress_lines(const unsigned char *raw, int size, nmo_patch_policy_t
     /* Use a modest skip step on large compact deltas. More aggressive
      * skipping trades too many bytes for a shorter first pass. */
     if (policy == NMO_PATCH_PREFER_WORDS && size > FAST_STORAGE_ALLOWANCE)
-        return LZ4_compress_fast((const char *)raw, (char *)dst, size, bound, 3);
+        return LZ4_compress_fast((const char *)raw, (char *)dst, size, bound, 5);
 #endif
     if (policy != NMO_PATCH_COMPACT) {
         /* Allow a larger first pass only when it saves at least two thirds
@@ -288,9 +288,10 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
         size_t n = span_at(size, pos, TILE);
         bool full_shared = pos + TILE <= base_size && n == TILE;
         if (!full_shared || memcmp(base + pos, target + pos, TILE)) {
-            if (!ensure_buffer(raw_buf, used + n))
+            bool directory = policy == NMO_PATCH_DIRECTORY;
+            if (!directory && !ensure_buffer(raw_buf, used + n))
                 goto done;
-            unsigned char *dst = raw_buf->data + used;
+            unsigned char *dst = directory ? NULL : raw_buf->data + used;
             uint64_t lines = 0;
             if (full_shared) {
                 const unsigned char *b = base + pos;
@@ -308,6 +309,7 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
                     uint8x16_t diff = vorrq_u8(vorrq_u8(d0, d1), vorrq_u8(d2, d3));
                     if (vmaxvq_u32(vreinterpretq_u32_u8(diff)) != 0) {
                         lines |= UINT64_C(1) << line;
+                        if (directory) continue;
                         vst1q_u8(dst, t0);
                         vst1q_u8(dst + 16, t1);
                         vst1q_u8(dst + 32, t2);
@@ -317,6 +319,7 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
 #else
                     if (memcmp(b, t, LINE)) {
                         lines |= UINT64_C(1) << line;
+                        if (directory) continue;
                         memcpy(dst, t, LINE);
                         dst += LINE;
                     }
@@ -328,13 +331,14 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
                     if (span_at(base_size, pos + off, length) < length ||
                         memcmp(base + pos + off, target + pos + off, length)) {
                         lines |= UINT64_C(1) << (off / LINE);
+                        if (directory) continue;
                         memcpy(dst, target + pos + off, length);
                         dst += length;
                     }
                 }
             }
             if (lines) {
-                used = (size_t)(dst - raw_buf->data);
+                if (!directory) used = (size_t)(dst - raw_buf->data);
                 if (!push_tile(&tiles, &tile_count, &tile_cap, stack_tiles, pos / TILE, lines))
                     goto done;
             }
@@ -353,7 +357,7 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
     memcpy(patch->tiles, tiles, tile_count * sizeof(*patch->tiles));
     patch->count = tile_count;
 
-    ok = encode_lines(patch, raw_buf->data, policy, comp_buf);
+    ok = policy == NMO_PATCH_DIRECTORY || encode_lines(patch, raw_buf->data, policy, comp_buf);
 
 done:
     if (tiles != stack_tiles)

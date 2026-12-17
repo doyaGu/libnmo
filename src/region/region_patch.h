@@ -36,7 +36,8 @@ typedef struct nmo_region_patch {
 typedef enum nmo_patch_policy {
     NMO_PATCH_COMPACT,
     NMO_PATCH_PREFER_WORDS,
-    NMO_PATCH_PREFER_RAW
+    NMO_PATCH_PREFER_RAW,
+    NMO_PATCH_DIRECTORY /* changed lines only, not a restorable patch */
 } nmo_patch_policy_t;
 
 /* Zero slots below tracked_bytes certify equality to the immutable base.

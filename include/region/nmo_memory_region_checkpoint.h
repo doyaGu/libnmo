@@ -16,6 +16,9 @@ extern "C" {
 NMO_API nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *region,
                                                                const nmo_region_image_t *root);
 #ifdef NMO_COW_ENABLED
+/* Transient change directory for visit_saved_changes. Cannot be restored. */
+NMO_API nmo_region_image_t *nmo_region_project_changes(nmo_memory_region_t *region,
+                                                       const nmo_region_image_t *root);
 /* A source-local view for proving coverage. Never send either address. */
 typedef struct nmo_region_field {
     void *data;

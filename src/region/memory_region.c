@@ -33,6 +33,7 @@ struct nmo_region_image {
     size_t size;
     const nmo_region_image_t *root; /* retained by the engine checkpoint */
     nmo_region_patch_t patch;
+    bool projection;
     size_t mapped;
     unsigned char *bytes;
 };
@@ -203,8 +204,8 @@ nmo_region_image_t *nmo_region_image_create(nmo_memory_region_t *r) {
     return nmo_memory_region_capture_relative(r, NULL);
 }
 
-nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *r,
-                                                       const nmo_region_image_t *root) {
+static nmo_region_image_t *capture_region(nmo_memory_region_t *r,
+                                          const nmo_region_image_t *root, bool projection) {
     if (root && (root->owner != r || root->root))
         return NULL;
     size_t size = nmo_memory_region_used(r);
@@ -213,6 +214,7 @@ nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *r,
     nmo_region_image_t *image = calloc(1, sizeof(*image));
     if (!image)
         return NULL;
+    image->projection = projection;
     image->owner = r;
     image->size = size;
     image->root = root;
@@ -228,7 +230,8 @@ nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *r,
         r->prepared = NULL;
         if (!nmo_region_patch_encode_with_scratch(&image->patch, root->bytes, root->size, r->base,
                                                   size, slots, tracked_bytes, r->page,
-                                                  NMO_PATCH_PREFER_WORDS, &r->engine_buffer,
+                                                  projection ? NMO_PATCH_DIRECTORY : NMO_PATCH_PREFER_WORDS,
+                                                  &r->engine_buffer,
                                                   &r->encode_scratch)) {
             nmo_region_patch_free(&image->patch);
             free(image);
@@ -246,10 +249,22 @@ nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *r,
         memcpy(image->bytes, r->base, size);
     }
     ++r->refs;
-    if (root)
+    if (root && !projection)
         r->prepared = image;
     return image;
 }
+
+nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *r,
+                                                       const nmo_region_image_t *root) {
+    return capture_region(r, root, false);
+}
+
+#ifdef NMO_COW_ENABLED
+nmo_region_image_t *nmo_region_project_changes(nmo_memory_region_t *r,
+                                               const nmo_region_image_t *root) {
+    return root ? capture_region(r, root, true) : NULL;
+}
+#endif
 
 /* Zero slots are the platform's proof that this page is still mapped
  * to the root. Check every other byte, including an untracked tail. */
@@ -399,7 +414,7 @@ size_t nmo_memory_region_buffer_bytes(const nmo_memory_region_t *r) {
 nmo_status_t nmo_memory_region_prepare(nmo_memory_region_t *r, const nmo_region_image_t *image) {
     if (!r || !image)
         return NMO_ERR_INVALID_ARGUMENT;
-    if (!r->base || !nmo_region_image_belongs(image, r))
+    if (image->projection || !r->base || !nmo_region_image_belongs(image, r))
         return NMO_ERR_INVALID_STATE;
     if (image->size < sizeof(region_header_t) || image->size > r->committed ||
         image->size > r->capacity)
@@ -466,6 +481,8 @@ void nmo_memory_region_commit(nmo_memory_region_t *r, const nmo_region_image_t *
                               const nmo_region_image_t *source) {
     const nmo_region_image_t *base = image->root ? image->root : image;
     size_t shared = image->size < base->size ? image->size : base->size;
+    /* Undo only consults the source masks. Directory-only projections
+     * are valid sources at a saved boundary, never destinations. */
     if (source && (source == base || source->root == base)) {
         nmo_region_patch_undo(&source->patch, source->size, &image->patch, base->bytes,
                               base->size, r->base, image->size);
