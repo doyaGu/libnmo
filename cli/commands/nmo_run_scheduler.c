@@ -129,6 +129,9 @@ static void drop_deferred(scheduler_t *p, logical_t *node, uint32_t *wake_mask) 
         if (node->published)
             --p->logical_count;
         free((void *)node->view.commands);
+#ifdef NMO_COW_ENABLED
+        run_node_transfer_free(node->view.transfer);
+#endif
         free((void *)node->view.observation);
         queue_forget(p, node, wake_mask);
         if (!node->pending_forget)
@@ -214,6 +217,9 @@ static bool publish(scheduler_t *p, logical_t *node, yyjson_mut_doc *doc) {
         bytes += nmo_platform_heap_bytes(node, sizeof(*node));
         if (node->view.commands)
             bytes += nmo_platform_heap_bytes(node->view.commands, node->command_bytes);
+#ifdef NMO_COW_ENABLED
+        bytes += node->view.transfer_bytes;
+#endif
         bytes += run_pool_observation_bytes(node->view.observation);
         yyjson_mut_set_uint(size, bytes);
         node->published = true;
@@ -301,6 +307,9 @@ static void execute(run_pool_local_t *local, job_t *job) {
                                                (const char *const *)job->commands, job->count,
                                                job->observe, job->omit_bodies, doc, out,
                                                &job->observation);
+#ifdef NMO_COW_ENABLED
+        if (!job->error && job->child) run_pool_local_freeze(local, &job->child->view);
+#endif
     }
 }
 

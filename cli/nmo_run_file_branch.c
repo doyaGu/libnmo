@@ -197,6 +197,12 @@ int nmo_run_list_visible(const nmo_run_file_branch_t *branch, const char *dir,
     return 0;
 }
 
+bool nmo_run_same_edits(const nmo_run_file_branch_t *a, const nmo_run_file_branch_t *b) {
+    while (a && !a->edits) a = a->parent;
+    while (b && !b->edits) b = b->parent;
+    return a == b;
+}
+
 nmo_run_file_branch_t *nmo_run_file_branch_create(nmo_run_file_branch_t *parent) {
     nmo_run_file_branch_t *branch = calloc(1, sizeof(*branch));
     if (branch) {

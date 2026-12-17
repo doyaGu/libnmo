@@ -30,9 +30,17 @@ typedef struct run_logical_node {
     /* Set monotonically by the scheduler once a non-root node has no public
      * handles and only one remaining reference (linear intermediate edge). */
     run_pool_atomic_bool_t ephemeral;
+#ifdef NMO_COW_ENABLED
+    struct run_node_transfer *transfer;
+    size_t transfer_bytes;
+#endif
 } run_logical_node_t;
 
 typedef struct run_pool_local run_pool_local_t;
+#ifdef NMO_COW_ENABLED
+void run_pool_local_freeze(run_pool_local_t *local, run_logical_node_t *child);
+void run_node_transfer_free(struct run_node_transfer *transfer);
+#endif
 /* Older roots stay restorable until the scheduler retires them. */
 enum { RUN_POOL_ROOT_LIMIT = 8 };
 /* Reports a verified child entering or leaving this worker's cache. Roots are not

@@ -127,6 +127,15 @@ typedef struct run_node_metrics {
     bool has_parent;
 } run_node_metrics_t;
 
+#ifdef NMO_COW_ENABLED
+typedef struct run_node_transfer run_node_transfer_t;
+run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *world,
+                                     uint32_t serial, size_t *bytes);
+bool run_node_import(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
+                     const run_node_transfer_t *transfer);
+void run_node_transfer_free(run_node_transfer_t *transfer);
+#endif
+
 bool run_node_capture(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
                       run_node_metrics_t *metrics);
 /* Capture a new full encoding root for later captures. Requires external history.

@@ -41,6 +41,59 @@ TEST(cli_behavior_run, pool_recovers_after_engine_step_failure)
     remove(scene);
 }
 
+#ifdef NMO_TEST_WORLD_TRANSFER
+TEST(cli_behavior_run, pool_transfers_quiescent_world_in_both_directions)
+{
+    const char *scene = NMO_TEST_SCRATCH_FILE("pool_cold.cmo");
+    const char *input = NMO_TEST_SCRATCH_FILE("pool_cold.txt");
+    nmo_object_id_t behavior;
+    write_run_fixture(scene, RUN_OK, &behavior);
+    write_text_file(input,
+        "{\"id\":1,\"op\":\"setup\",\"command\":\"step 5 0\"}\n"
+        "{\"id\":2,\"op\":\"root\"}\n"
+        "{\"id\":3,\"op\":\"advance\",\"node\":1,\"worker\":0,\"commands\":[\"step 120 1\"]}\n"
+        "{\"id\":4,\"op\":\"probe\",\"node\":2,\"worker\":1,\"commands\":[\"step 2 0\"]}\n"
+        "{\"id\":5,\"op\":\"probe\",\"node\":2,\"worker\":0,\"commands\":[\"step 2 0\"]}\n"
+        "{\"id\":6,\"op\":\"advance\",\"node\":1,\"worker\":1,\"commands\":[\"step 35 0\"]}\n"
+        "{\"id\":7,\"op\":\"probe\",\"node\":3,\"worker\":0,\"commands\":[\"step 2 0\"]}\n"
+        "{\"id\":8,\"op\":\"probe\",\"node\":1,\"worker\":0,\"commands\":[\"step 1 0\"]}\n"
+        "{\"id\":9,\"op\":\"advance\",\"node\":3,\"worker\":1,\"commands\":[\"step 12 2\"]}\n"
+        "{\"id\":10,\"op\":\"probe\",\"node\":4,\"worker\":2,\"commands\":[\"step 2 0\"]}\n"
+        "{\"id\":11,\"op\":\"stats\"}\n"
+        "{\"id\":12,\"op\":\"close\"}\n");
+    char args[2048];
+    snprintf(args, sizeof(args), "behavior run --pool 3 --pool-cache 1 --control --observe Owner "
+             "--start all \"%s\" < \"%s\"", scene, input);
+    run_result_t result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    uint32_t id = 0;
+    for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
+        yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *out = yyjson_doc_get_root(doc), *state = yyjson_obj_get(out, "state");
+        ++id;
+        ASSERT_EQ(id, yyjson_get_uint(yyjson_obj_get(out, "id")));
+        ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(out, "ok")));
+        if (id == 4 || id == 5 || id == 7 || id == 8) {
+            ASSERT_EQ(id == 4 ? 1u : 0u, yyjson_get_uint(yyjson_obj_get(out, "worker")));
+            ASSERT_EQ(id == 8 ? 6u : id == 7 ? 42u : 127u,
+                      yyjson_get_uint(yyjson_obj_get(state, "frame")));
+        }
+        if (id == 10) {
+            ASSERT_EQ(2u, yyjson_get_uint(yyjson_obj_get(out, "worker")));
+            ASSERT_EQ(54u, yyjson_get_uint(yyjson_obj_get(state, "frame")));
+        }
+        if (id == 11) {
+            ASSERT_NOT_NULL(yyjson_obj_get(out, "replayed_frames"));
+            ASSERT_EQ(0u, yyjson_get_uint(yyjson_obj_get(out, "replayed_frames")));
+            ASSERT_EQ(0u, yyjson_get_uint(yyjson_obj_get(out, "replayed_edges")));
+        }
+        yyjson_doc_free(doc);
+    }
+    ASSERT_EQ(12u, id);
+}
+#endif
+
 TEST(cli_behavior_run, pool_migrates_jobs_and_pins_released_sources)
 {
     const char *scene = NMO_TEST_SCRATCH_FILE("pool_workers.cmo");
@@ -374,6 +427,9 @@ TEST(cli_behavior_run, checkpoint_control_rejects_malformed_requests) {
 
 void register_cli_behavior_checkpoint_tests(void)
 {
+#ifdef NMO_TEST_WORLD_TRANSFER
+    REGISTER_TEST(cli_behavior_run, pool_transfers_quiescent_world_in_both_directions);
+#endif
     REGISTER_TEST(cli_behavior_run, pool_recovers_after_engine_step_failure);
     REGISTER_TEST(cli_behavior_run, pool_migrates_jobs_and_pins_released_sources);
     REGISTER_TEST(cli_behavior_run, pool_rebase_keeps_old_roots_while_reachable);

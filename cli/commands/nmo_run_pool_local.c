@@ -333,6 +333,14 @@ static const char *execute_commands(run_pool_local_t *local, const char *const *
     return NULL;
 }
 
+#ifdef NMO_COW_ENABLED
+void run_pool_local_freeze(run_pool_local_t *local, run_logical_node_t *child) {
+    if (child->parent && local->worker->store->external_history)
+        child->transfer = run_node_freeze(local->worker->store, &local->worker->world,
+                                          child->serial, &child->transfer_bytes);
+}
+#endif
+
 static const char *replay_edge(run_pool_local_t *local, const run_logical_node_t *node,
                                bool cache_node, uint32_t rollback_serial) {
     const nmo_engine_t *engine = local->worker->world.engine;
@@ -396,6 +404,22 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
             push_recent(local, hit);
         }
     }
+#ifdef NMO_COW_ENABLED
+    /* The immutable command chain remains in the scheduler. A descendant
+     * packet is relative to the encoding root, not its search parent. */
+    if (!error && depth && root && source->transfer &&
+        run_node_import(local->worker->store, &local->worker->world, ancestor->serial,
+                        source->transfer)) {
+        free(path);
+        error = verify_state(local, source->observation);
+        if (!error) error = save_child(local, source, NULL, NULL);
+        if (error) {
+            const char *rollback = restore(local, ancestor->serial, true);
+            return rollback ? rollback : error;
+        }
+        return trim_cache(local) ? NULL : "release_failed";
+    }
+#endif
     uint32_t last_saved = ancestor->serial;
     for (size_t i = 0; i < depth && !error; ++i) {
         bool cache_node = (i + 1u == depth) || !run_pool_atomic_load_bool(&path[i]->ephemeral);

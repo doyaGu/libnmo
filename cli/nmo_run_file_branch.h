@@ -7,6 +7,7 @@
  * file for the engine's existing loaders. Each child retains the file versions it reads. */
 typedef struct nmo_run_file_branch nmo_run_file_branch_t;
 nmo_run_file_branch_t *nmo_run_file_branch_create(nmo_run_file_branch_t *parent);
+bool nmo_run_same_edits(const nmo_run_file_branch_t *a, const nmo_run_file_branch_t *b);
 size_t nmo_run_file_branch_bytes(const nmo_run_file_branch_t *branch);
 bool nmo_run_file_branch_close(nmo_run_file_branch_t *branch);
 

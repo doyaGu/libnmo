@@ -93,6 +93,86 @@ static bool copy_host(run_steer_t *dst, run_progress_t *progress, const run_stee
     return true;
 }
 
+#ifdef NMO_COW_ENABLED
+#include "engine/nmo_engine_checkpoint_provider.h"
+#ifdef NMO_HAS_PHYSICS_IVP
+#include "engine/nmo_physics_ivp.h"
+#endif
+
+struct run_node_transfer {
+    nmo_engine_transfer_t *engine;
+    run_control_t control;
+    run_progress_t progress;
+    run_steer_t steer;
+    bool has_camera;
+    float camera[16];
+};
+
+void run_node_transfer_free(run_node_transfer_t *t) {
+    if (!t) return;
+    release_host(&t->steer, &t->progress);
+    nmo_engine_transfer_release(t->engine);
+    free(t);
+}
+
+run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *world,
+                                     uint32_t serial, size_t *bytes) {
+    const run_node_t *node = store->current, *root = store->root;
+    if (!store->at_saved_boundary || !node || !root || root == node ||
+        node->edge->serial != serial ||
+        !nmo_run_same_edits(root->files, node->files)) return NULL;
+    const nmo_engine_transfer_codec_t *codec = NULL;
+#ifdef NMO_HAS_PHYSICS_IVP
+    codec = nmo_physics_ivp_transfer_codec();
+#endif
+    size_t size;
+    nmo_engine_transfer_t *engine = nmo_engine_transfer_capture(
+        world->engine, node->image, root->edge->serial, codec, &size);
+    if (!engine) return NULL;
+    run_node_transfer_t *t = calloc(1, sizeof(*t));
+    if (!t) {
+        nmo_engine_transfer_release(engine);
+        return NULL;
+    }
+    t->engine = engine;
+    t->control = node->control;
+    if (!copy_host(&t->steer, &t->progress, &node->steer, &node->progress, &size)) {
+        run_node_transfer_free(t);
+        return NULL;
+    }
+    /* The immutable object list comes from the receiving worker's launch
+     * options. The packet owns all route, wait string and lookup arrays. */
+    t->steer.objects = NULL;
+    t->has_camera = node->has_camera;
+    if (t->has_camera) memcpy(t->camera, node->camera, sizeof(t->camera));
+    *bytes = sizeof(*t) + size;
+    return t;
+}
+
+bool run_node_import(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
+                     const run_node_transfer_t *t) {
+    const run_node_t *root = store->root;
+    if (!t || !root || root != store->current || !store->at_saved_boundary ||
+        serial != root->edge->serial) return false;
+    run_steer_t steer;
+    run_progress_t progress;
+    if (!copy_host(&steer, &progress, &t->steer, &t->progress, NULL) ||
+        !nmo_engine_transfer_apply(world->engine, root->image, serial, t->engine)) {
+        release_host(&steer, &progress);
+        return false;
+    }
+    steer.objects = root->steer.objects;
+    release_host(world->steer, world->progress);
+    *world->steer = steer;
+    store->at_saved_boundary = false;
+    *world->control = t->control;
+    *world->progress = progress;
+    world->has_camera = t->has_camera;
+    if (t->has_camera) memcpy(world->camera, t->camera, sizeof(t->camera));
+    return true;
+}
+#endif
+
 /* Preserve accepted inputs on the actual search edge. Restoring any node starts
  * a fresh edge, including when it is an already-expanded sibling. */
 bool run_node_record_input(run_node_store_t *store, const char *line) {
