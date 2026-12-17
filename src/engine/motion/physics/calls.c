@@ -211,9 +211,13 @@ bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
     }
     /* The provider can detach or delete the block while creating its handle. */
     int32_t *slot = status == NMO_OK && !call->cancelled && nmo_world_has(engine->world, call->behavior)
-                        ? (int32_t *)nmo_engine_block_state(b, sizeof(int32_t)) : NULL;
+                        ? eng_physics_binding(b) : NULL;
+    size_t capacity = physics->constraints.capacity;
     eng_physics_constraint_t *record = NULL;
     if (slot != NULL && *slot == 0 && NMO_ARRAY_PUSH(&physics->constraints, physics->allocator, record)) {
+        /* Inactive slots must have a canonical, pointer-free baseline. */
+        if (physics->constraints.capacity > capacity)
+            memset(record, 0, (physics->constraints.capacity - capacity) * sizeof(*record));
         *record = (eng_physics_constraint_t){.desc = c, .handle = handle, .node = call->node, .alive = true};
         *slot = (int32_t)physics->constraints.count;
     } else if (handle != NULL && provider != NULL && provider->destroy_constraint != NULL) {

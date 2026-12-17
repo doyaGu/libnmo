@@ -162,6 +162,7 @@ typedef struct eng_node {
 
     uint64_t reset_generation;
     eng_blob_h state;       /* nmo_engine_block_state() */
+    int32_t physics_binding; /* one-based index, independent of opaque block storage */
     size_t state_size;
 } eng_node_t;
 

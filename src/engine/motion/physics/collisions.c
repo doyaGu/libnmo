@@ -55,8 +55,7 @@ static void physics_listen(nmo_engine_t *engine, nmo_object_id_t entity, bool li
 static void clear_world_slot(nmo_engine_t *engine, int32_t node, size_t index)
 {
     eng_node_t *behavior = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node];
-    if (behavior->state_size < sizeof(int32_t)) return;
-    int32_t *slot = eng_blob_resolve(engine, behavior->state);
+    int32_t *slot = &behavior->physics_binding;
     if (*slot == (int32_t)index + 1) *slot = 0;
 }
 
@@ -107,7 +106,7 @@ static bool call_coll_detection(nmo_engine_t *engine, eng_physics_call_t *call)
     }
     *l = (eng_physics_listener_t){node, target, settings.min_speed, settings.max_speed,
                                   settings.sleep, settings.collision_id, 0.0, true};
-    int32_t *slot = (int32_t *)nmo_engine_block_state(b, sizeof(int32_t));
+    int32_t *slot = eng_physics_binding(b);
     if (slot != NULL) {
         *slot = (int32_t)physics->listeners.count;
     }
@@ -160,7 +159,7 @@ static bool call_continuous_contact(nmo_engine_t *engine, eng_physics_call_t *ca
     }
     *c = (eng_physics_contacts_t){node, target, settings.delay_start, settings.delay_end,
                                   handle, count, true};
-    int32_t *slot = (int32_t *)nmo_engine_block_state(b, sizeof(int32_t));
+    int32_t *slot = eng_physics_binding(b);
     if (slot != NULL) {
         *slot = (int32_t)physics->contacts.count;
     }
@@ -1298,12 +1297,12 @@ bool nmo_engine_physics_apply_impulse(nmo_engine_t *engine, nmo_object_id_t targ
 
 bool nmo_engine_physics_prepare_binding(nmo_engine_block_t *block)
 {
-    return nmo_engine_block_state(block, sizeof(int32_t)) != NULL;
+    return eng_physics_binding(block) != NULL;
 }
 
 bool nmo_engine_physics_binding_active(nmo_engine_block_t *block)
 {
-    const int32_t *slot = nmo_engine_block_state(block, 0);
+    const int32_t *slot = eng_physics_binding(block);
     return slot != NULL && *slot != 0;
 }
 
@@ -1328,13 +1327,13 @@ void nmo_engine_physics_request_constraint(nmo_engine_block_t *block, nmo_engine
 
 void nmo_engine_physics_stop_constraint(nmo_engine_block_t *block)
 {
-    int32_t *slot = nmo_engine_block_state(block, 0);
+    int32_t *slot = eng_physics_binding(block);
     if (slot != NULL) eng_physics_clear_block_constraint(nmo_engine_block_engine(block), slot);
 }
 
 void nmo_engine_physics_stop_listener(nmo_engine_block_t *block)
 {
-    const int32_t *slot = nmo_engine_block_state(block, 0);
+    const int32_t *slot = eng_physics_binding(block);
     if (slot != NULL && *slot != 0) {
         release_collision_listener(nmo_engine_block_engine(block), (size_t)*slot - 1u);
     }
@@ -1346,7 +1345,7 @@ void nmo_engine_physics_stop_contact(nmo_engine_t *engine, nmo_object_id_t behav
     int32_t node = eng_map_get(&engine->node_map, behavior);
     if (node < 0) return;
     nmo_engine_block_t block = {engine, node};
-    const int32_t *slot = nmo_engine_block_state(&block, 0);
+    const int32_t *slot = eng_physics_binding(&block);
     if (slot == NULL || *slot == 0) return;
     nmo_object_id_t target = nmo_engine_block_target(&block);
     if (target != 0) (void)eng_physics_profiled_object(engine, target);

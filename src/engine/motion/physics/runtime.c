@@ -21,14 +21,45 @@ static const eng_engine_hooks_t physics_engine_hooks = {
     .diagnose = physics_manager_diagnose,
 };
 
+#ifdef NMO_COW_ENABLED
+static void visit_physics(const nmo_engine_t *engine, const void *state, eng_transfer_visitor_t *v)
+{
+    const eng_physics_t *physics = state;
+    v->sample(v, &physics->has_physics_time, sizeof(physics->has_physics_time));
+    v->sample(v, &physics->dephysicalize_time, sizeof(physics->dephysicalize_time));
+    const eng_physics_contacts_t *items = NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts);
+    for (size_t i = 0; i < physics->contacts.count; ++i) {
+        if (items[i].groups.value)
+            v->visit(v, eng_blob_resolve(engine, items[i].groups),
+                     (size_t)items[i].group_count * sizeof(eng_contact_group_t));
+    }
+    const eng_physics_listener_t *listeners = NMO_ARRAY_DATA(eng_physics_listener_t, &physics->listeners);
+    for (size_t i = 0; i < physics->listeners.count; ++i) ENG_TRANSFER(v, listeners[i].last_time);
+    ENG_TRANSFER(v, physics->constraints.count);
+    const eng_physics_constraint_t *slots = NMO_ARRAY_DATA(eng_physics_constraint_t, &physics->constraints);
+    for (size_t i = 0; i < physics->constraints.capacity; ++i) {
+        ENG_TRANSFER(v, slots[i].desc);
+        v->constraint(v, &slots[i].handle);
+        ENG_TRANSFER(v, slots[i].node);
+        ENG_TRANSFER(v, slots[i].alive);
+        ENG_TRANSFER(v, slots[i].release_pending);
+    }
+    ENG_TRANSFER(v, physics->records.count);
+    v->visit(v, physics->records.data, physics->records.capacity * sizeof(eng_contact_record_t));
+}
+#endif
+
 static const eng_manager_desc_t physics_manager = {
+#ifdef NMO_COW_ENABLED
+    .visit_transfer = visit_physics,
+#endif
     .name = "Ipion Manager",
     .state_size = sizeof(eng_physics_t),
     .slot = ENG_MANAGER_SLOT_PHYSICS,
 #ifdef NMO_COW_ENABLED
     .transfer_fields = {
         {offsetof(eng_physics_t, time), sizeof(double)},
-        {offsetof(eng_physics_t, gravity), offsetof(eng_physics_t, callbacks) - offsetof(eng_physics_t, gravity)}
+        {offsetof(eng_physics_t, gravity), offsetof(eng_physics_t, has_physics_time) - offsetof(eng_physics_t, gravity)}
     },
 #endif
     .end = physics_manager_end,

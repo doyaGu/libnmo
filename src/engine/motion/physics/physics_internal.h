@@ -107,6 +107,13 @@ int32_t eng_physics_profiled_object(nmo_engine_t *engine, nmo_object_id_t entity
 void eng_physics_cancel_calls_on(nmo_engine_t *engine, eng_physics_t *physics, nmo_object_id_t entity);
 void eng_physics_release_constraint(eng_physics_constraint_t *record,
                                     const nmo_engine_physics_provider_t *provider);
+/* Do not keep this borrow across callbacks that can grow the graph. */
+static inline int32_t *eng_physics_binding(nmo_engine_block_t *block)
+{
+    if (!block || !block->engine || (size_t)block->node >= block->engine->nodes.count) return NULL;
+    return &NMO_ARRAY_DATA(eng_node_t, &block->engine->nodes)[block->node].physics_binding;
+}
+
 void eng_physics_clear_block_constraint(nmo_engine_t *engine, int32_t *slot);
 bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
                                  nmo_engine_physics_constraint_kind_t kind);
