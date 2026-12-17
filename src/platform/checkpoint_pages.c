@@ -103,7 +103,9 @@ static nmo_page_overlay_t *create_overlay(const void *root, size_t length, size_
     o->root = root;
     o->pid = getpid();
     o->parallel = nmo_platform_can_dispatch_page_work();
-    o->probing = track_root && use_parallel_dispatch(o);
+    /* A busy pool suppresses helper lanes, not page tracking. Otherwise
+     * probe-only workers replace the entire mapping on every rollback. */
+    o->probing = track_root && o->parallel;
     o->band_count = (pages - 1) / band_pages(o) + 1;
     o->band_capacity = o->band_count;
     o->bands = calloc(o->band_count, sizeof(*o->bands));
@@ -503,7 +505,7 @@ void nmo_platform_track_root_pages(nmo_page_overlay_t **state, void *live, const
         nmo_page_overlay_t *o = *state = create_overlay(root, whole, page, true);
         restore_work_t work = {.overlay = o, .live = live};
         if (o && !o->probing) {
-            /* Keep the existing COW path in a fork or a busy worker pool. */
+            /* Keep the existing COW path in a fork. */
             nmo_platform_restore_pages(state, live, root, size, page);
         } else if (o && !run_lanes(&work, o->band_count, prepare_band)) {
             /* Every installed band still equals root, even on partial success. */
