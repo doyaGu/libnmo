@@ -158,7 +158,103 @@ TEST(ivp_world, reject_stale_generation_after_binding_compaction)
     drop_adapter(p);
 }
 
+static ivp_body_t *bind_ball(nmo_physics_ivp_t *p, nmo_object_id_t id)
+{
+    ivp_body_t *b = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(*b), IVP_STORAGE_ALIGNMENT);
+    if (!b || !nmo_reserve_items(p->allocator, (void **)&p->bodies, p->body_count,
+                                  &p->body_capacity, p->body_count + 1, sizeof(*p->bodies)))
+        return NULL;
+    b->owner = p;
+    b->entity = id;
+    b->world_scale[0] = b->world_scale[1] = b->world_scale[2] = 1.0f;
+    ivp_object_template_t desc;
+    ivp_object_template_init(&desc);
+    desc.type = IVP_OBJECT_BALL;
+    desc.ball_radius = 1;
+    if (!nmo_ivp_world_add(b, &desc)) return NULL;
+    p->bodies[p->body_count++] = b;
+    p->world_open = true;
+    return b;
+}
+
+typedef struct motion_job {
+    const nmo_ivp_motion_t *motion;
+    uint64_t expected;
+    bool ok;
+} motion_job_t;
+
+static void restore_motion(void *arg)
+{
+    motion_job_t *job = arg;
+    nmo_physics_ivp_t *p = new_adapter();
+    if (!p) return;
+    ivp_body_t *b = bind_ball(p, 42);
+    nmo_ivp_image_t *root = b ? nmo_ivp_capture(p) : NULL;
+    if (!root) goto done;
+    if (nmo_ivp_motion_restore(p, 8, job->motion) || !nmo_ivp_checkpoint_ops.matches(p, root)) goto done;
+    b->world_scale[0] = 2.0f;
+    if (nmo_ivp_motion_restore(p, 7, job->motion)) goto done;
+    b->world_scale[0] = 1.0f;
+    ++b->handle.gen;
+    if (nmo_ivp_motion_restore(p, 7, job->motion)) goto done;
+    --b->handle.gen;
+    if (!nmo_ivp_checkpoint_ops.matches(p, root)) goto done;
+    void *token = NULL;
+    if (!nmo_ivp_checkpoint_ops.prepare(p, root, &token)) goto done;
+    bool accepted = nmo_ivp_motion_restore(p, 7, job->motion);
+    nmo_ivp_checkpoint_ops.abort(p, token);
+    if (accepted || !nmo_ivp_checkpoint_ops.matches(p, root)) goto done;
+    for (int i = 0; i < 2; ++i) {
+        if (!nmo_ivp_motion_restore(p, 7, job->motion) ||
+            nmo_ivp_world_lookup(p, b->handle) != b || b->owner != p ||
+            ivp_world_step_psi(p->world) != IVP_OK ||
+            ivp_world_state_hash(p->world) != job->expected ||
+            !nmo_ivp_restore(p, root) || !nmo_ivp_checkpoint_ops.matches(p, root)) goto done;
+    }
+    job->ok = true;
+done:
+    nmo_ivp_image_destroy(root);
+    drop_adapter(p);
+}
+
+TEST(ivp_world, restore_motion_into_peer_bindings_after_sender_exit)
+{
+    nmo_physics_ivp_t *p = new_adapter();
+    ASSERT_NOT_NULL(p);
+    ivp_body_t *b = bind_ball(p, 42);
+    ASSERT_NOT_NULL(b);
+    ASSERT_EQ(IVP_OK, ivp_world_body_ensure_in_simulation(p->world, b->handle));
+    ASSERT_EQ(IVP_OK, ivp_world_step_psi(p->world));
+    nmo_ivp_world_drain(p);
+    ASSERT_NULL(nmo_ivp_motion_capture(p, 0));
+    p->in_event = true;
+    ASSERT_NULL(nmo_ivp_motion_capture(p, 7));
+    p->in_event = false;
+    ivp_world_snapshot_t *check = ivp_world_capture(p->world, NULL);
+    ASSERT_NOT_NULL(check);
+    bool portable = ivp_world_snapshot_is_portable(check);
+    ivp_world_snapshot_release(check);
+    nmo_ivp_motion_t *motion = nmo_ivp_motion_capture(p, 7);
+    ASSERT_EQ(portable, motion != NULL);
+    ASSERT_EQ(IVP_OK, ivp_world_step_psi(p->world));
+    uint64_t expected = ivp_world_state_hash(p->world);
+    drop_adapter(p);
+    if (!portable) {
+        printf("No relocation window, refused cross-thread motion transfer\n");
+        return;
+    }
+    motion_job_t jobs[2] = {{motion, expected, false}, {motion, expected, false}};
+    nmo_platform_thread_t threads[2];
+    size_t n = 0;
+    while (n < 2 && nmo_platform_thread_start(&threads[n], restore_motion, &jobs[n])) ++n;
+    for (size_t i = 0; i < n; ++i) nmo_platform_thread_join(&threads[i]);
+    nmo_ivp_motion_destroy(motion);
+    ASSERT_EQ(2u, n);
+    ASSERT_TRUE(jobs[0].ok && jobs[1].ok);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(ivp_world, restore_motion_into_peer_bindings_after_sender_exit);
     REGISTER_TEST(ivp_world, reject_stale_generation_after_binding_compaction);
     REGISTER_TEST(ivp_world, share_dynamics_without_adapter_pointers);
 TEST_MAIN_END()

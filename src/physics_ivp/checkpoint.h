@@ -16,6 +16,15 @@ void nmo_ivp_image_destroy(nmo_ivp_image_t *image);
 /* Only the retained dynamics can travel. The image and all CK proxy
  * bindings must remain on their owning thread. */
 ivp_world_snapshot_t *nmo_ivp_image_share_dynamics(const nmo_ivp_image_t *image);
+
+/* Physics only. The caller establishes a common, nonzero sector root and
+ * keeps the immutable transfer alive through all readers. Each receiving
+ * thread must already own matching CK bindings. Never import a foreign
+ * region or use this as a complete engine checkpoint. */
+typedef struct nmo_ivp_motion nmo_ivp_motion_t;
+nmo_ivp_motion_t *nmo_ivp_motion_capture(nmo_physics_ivp_t *p, uint64_t root);
+bool nmo_ivp_motion_restore(nmo_physics_ivp_t *p, uint64_t root, const nmo_ivp_motion_t *motion);
+void nmo_ivp_motion_destroy(nmo_ivp_motion_t *motion);
 #endif
 
 void nmo_ivp_region_adapter_destroy(nmo_physics_ivp_t *physics);

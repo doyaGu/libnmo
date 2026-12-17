@@ -395,6 +395,99 @@ ivp_world_snapshot_t *nmo_ivp_image_share_dynamics(const nmo_ivp_image_t *image)
     return ivp_world_snapshot_retain(image->snapshot);
 }
 
+/* Match the bindings in creation order, including inert entries left over
+ * from an environment close. Never copy an adapter pointer into a peer. */
+typedef struct motion_body {
+    ivp_body_h_t handle;
+    nmo_object_id_t entity;
+    float scale[3];
+} motion_body_t;
+
+struct nmo_ivp_motion {
+    ivp_world_snapshot_t *snapshot;
+    uint64_t root;
+    unsigned char gravity[sizeof(ivp_vec3r_t)];
+    size_t body_count, joint_count;
+    ivp_joint_t *joints;
+    motion_body_t bodies[];
+};
+
+static bool motion_ready(const nmo_physics_ivp_t *p)
+{
+    return p && p->world && p->workspace && !p->workspace->staged_active &&
+           p->world_open && !p->world_failed && !p->in_event &&
+           !ivp_world_pending_event_count(p->world) && !ivp_world_dropped_event_count(p->world);
+}
+
+void nmo_ivp_motion_destroy(nmo_ivp_motion_t *motion)
+{
+    if (!motion) return;
+    if (motion->snapshot) ivp_world_snapshot_release(motion->snapshot);
+    free(motion->joints);
+    free(motion);
+}
+
+nmo_ivp_motion_t *nmo_ivp_motion_capture(nmo_physics_ivp_t *p, uint64_t root)
+{
+    if (!root || !motion_ready(p) ||
+        p->body_count > (SIZE_MAX - sizeof(nmo_ivp_motion_t)) / sizeof(motion_body_t))
+        return NULL;
+    nmo_ivp_motion_t *m = calloc(1, sizeof(*m) + p->body_count * sizeof(*m->bodies));
+    if (!m) return NULL;
+    m->body_count = p->body_count;
+    m->joint_count = p->joint_count;
+    m->root = root;
+    memcpy(m->gravity, &p->gravity, sizeof(m->gravity));
+    if (m->joint_count) {
+        m->joints = calloc(m->joint_count, sizeof(*m->joints));
+        if (!m->joints) goto fail;
+    }
+    for (size_t i = 0; i < m->body_count; ++i) {
+        const ivp_body_t *b = p->bodies[i];
+        if (ivp_body_h_is_valid(b->handle)) {
+            uint64_t client;
+            if (nmo_ivp_world_lookup(p, b->handle) != b ||
+                ivp_world_body_client_id(p->world, b->handle, &client) != IVP_OK ||
+                client != b->entity) goto fail;
+        }
+        m->bodies[i].handle = b->handle;
+        m->bodies[i].entity = b->entity;
+        memcpy(m->bodies[i].scale, b->world_scale, sizeof(b->world_scale));
+    }
+    for (size_t i = 0; i < m->joint_count; ++i) m->joints[i] = *p->joints[i];
+    m->snapshot = ivp_world_capture(p->world, NULL);
+    if (m->snapshot && ivp_world_snapshot_is_portable(m->snapshot)) return m;
+fail:
+    nmo_ivp_motion_destroy(m);
+    return NULL;
+}
+
+bool nmo_ivp_motion_restore(nmo_physics_ivp_t *p, uint64_t root, const nmo_ivp_motion_t *m)
+{
+    if (!m || !motion_ready(p) || root != m->root ||
+        m->body_count != p->body_count || m->joint_count != p->joint_count)
+        return false;
+    for (size_t i = 0; i < m->body_count; ++i) {
+        const ivp_body_t *b = p->bodies[i];
+        const motion_body_t *saved = &m->bodies[i];
+        if (!ivp_body_h_eq(saved->handle, b->handle) || saved->entity != b->entity ||
+            memcmp(saved->scale, b->world_scale, sizeof(b->world_scale)) ||
+            (ivp_body_h_is_valid(b->handle) && nmo_ivp_world_lookup(p, b->handle) != b))
+            return false;
+    }
+    for (size_t i = 0; i < m->joint_count; ++i) {
+        const ivp_joint_t *j = p->joints[i];
+        if (j->kind != m->joints[i].kind || j->alive != m->joints[i].alive ||
+            !ivp_joint_h_eq(j->handle, m->joints[i].handle)) return false;
+    }
+    /* Preparation and commit run on this world's owner. All CK proxy
+     * addresses, immutable geometry caches and scratch remain local. */
+    if (ivp_world_prepare_restore(p->world, m->snapshot) != IVP_OK ||
+        ivp_world_restore(p->world, m->snapshot) != IVP_OK) return false;
+    memcpy(&p->gravity, m->gravity, sizeof(p->gravity));
+    return true;
+}
+
 #endif
 static void *capture_provider(void *provider, const void *root) {
     return capture(provider, root);
