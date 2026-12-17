@@ -36,6 +36,15 @@ static bool physics_listened(const nmo_engine_t *engine, nmo_object_id_t entity)
 }
 
 /* add_listener_collision / remove_listener_collision, once per object */
+static eng_contact_group_t *contact_groups(nmo_engine_t *e, eng_physics_contacts_t *contacts)
+{
+#ifdef NMO_COW_ENABLED
+    if (!contacts->groups.value && contacts->group_count > 0 &&
+        contacts->group_count <= 4) return contacts->local;
+#endif
+    return eng_blob_resolve(e, contacts->groups);
+}
+
 static void physics_listen(nmo_engine_t *engine, nmo_object_id_t entity, bool listen)
 {
     const nmo_engine_physics_provider_t *provider = eng_physics_provider_of(engine);
@@ -101,6 +110,10 @@ static bool call_coll_detection(nmo_engine_t *engine, eng_physics_call_t *call)
     }
     bool listened = physics_listened(engine, target);
     eng_physics_listener_t *l = NULL;
+#ifdef NMO_COW_ENABLED
+    if (engine->runtime_region && !physics->listeners.capacity)
+        (void)NMO_ARRAY_RESERVE(eng_physics_listener_t, &physics->listeners, 64, physics->allocator);
+#endif
     if (!NMO_ARRAY_PUSH(&physics->listeners, physics->allocator, l)) {
         return true;
     }
@@ -144,12 +157,16 @@ static bool call_continuous_contact(nmo_engine_t *engine, eng_physics_call_t *ca
     }
     int32_t count = settings.group_count;
     if (count < 0) count = 0;
-    eng_contact_group_t *groups = count > 0
+    bool use_local = false;
+#ifdef NMO_COW_ENABLED
+    use_local = engine->runtime_region && count <= 4;
+#endif
+    eng_contact_group_t *groups = count > 0 && !use_local
         ? nmo_alloc_zeroed_array(physics->allocator, (size_t)count, sizeof(*groups), 0) : NULL;
     bool listened = physics_listened(engine, target);
     eng_physics_contacts_t *c = NULL;
     eng_blob_h handle;
-    if ((count > 0 && groups == NULL) || !eng_blob_bind(engine, groups, &handle)) {
+    if ((count > 0 && !use_local && groups == NULL) || !eng_blob_bind(engine, groups, &handle)) {
         nmo_free(physics->allocator, groups);
         return true;
     }
@@ -158,7 +175,7 @@ static bool call_continuous_contact(nmo_engine_t *engine, eng_physics_call_t *ca
         return true;
     }
     *c = (eng_physics_contacts_t){node, target, settings.delay_start, settings.delay_end,
-                                  handle, count, true};
+                                  handle, count, .alive = true};
     int32_t *slot = eng_physics_binding(b);
     if (slot != NULL) {
         *slot = (int32_t)physics->contacts.count;
@@ -321,8 +338,10 @@ static void report_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_obj
          * came from the physics arrays before observing or updating it. */
         if (engine->shutdown_requested || i >= physics->contacts.count) return;
         c = &NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts)[i];
-        if (!c->alive || c->entity != object || id >= c->group_count || !c->groups.value) continue;
-        eng_contact_group_t *g = (eng_contact_group_t *)eng_blob_resolve(engine, c->groups) + id;
+        if (!c->alive || c->entity != object || id >= c->group_count) continue;
+        eng_contact_group_t *groups = contact_groups(engine, c);
+        if (!groups) continue;
+        eng_contact_group_t *g = groups + id;
         if (!started) {
             if (--g->number < 0) {
                 g->number = 0;
@@ -377,7 +396,7 @@ static void contacts_process(nmo_engine_t *engine)
     for (size_t r = physics->records.count; r-- > 0;) {
         eng_contact_record_t record = NMO_ARRAY_DATA(eng_contact_record_t, &physics->records)[r];
         eng_physics_contacts_t *c = &NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts)[record.contacts];
-        eng_contact_group_t *g = (eng_contact_group_t *)eng_blob_resolve(engine, c->groups) + record.id;
+        eng_contact_group_t *g = contact_groups(engine, c) + record.id;
         double elapsed = now - record.time;
         nmo_engine_block_t block = {engine, c->node};
         if (g->active) {
@@ -422,7 +441,7 @@ static void end_contact_outputs(nmo_engine_t *engine, nmo_engine_block_t *b,
                                 eng_physics_contacts_t *contacts)
 {
     const eng_physics_t *physics = eng_physics_of(engine);
-    eng_contact_group_t *groups = eng_blob_resolve(engine, contacts->groups);
+    eng_contact_group_t *groups = contact_groups(engine, contacts);
     for (int32_t g = 0; g < contacts->group_count; g++) {
         if (groups[g].active) {
             groups[g].active = false;
@@ -571,6 +590,23 @@ static bool call_buoyancy(nmo_engine_t *engine, eng_physics_call_t *call)
     return true;
 }
 
+/* Preserve first-match order, including duplicate entities during callback
+ * reentry. Rebuild before any callback that can inspect a compacted array. */
+static void index_body(eng_physics_t *physics, size_t i)
+{
+    if (i >= 128) return;
+    const eng_physics_object_t *objects = NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects);
+    uint8_t bucket = (uint8_t)objects[i].desc.entity;
+    while (physics->body_index[bucket]) ++bucket;
+    physics->body_index[bucket] = (uint8_t)(i + 1);
+}
+
+static void rebuild_body_index(eng_physics_t *physics)
+{
+    memset(physics->body_index, 0, sizeof(physics->body_index));
+    for (size_t i = 0; i < physics->objects.count && i < 128; ++i) index_body(physics, i);
+}
+
 static void release_physical_object(nmo_engine_t *engine, eng_physics_t *physics, size_t index,
                                     const nmo_engine_physics_provider_t *provider)
 {
@@ -578,6 +614,7 @@ static void release_physical_object(nmo_engine_t *engine, eng_physics_t *physics
     eng_physics_object_t object = *record;
     physics->objects.count--;
     memmove(record, record + 1, (physics->objects.count - index) * sizeof(*record));
+    if (index < 128) rebuild_body_index(physics);
     if (provider != NULL && object.listening && provider->listen != NULL) {
         provider->listen(provider->user_data, object.handle, false);
     }
@@ -751,6 +788,7 @@ void eng_physics_reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mod
         eng_physics_free_object(engine, object);
     }
     physics->objects.count = 0;
+    rebuild_body_index(physics);
     eng_physics_clear_collision_surfaces(engine, physics, provider);
     eng_physics_init(engine);
     physics->time = 0.0;
@@ -999,14 +1037,31 @@ int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_obje
                   concave = shapes->concave_count;
     const char *group = desc.collision_group != NULL ? desc.collision_group : "";
     const char *surface = desc.collision_surface != NULL ? desc.collision_surface : "";
-    nmo_object_id_t *meshes =
+    nmo_object_id_t *local_meshes = NULL;
+    nmo_engine_physics_ball_t *local_sphere = NULL;
+#ifdef NMO_COW_ENABLED
+    eng_shape_slot_t *slot = NULL;
+    if (engine->runtime_region && balls <= 1 && convex <= 4 && concave <= 4 - convex &&
+        strlen(surface) < sizeof(physics->shape_slots[0].surface) &&
+        strlen(group) < sizeof(physics->shape_slots[0].group) && physics->cached_count < 128) {
+        for (size_t i = 0; i < 128; ++i) {
+            if (physics->shape_slots[i].used) continue;
+            slot = &physics->shape_slots[i];
+            memset(slot, 0, sizeof(*slot));
+            local_meshes = slot->meshes;
+            if (balls) local_sphere = &slot->sphere;
+            break;
+        }
+    }
+#endif
+    nmo_object_id_t *meshes = local_meshes ? local_meshes :
         nmo_alloc_zeroed_array(physics->allocator, (size_t)convex + (size_t)concave + 1u,
                                sizeof(*meshes), 0);
-    nmo_engine_physics_ball_t *spheres = balls > 0
+    nmo_engine_physics_ball_t *spheres = local_sphere ? local_sphere : balls > 0
         ? nmo_alloc_zeroed_array(physics->allocator, (size_t)balls, sizeof(*spheres), 0) : NULL;
     if (meshes == NULL || (balls > 0 && spheres == NULL)) {
-        nmo_free(physics->allocator, meshes);
-        nmo_free(physics->allocator, spheres);
+        if (!local_meshes) nmo_free(physics->allocator, meshes);
+        if (!local_sphere) nmo_free(physics->allocator, spheres);
         return NMO_ENGINE_BR_GENERICERROR;
     }
     if (convex > 0) {
@@ -1023,8 +1078,8 @@ int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_obje
 
     /* CreatePhysicsObjectOnParameters */
     if (strlen(group) >= PHYSICS_COLLISION_GROUP_CAPACITY) {
-        nmo_free(physics->allocator, meshes);
-        nmo_free(physics->allocator, spheres);
+        if (!local_meshes) nmo_free(physics->allocator, meshes);
+        if (!local_sphere) nmo_free(physics->allocator, spheres);
         return -1; /* CKERR_INVALIDPARAMETER */
     }
     bool valid_shape = true;
@@ -1061,37 +1116,51 @@ int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_obje
         (void)NMO_ARRAY_RESERVE(eng_physics_object_t, &physics->objects, 128, physics->allocator);
 #endif
     if (!valid_shape || !NMO_ARRAY_PUSH(&physics->objects, physics->allocator, object)) {
-        nmo_free(physics->allocator, meshes);
-        nmo_free(physics->allocator, spheres);
+        if (!local_meshes) nmo_free(physics->allocator, meshes);
+        if (!local_sphere) nmo_free(physics->allocator, spheres);
         return valid_shape ? NMO_ENGINE_BR_GENERICERROR : -1; /* CKERR_INVALIDPARAMETER */
     }
     memset(object, 0, sizeof(*object));
     object->ball_count = balls;
-    char *surface_copy = nmo_strdup(physics->allocator, surface);
-    char *group_copy = nmo_strdup(physics->allocator, group);
-    char *cache_name = remember_surface ? nmo_strdup(physics->allocator, surface) : NULL;
+    char *surface_copy, *group_copy;
     eng_blob_h cached = {0};
-    if (!surface_copy || !group_copy ||
-        (remember_surface && (!cache_name ||
-            !NMO_ARRAY_RESERVE(eng_blob_h, &physics->surfaces, physics->surfaces.count + 1u,
-                               physics->allocator))) ||
-        !eng_blob_bind(engine, meshes, &object->meshes) ||
-        !eng_blob_bind(engine, spheres, &object->balls) ||
-        !eng_blob_bind(engine, surface_copy, &object->surface) ||
-        !eng_blob_bind(engine, group_copy, &object->group) ||
-        !eng_blob_bind(engine, cache_name, &cached)) {
-        if (!object->meshes.value) nmo_free(physics->allocator, meshes);
-        if (!object->balls.value) nmo_free(physics->allocator, spheres);
-        if (!object->surface.value) nmo_free(physics->allocator, surface_copy);
-        if (!object->group.value) nmo_free(physics->allocator, group_copy);
-        nmo_free(physics->allocator, cache_name);
-        eng_physics_free_object(engine, object);
-        physics->objects.count--;
-        return NMO_ENGINE_BR_GENERICERROR;
+#ifdef NMO_COW_ENABLED
+    if (slot) {
+        slot->used = true;
+        object->shape_slot = (uint32_t)(slot - physics->shape_slots) + 1u;
+        memcpy(slot->surface, surface, strlen(surface) + 1);
+        memcpy(slot->group, group, strlen(group) + 1);
+        surface_copy = slot->surface;
+        group_copy = slot->group;
+    } else
+#endif
+    {
+        surface_copy = nmo_strdup(physics->allocator, surface);
+        group_copy = nmo_strdup(physics->allocator, group);
+        char *cache_name = remember_surface ? nmo_strdup(physics->allocator, surface) : NULL;
+        if (!surface_copy || !group_copy ||
+            (remember_surface && (!cache_name ||
+                !NMO_ARRAY_RESERVE(eng_blob_h, &physics->surfaces, physics->surfaces.count + 1u,
+                                   physics->allocator))) ||
+            !eng_blob_bind(engine, meshes, &object->meshes) ||
+            !eng_blob_bind(engine, spheres, &object->balls) ||
+            !eng_blob_bind(engine, surface_copy, &object->surface) ||
+            !eng_blob_bind(engine, group_copy, &object->group) ||
+            !eng_blob_bind(engine, cache_name, &cached)) {
+            if (!object->meshes.value) nmo_free(physics->allocator, meshes);
+            if (!object->balls.value) nmo_free(physics->allocator, spheres);
+            if (!object->surface.value) nmo_free(physics->allocator, surface_copy);
+            if (!object->group.value) nmo_free(physics->allocator, group_copy);
+            nmo_free(physics->allocator, cache_name);
+            eng_physics_free_object(engine, object);
+            physics->objects.count--;
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
     }
     desc.convex_count = convex;
     desc.concave_count = concave;
     object->desc = desc;
+    index_body(physics, physics->objects.count - 1);
     object->desc.convex = object->desc.concave = NULL;
     object->desc.collision_surface = object->desc.collision_group = NULL;
     desc.convex = meshes;
@@ -1114,9 +1183,14 @@ int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_obje
             eng_blob_drop(engine, cached);
             eng_physics_free_object(engine, object);
             eng_physics_of(engine)->objects.count--;
+            rebuild_body_index(physics);
             return -1; /* CKERR_INVALIDPARAMETER */
         }
     }
+#ifdef NMO_COW_ENABLED
+    if (slot && remember_surface && physics->cached_count < 128)
+        memcpy(physics->cached_names[physics->cached_count++], slot->surface, sizeof(slot->surface));
+#endif
     if (cached.value) NMO_ARRAY_DATA(eng_blob_h, &physics->surfaces)[physics->surfaces.count++] = cached;
     return NMO_ENGINE_BR_OK;
 }

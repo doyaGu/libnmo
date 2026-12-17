@@ -220,7 +220,7 @@ bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
      * the indexed prefix during a branch. Fall back to ordinary growth. */
     if (!capacity && slot && !*slot && engine->runtime_region) {
         (void)NMO_ARRAY_RESERVE(eng_physics_constraint_t, &physics->constraints,
-                                256, physics->allocator);
+                                512, physics->allocator);
     }
 #endif
     if (slot != NULL && *slot == 0 && NMO_ARRAY_PUSH(&physics->constraints, physics->allocator, record)) {
@@ -260,6 +260,9 @@ void eng_physics_clear_collision_surfaces(nmo_engine_t *engine, eng_physics_t *p
         eng_blob_drop(engine, NMO_ARRAY_DATA(eng_blob_h, &physics->surfaces)[i]);
     }
     physics->surfaces.count = 0;
+#ifdef NMO_COW_ENABLED
+    physics->cached_count = 0;
+#endif
     if (provider != NULL && provider->delete_surfaces != NULL) {
         provider->delete_surfaces(provider->user_data);
     }

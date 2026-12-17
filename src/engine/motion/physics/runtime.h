@@ -6,11 +6,25 @@
 #include "../../engine_internal.h"
 #include "engine/sdk/nmo_engine_physics_blocks.h"
 
+#ifdef NMO_COW_ENABLED
+/* Short polygon descriptions have fixed addresses while a provider is using
+ * them. Bodies carry a one-based slot, never another world's blob offset. */
+typedef struct eng_shape_slot {
+    nmo_object_id_t meshes[5];
+    nmo_engine_physics_ball_t sphere;
+    char surface[64], group[8];
+    bool used;
+} eng_shape_slot_t;
+#endif
+
 /* A physical object (Physicalize): its parameters and the provider's handle */
 typedef struct eng_physics_object {
     nmo_engine_physics_object_t desc; /* pointer members stay NULL until export */
     eng_blob_h meshes, balls, surface, group;
     int32_t ball_count;
+#ifdef NMO_COW_ENABLED
+    uint32_t shape_slot; /* one-based, zero for blob-backed storage */
+#endif
     void *handle;
     eng_matrix_t fallback_pose;
     uint64_t fallback_pose_frame;
@@ -50,6 +64,9 @@ typedef struct eng_physics_contacts {
     eng_blob_h groups;
     int32_t group_count;
     bool alive;
+#ifdef NMO_COW_ENABLED
+    eng_contact_group_t local[4];
+#endif
 } eng_physics_contacts_t;
 
 /* PhysicsContactRecord: a group's contact starting or ending, until its delay passes */
@@ -128,6 +145,12 @@ typedef struct eng_physics {
     float has_physics_time;
     float dephysicalize_time;
     nmo_engine_physics_block_callbacks_t callbacks;
+    uint8_t body_index[256]; /* one-based creation order for the first 128 bodies */
+#ifdef NMO_COW_ENABLED
+    eng_shape_slot_t shape_slots[128];
+    char cached_names[128][64];
+    size_t cached_count;
+#endif
 } eng_physics_t;
 
 #endif /* ENG_MOTION_PHYSICS_RUNTIME_H */

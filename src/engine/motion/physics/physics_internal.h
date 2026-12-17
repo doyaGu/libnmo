@@ -42,7 +42,12 @@ static inline int32_t eng_physics_object_index(const nmo_engine_t *engine, nmo_o
 {
     const eng_physics_t *physics = eng_physics_of(engine);
     const eng_physics_object_t *objects = NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects);
-    for (size_t i = 0; entity != 0 && i < physics->objects.count; i++) {
+    if (!entity) return -1;
+    for (uint8_t bucket = (uint8_t)entity; physics->body_index[bucket]; ++bucket) {
+        unsigned i = physics->body_index[bucket] - 1u;
+        if (objects[i].desc.entity == entity) return (int32_t)i;
+    }
+    for (size_t i = 128; i < physics->objects.count; i++) {
         if (objects[i].desc.entity == entity) {
             return (int32_t)i;
         }
@@ -68,6 +73,11 @@ static inline void eng_physics_reset_profiler(eng_physics_t *physics)
 
 static inline bool eng_physics_has_surface(const nmo_engine_t *engine, const char *name)
 {
+#ifdef NMO_COW_ENABLED
+    const eng_physics_t *physics = eng_physics_of(engine);
+    for (size_t i = 0; i < physics->cached_count; ++i)
+        if (!strcmp(physics->cached_names[i], name)) return true;
+#endif
     for (size_t i = 0; i < eng_physics_of(engine)->surfaces.count; i++) {
         if (strcmp(eng_blob_resolve(engine, NMO_ARRAY_DATA(eng_blob_h, &eng_physics_of(engine)->surfaces)[i]), name) == 0) {
             return true;

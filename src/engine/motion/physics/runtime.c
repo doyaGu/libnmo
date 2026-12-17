@@ -27,17 +27,36 @@ static void visit_physics(const nmo_engine_t *engine, const void *state, eng_tra
     const eng_physics_t *physics = state;
     v->sample(v, &physics->has_physics_time, sizeof(physics->has_physics_time));
     v->sample(v, &physics->dephysicalize_time, sizeof(physics->dephysicalize_time));
+    ENG_TRANSFER(v, physics->objects.count);
+    ENG_TRANSFER(v, physics->body_index);
+    ENG_TRANSFER(v, physics->contacts.count);
+    ENG_TRANSFER(v, physics->cached_count);
+    for (size_t i = 0; i < 128; ++i) {
+        ENG_TRANSFER(v, physics->shape_slots[i]);
+        ENG_TRANSFER(v, physics->cached_names[i]);
+    }
     const eng_physics_contacts_t *items = NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts);
-    for (size_t i = 0; i < physics->contacts.count; ++i) {
-        if (items[i].groups.value)
+    for (size_t i = 0; i < physics->contacts.capacity; ++i) {
+        v->visit(v, &items[i], offsetof(eng_physics_contacts_t, groups));
+        ENG_TRANSFER(v, items[i].group_count);
+        ENG_TRANSFER(v, items[i].alive);
+        ENG_TRANSFER(v, items[i].local);
+        if (i < physics->contacts.count && items[i].groups.value)
             v->visit(v, eng_blob_resolve(engine, items[i].groups),
                      (size_t)items[i].group_count * sizeof(eng_contact_group_t));
     }
-    /* Existing objects retain their local provider binding and blob handles.
+    /* Retain local blob handles. Resolve provider bindings against the packet.
      * The pose and flags following the handle are scalar rollback state. */
     const eng_physics_object_t *objects = NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects);
-    for (size_t i = 0; i < physics->objects.count; ++i) {
+    for (size_t i = 0; i < physics->objects.capacity; ++i) {
         const eng_physics_object_t *obj = &objects[i];
+        v->visit(v, &obj->desc, offsetof(nmo_engine_physics_object_t, convex));
+        ENG_TRANSFER(v, obj->desc.convex_count);
+        ENG_TRANSFER(v, obj->desc.concave_count);
+        v->visit(v, &obj->desc.scale, sizeof(obj->desc) - offsetof(nmo_engine_physics_object_t, scale));
+        ENG_TRANSFER(v, obj->shape_slot);
+        ENG_TRANSFER(v, obj->ball_count);
+        v->constraint(v, &obj->handle);
         ENG_TRANSFER(v, obj->fallback_pose);
         ENG_TRANSFER(v, obj->fallback_pose_frame);
         ENG_TRANSFER(v, obj->has_fallback_pose);
@@ -130,6 +149,12 @@ void eng_physics_clear_calls(nmo_engine_t *engine, eng_physics_t *physics, nmo_o
 
 void eng_physics_free_object(nmo_engine_t *engine, eng_physics_object_t *object)
 {
+#ifdef NMO_COW_ENABLED
+    if (object->shape_slot) {
+        eng_physics_of(engine)->shape_slots[object->shape_slot - 1].used = false;
+        return;
+    }
+#endif
     eng_blob_drop(engine, object->meshes);
     eng_blob_drop(engine, object->balls);
     eng_blob_drop(engine, object->surface);
@@ -314,6 +339,16 @@ static void export_object(const nmo_engine_t *engine, const eng_physics_object_t
                           nmo_engine_physics_object_t *out)
 {
     *out = object->desc;
+#ifdef NMO_COW_ENABLED
+    if (object->shape_slot) {
+        const eng_shape_slot_t *slot = &eng_physics_of(engine)->shape_slots[object->shape_slot - 1];
+        out->convex = slot->meshes;
+        out->concave = slot->meshes + out->convex_count;
+        out->collision_surface = slot->surface;
+        out->collision_group = slot->group;
+        return;
+    }
+#endif
     out->convex = eng_blob_resolve(engine, object->meshes);
     out->concave = out->convex ? out->convex + out->convex_count : NULL;
     out->collision_surface = eng_blob_resolve(engine, object->surface);
@@ -335,6 +370,13 @@ int32_t nmo_engine_physics_balls(const nmo_engine_t *engine, nmo_object_id_t ent
 {
     int32_t index = eng_physics_of(engine) != NULL ? eng_physics_object_index(engine, entity) : -1;
     const eng_physics_object_t *object = index >= 0 ? &NMO_ARRAY_DATA(eng_physics_object_t, &eng_physics_of(engine)->objects)[index] : NULL;
+#ifdef NMO_COW_ENABLED
+    if (object && object->shape_slot) {
+        const eng_shape_slot_t *slot = &eng_physics_of(engine)->shape_slots[object->shape_slot - 1];
+        if (out) *out = object->ball_count ? &slot->sphere : NULL;
+        return object->ball_count;
+    }
+#endif
     if (out != NULL) *out = object != NULL ? eng_blob_resolve(engine, object->balls) : NULL;
     return object != NULL ? object->ball_count : 0;
 }
