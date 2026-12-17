@@ -26,7 +26,7 @@ typedef struct eng_message {
 
 struct nmo_engine_message {
     nmo_engine_t *engine;
-    struct nmo_engine_message *next, *previous;
+    uint32_t slot; /* one-based index while live, next free index otherwise */
     eng_message_t header;
     size_t references, parameter_count, parameter_capacity;
     nmo_object_id_t *parameters;
@@ -49,19 +49,32 @@ typedef struct eng_received {
     nmo_object_id_t object;
     int32_t type;
     nmo_object_id_t sender;
-    nmo_engine_message_t *message;
+    uint32_t message;
 } eng_received_t;
 
 /* CKMessageManager */
 typedef struct eng_messages {
-    nmo_array_t /* nmo_engine_message_t * */ sent; /* this frame */
+    nmo_array_t /* uint32_t */ sent; /* this frame */
     nmo_array_t /* eng_wait_t */ waits;
     nmo_array_t /* eng_received_t */ received;
     nmo_array_t listeners;               /* BeObject retention counts, including scriptless objects */
     nmo_array_t /* char * */ names;       /* the message types, by type */
-    nmo_engine_message_t *live;
+    nmo_array_t /* nmo_engine_message_t * */ pages;
+    uint32_t free_slot;
     bool dispatching;
 } eng_messages_t;
+
+/* Queues own references. Their indices cannot be recycled until all deliveries,
+ * including detached batches in nested callbacks, have released the message.
+ * The SDK exposes stable pointers, so only the page directory can move. */
+enum { ENG_MESSAGES_PER_PAGE = 32 };
+
+static inline nmo_engine_message_t *eng_message_at(const eng_messages_t *pool, uint32_t slot)
+{
+    const uint32_t index = slot - 1u;
+    return &NMO_ARRAY_DATA(nmo_engine_message_t *, &pool->pages)
+        [index / ENG_MESSAGES_PER_PAGE][index % ENG_MESSAGES_PER_PAGE];
+}
 
 void eng_free_messages(nmo_engine_t *engine);
 nmo_status_t eng_send(nmo_engine_t *engine, const eng_message_t *message);

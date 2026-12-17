@@ -657,6 +657,33 @@ TEST(engine_messages, wait_cannot_mark_a_behavior_waiting_on_an_unregistered_typ
     fixture_end(&f);
 }
 
+TEST(engine_messages, queued_slots_survive_pool_growth_and_reuse)
+{
+    engine_fixture_t f;
+    begin(&f);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    nmo_engine_block_t observer = {.engine = f.engine};
+    nmo_engine_block_set_waiting_for_messages(&observer, f.owner_id, true);
+    enum { COUNT = ENG_MESSAGES_PER_PAGE * 5 + 3 };
+    nmo_engine_message_t *messages[COUNT];
+    for (int round = 0; round < 2; ++round) {
+        for (int i = 0; i < COUNT; ++i) {
+            ASSERT_EQ(NMO_OK, nmo_engine_message_create(f.engine, MSG_A, NMO_ENGINE_MESSAGE_SINGLE,
+                                                        f.owner_id, 0, &messages[i]));
+            ASSERT_EQ(NMO_OK, nmo_engine_message_send(messages[i]));
+            nmo_engine_message_release(messages[i]);
+        }
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+        ASSERT_EQ(COUNT, nmo_engine_block_last_frame_message_count(&observer, f.owner_id));
+        for (int i = 0; i < COUNT; ++i)
+            ASSERT_TRUE(messages[i] == nmo_engine_last_frame_message(f.engine, f.owner_id, i));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+        ASSERT_EQ(6u, f.engine->messages.pages.count);
+    }
+    fixture_end(&f);
+}
+
 TEST(engine_messages, resending_the_same_message_keeps_one_recipient_reference)
 {
     engine_fixture_t f;
@@ -1228,6 +1255,7 @@ REGISTER_TEST(engine_messages, delayer_mid_delay_and_next_frame_block_follow_che
 REGISTER_TEST(engine_messages, data_array_parameter_attribute_and_group_mutations_roll_back);
 #endif
 REGISTER_TEST(engine_messages, gate_replay_preserves_delivery_order_and_copy_identity);
+REGISTER_TEST(engine_messages, queued_slots_survive_pool_growth_and_reuse);
 REGISTER_TEST(engine_messages, resending_the_same_message_keeps_one_recipient_reference);
 REGISTER_TEST(engine_messages, scriptless_beobjects_own_their_listener_counts_and_messages);
 REGISTER_TEST(engine_messages, final_release_uses_live_delete_policy_and_only_attached_slots);

@@ -32,12 +32,14 @@ void eng_free_messages(nmo_engine_t *engine)
     nmo_array_dispose(&engine->messages.waits);
     nmo_array_dispose(&engine->messages.received);
     nmo_array_dispose(&engine->messages.listeners);
-    while (engine->messages.live != NULL) {
-        nmo_engine_message_t *message = engine->messages.live;
-        engine->messages.live = message->next;
-        nmo_free(engine->world_allocator, message->parameters);
-        nmo_free(engine->world_allocator, message);
+    for (size_t i = 0; i < engine->messages.pages.count; ++i) {
+        nmo_engine_message_t *page = NMO_ARRAY_DATA(nmo_engine_message_t *, &engine->messages.pages)[i];
+        for (size_t j = 0; j < ENG_MESSAGES_PER_PAGE; ++j)
+            nmo_free(engine->world_allocator, page[j].parameters);
+        nmo_free(engine->world_allocator, page);
     }
+    nmo_array_dispose(&engine->messages.pages);
+    engine->messages.free_slot = 0;
 }
 
 int32_t nmo_engine_message_type_count(const nmo_engine_t *engine)
@@ -72,13 +74,28 @@ nmo_status_t nmo_engine_rename_message_type(nmo_engine_t *engine, int32_t type, 
 
 static nmo_engine_message_t *create_message(nmo_engine_t *engine, const eng_message_t *header)
 {
-    nmo_engine_message_t *message = nmo_alloc(engine->world_allocator, sizeof(*message),
-                                              _Alignof(nmo_engine_message_t));
-    if (message == NULL) return NULL;
+    eng_messages_t *pool = &engine->messages;
+    if (!pool->free_slot) {
+        if (pool->pages.count >= UINT32_MAX / ENG_MESSAGES_PER_PAGE) return NULL;
+        uint32_t first = (uint32_t)pool->pages.count * ENG_MESSAGES_PER_PAGE + 1u;
+        nmo_engine_message_t *page = nmo_alloc_zeroed_array(engine->world_allocator,
+            ENG_MESSAGES_PER_PAGE, sizeof(*page), _Alignof(nmo_engine_message_t));
+        if (!page) return NULL;
+        nmo_engine_message_t **entry = NULL;
+        if (!NMO_ARRAY_PUSH(&pool->pages, engine->world_allocator, entry)) {
+            nmo_free(engine->world_allocator, page);
+            return NULL;
+        }
+        *entry = page;
+        for (uint32_t i = 0; i + 1 < ENG_MESSAGES_PER_PAGE; ++i)
+            page[i].slot = first + i + 1;
+        pool->free_slot = first;
+    }
+    uint32_t slot = pool->free_slot;
+    nmo_engine_message_t *message = eng_message_at(pool, slot);
+    pool->free_slot = message->slot;
     *message = (nmo_engine_message_t){.engine = engine, .header = *header, .references = 1,
-                                     .next = engine->messages.live};
-    if (message->next != NULL) message->next->previous = message;
-    engine->messages.live = message;
+                                     .slot = slot};
     return message;
 }
 
@@ -120,10 +137,6 @@ void nmo_engine_message_release(nmo_engine_message_t *message)
 {
     if (message == NULL || --message->references != 0) return;
     nmo_engine_t *engine = message->engine;
-    if (message->previous != NULL) message->previous->next = message->next;
-    else engine->messages.live = message->next;
-    if (message->next != NULL) message->next->previous = message->previous;
-
     ++engine->callback_depth;
     if (!engine->ending) {
         for (size_t i = 0; i < message->parameter_count; ++i) {
@@ -144,7 +157,10 @@ void nmo_engine_message_release(nmo_engine_message_t *message)
     }
     nmo_allocator_t *allocator = engine->world_allocator;
     nmo_free(allocator, message->parameters);
-    nmo_free(allocator, message);
+    /* Parameter destruction can reenter the manager. Recycle only afterwards. */
+    uint32_t slot = message->slot;
+    *message = (nmo_engine_message_t){.slot = engine->messages.free_slot};
+    engine->messages.free_slot = slot;
     --engine->callback_depth;
     engine->lifecycle->finish_shutdown(engine);
 }
@@ -154,10 +170,10 @@ nmo_status_t nmo_engine_message_send(nmo_engine_message_t *message)
     if (message == NULL || message->header.type < 0 || message->engine->ending ||
         message->engine->shutdown_requested) return NMO_ERR_INVALID_ARGUMENT;
     nmo_engine_t *engine = message->engine;
-    nmo_engine_message_t **slot = NULL;
+    uint32_t *slot = NULL;
     if (!NMO_ARRAY_PUSH(&engine->messages.sent, engine->world_allocator, slot)) return NMO_ERR_NOMEM;
     nmo_engine_message_retain(message);
-    *slot = message;
+    *slot = message->slot;
     const eng_message_t *header = &message->header;
     ++engine->callback_depth;
     eng_emit(engine, NMO_ENGINE_EVENT_MESSAGE_SENT, header->sent_by,
@@ -257,7 +273,7 @@ nmo_engine_message_t *nmo_engine_last_frame_message(const nmo_engine_t *engine,
                                                      nmo_object_id_t object, int position)
 {
     const eng_received_t *received = engine != NULL ? eng_last_frame_message(engine, object, position) : NULL;
-    return received != NULL ? received->message : NULL;
+    return received != NULL ? eng_message_at(&engine->messages, received->message) : NULL;
 }
 
 nmo_status_t nmo_engine_send_message(nmo_engine_t *engine, int32_t type,
@@ -431,8 +447,9 @@ static void release_pending(nmo_engine_t *engine)
 {
     nmo_array_t pending = engine->messages.sent;
     engine->messages.sent = (nmo_array_t){0};
-    nmo_engine_message_t **items = NMO_ARRAY_DATA(nmo_engine_message_t *, &pending);
-    for (size_t i = 0; i < pending.count; ++i) nmo_engine_message_release(items[i]);
+    uint32_t *items = NMO_ARRAY_DATA(uint32_t, &pending);
+    for (size_t i = 0; i < pending.count; ++i)
+        nmo_engine_message_release(eng_message_at(&engine->messages, items[i]));
     if (engine->messages.sent.data == NULL && engine->messages.sent.element_size == 0) {
         pending.count = 0;
         engine->messages.sent = pending;
@@ -446,7 +463,8 @@ static void release_received(nmo_engine_t *engine)
     nmo_array_t received = engine->messages.received;
     engine->messages.received = (nmo_array_t){0};
     eng_received_t *items = NMO_ARRAY_DATA(eng_received_t, &received);
-    for (size_t i = 0; i < received.count; ++i) nmo_engine_message_release(items[i].message);
+    for (size_t i = 0; i < received.count; ++i)
+        nmo_engine_message_release(eng_message_at(&engine->messages, items[i].message));
     if (engine->messages.received.data == NULL && engine->messages.received.element_size == 0) {
         received.count = 0;
         engine->messages.received = received;
@@ -514,7 +532,7 @@ void eng_forget_messages_for_object(nmo_engine_t *engine, nmo_object_id_t object
             ++i;
             continue;
         }
-        nmo_engine_message_t *message = received->message;
+        nmo_engine_message_t *message = eng_message_at(&engine->messages, received->message);
         --engine->messages.received.count;
         memmove(received, received + 1, (engine->messages.received.count - i) * sizeof(*received));
         nmo_engine_message_release(message);
@@ -530,13 +548,13 @@ static void eng_add_received(nmo_engine_t *engine, nmo_object_id_t object,
 {
     for (size_t i = 0; i < engine->messages.received.count; i++) {
         const eng_received_t *r = &NMO_ARRAY_DATA(eng_received_t, &engine->messages.received)[i];
-        if (r->object == object && r->message == message) return;
+        if (r->object == object && r->message == message->slot) return;
     }
     eng_received_t *slot = NULL;
     if (!NMO_ARRAY_PUSH(&engine->messages.received, engine->world_allocator, slot)) return;
     nmo_engine_message_retain(message);
     *slot = (eng_received_t){.object = object, .type = message->header.type,
-                             .sender = message->header.sender, .message = message};
+                             .sender = message->header.sender, .message = message->slot};
 }
 
 static bool can_retain_message(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -627,7 +645,8 @@ void eng_dispatch_messages(nmo_engine_t *engine)
     release_received(engine);
 
     for (size_t m = 0; m < engine->messages.sent.count; m++) {
-        nmo_engine_message_t *payload = NMO_ARRAY_DATA(nmo_engine_message_t *, &engine->messages.sent)[m];
+        uint32_t slot = NMO_ARRAY_DATA(uint32_t, &engine->messages.sent)[m];
+        nmo_engine_message_t *payload = eng_message_at(&engine->messages, slot);
         eng_message_t message = payload->header;
         uint32_t position = (uint32_t)m;
         if (message.sending == ENG_MESSAGE_BROADCAST) {
@@ -706,9 +725,10 @@ nmo_engine_message_t *nmo_engine_block_retain_received_message(const nmo_engine_
     if (block == NULL) return NULL;
     const eng_received_t *entry = eng_last_frame_message(block->engine, receiver, position);
     if (entry == NULL || entry->type != type) return NULL;
-    nmo_engine_message_retain(entry->message);
+    nmo_engine_message_t *message = eng_message_at(&block->engine->messages, entry->message);
+    nmo_engine_message_retain(message);
     if (sender != NULL) *sender = nmo_world_has(block->engine->world, entry->sender) ? entry->sender : 0;
-    return entry->message;
+    return message;
 }
 
 void nmo_engine_block_copy_message_parameter(nmo_engine_block_t *block, int output,

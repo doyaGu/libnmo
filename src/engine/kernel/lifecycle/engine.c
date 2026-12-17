@@ -699,8 +699,8 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
     uint64_t pending_hash = NMO_FNV1A64_OFFSET_BASIS;
     out->pending_message_count = (uint32_t)engine->messages.sent.count;
     for (size_t i = 0; i < engine->messages.sent.count; ++i) {
-        const nmo_engine_message_t *msg = NMO_ARRAY_DATA(nmo_engine_message_t *, &engine->messages.sent)[i];
-        if (msg == NULL) continue;
+        uint32_t slot = NMO_ARRAY_DATA(uint32_t, &engine->messages.sent)[i];
+        const nmo_engine_message_t *msg = eng_message_at(&engine->messages, slot);
         nmo_object_id_t sender_node = (msg->header.sent_by >= 0 &&
             (size_t)msg->header.sent_by < engine->nodes.count)
             ? NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[msg->header.sent_by].id : 0u;
