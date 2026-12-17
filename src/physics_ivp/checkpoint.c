@@ -25,7 +25,46 @@ struct nmo_ivp_workspace {
     bool staged_active;
 };
 
-#if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+#ifdef NMO_IVP_HANDLE_WORLD
+#include <stdatomic.h>
+
+/* Match the bindings in creation order, including inert entries left over
+ * from an environment close. Never copy an adapter pointer into a peer. */
+typedef struct motion_body {
+    ivp_body_h_t handle;
+    nmo_object_id_t entity;
+    float scale[3];
+} motion_body_t;
+
+typedef struct motion_map {
+    _Atomic size_t refs;
+    size_t count;
+    motion_body_t bodies[];
+} motion_map_t;
+
+static void drop_map(motion_map_t *map)
+{
+    if (map && atomic_fetch_sub_explicit(&map->refs, 1, memory_order_acq_rel) == 1)
+        free(map);
+}
+
+static motion_map_t *capture_map(const nmo_physics_ivp_t *p)
+{
+    if (p->body_count > (SIZE_MAX - sizeof(motion_map_t)) / sizeof(motion_body_t))
+        return NULL;
+    motion_map_t *map = malloc(sizeof(*map) + p->body_count * sizeof(*map->bodies));
+    if (!map) return NULL;
+    atomic_init(&map->refs, 1);
+    map->count = p->body_count;
+    for (size_t i = 0; i < map->count; ++i) {
+        const ivp_body_t *b = p->bodies[i];
+        map->bodies[i].handle = b->handle;
+        map->bodies[i].entity = b->entity;
+        memcpy(map->bodies[i].scale, b->world_scale, sizeof(b->world_scale));
+    }
+    return map;
+}
+
 typedef struct joint_root {
     ivp_joint_t *local;
     ivp_joint_t value;
@@ -41,6 +80,7 @@ typedef struct shape_pins {
 
 struct nmo_ivp_image {
 #if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+    motion_map_t *map;
     joint_root_t *bindings; /* only kept by a local full root */
     size_t joint_count, joint_slots;
     bool bindings_only;
@@ -236,6 +276,7 @@ static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_
 #ifdef NMO_IVP_HANDLE_WORLD
     if (p->world_failed) goto fail;
 #ifdef NMO_COW_ENABLED
+    if (!root && p->world_open && p->body_count) image->map = capture_map(p);
     if (!root && p->joint_slots) {
         image->bindings = calloc(p->joint_slots, sizeof(*image->bindings));
         if (!image->bindings) goto fail;
@@ -466,6 +507,7 @@ void nmo_ivp_image_destroy(nmo_ivp_image_t *image) {
     }
 #ifdef NMO_IVP_HANDLE_WORLD
 #ifdef NMO_COW_ENABLED
+    drop_map(image->map);
     free(image->bindings);
 #endif
     if (image->snapshot) ivp_world_snapshot_release(image->snapshot);
@@ -481,14 +523,6 @@ ivp_world_snapshot_t *nmo_ivp_image_share_dynamics(const nmo_ivp_image_t *image)
     return ivp_world_snapshot_retain(image->snapshot);
 }
 
-/* Match the bindings in creation order, including inert entries left over
- * from an environment close. Never copy an adapter pointer into a peer. */
-typedef struct motion_body {
-    ivp_body_h_t handle;
-    nmo_object_id_t entity;
-    float scale[3];
-} motion_body_t;
-
 struct nmo_ivp_motion {
     ivp_world_snapshot_t *snapshot;
     uint64_t root;
@@ -498,7 +532,7 @@ struct nmo_ivp_motion {
     size_t root_count, slots;
     ivp_joint_t *expected;
     size_t *order; /* destination index -> ordinal at the common root */
-    motion_body_t bodies[];
+    motion_map_t *map;
 };
 
 static bool motion_ready(const nmo_physics_ivp_t *p)
@@ -512,6 +546,7 @@ void nmo_ivp_motion_destroy(nmo_ivp_motion_t *motion)
 {
     if (!motion) return;
     if (motion->snapshot) ivp_world_snapshot_release(motion->snapshot);
+    drop_map(motion->map);
     free(motion->order);
     free(motion->expected);
     free(motion->joints);
@@ -521,11 +556,28 @@ void nmo_ivp_motion_destroy(nmo_ivp_motion_t *motion)
 static nmo_ivp_motion_t *capture_motion(nmo_physics_ivp_t *p, uint64_t root,
                                         const nmo_ivp_image_t *image)
 {
-    if (!root || !motion_ready(p) ||
-        p->body_count > (SIZE_MAX - sizeof(nmo_ivp_motion_t)) / sizeof(motion_body_t))
-        return NULL;
-    nmo_ivp_motion_t *m = calloc(1, sizeof(*m) + p->body_count * sizeof(*m->bodies));
+    if (!root || !motion_ready(p)) return NULL;
+    nmo_ivp_motion_t *m = calloc(1, sizeof(*m));
     if (!m) return NULL;
+    /* Adapter equality covers the handle, scale and entity. Validate the
+     * independently restored IVP client ids below even on a cache hit. */
+    motion_map_t *shared = NULL;
+#ifdef NMO_COW_ENABLED
+    shared = image && image->root && image->size == image->root->size &&
+        (!image->patch.count || image->bindings_only) ? image->root->map : NULL;
+#endif
+    if (shared) {
+        if (shared->count != p->body_count) goto fail;
+        size_t refs = atomic_load_explicit(&shared->refs, memory_order_relaxed);
+        do {
+            if (refs == SIZE_MAX) goto fail;
+        } while (!atomic_compare_exchange_weak_explicit(&shared->refs, &refs, refs + 1,
+                                                        memory_order_relaxed, memory_order_relaxed));
+        m->map = shared;
+    } else {
+        m->map = capture_map(p);
+        if (!m->map) goto fail;
+    }
     m->body_count = p->body_count;
     m->joint_count = p->joint_count;
     m->root = root;
@@ -542,9 +594,6 @@ static nmo_ivp_motion_t *capture_motion(nmo_physics_ivp_t *p, uint64_t root,
                 ivp_world_body_client_id(p->world, b->handle, &client) != IVP_OK ||
                 client != b->entity) goto fail;
         }
-        m->bodies[i].handle = b->handle;
-        m->bodies[i].entity = b->entity;
-        memcpy(m->bodies[i].scale, b->world_scale, sizeof(b->world_scale));
     }
     for (size_t i = 0; i < m->joint_count; ++i) m->joints[i] = *p->joints[i];
     m->snapshot = image ? nmo_ivp_image_share_dynamics(image) : ivp_world_capture(p->world, NULL);
@@ -587,7 +636,7 @@ bool nmo_ivp_motion_restore(nmo_physics_ivp_t *p, uint64_t root, const nmo_ivp_m
         return false;
     for (size_t i = 0; i < m->body_count; ++i) {
         const ivp_body_t *b = p->bodies[i];
-        const motion_body_t *saved = &m->bodies[i];
+        const motion_body_t *saved = &m->map->bodies[i];
         if (!ivp_body_h_eq(saved->handle, b->handle) || saved->entity != b->entity ||
             memcmp(saved->scale, b->world_scale, sizeof(b->world_scale)) ||
             (ivp_body_h_is_valid(b->handle) && nmo_ivp_world_lookup(p, b->handle) != b))
@@ -678,6 +727,8 @@ static size_t image_bytes(const void *handle, nmo_engine_checkpoint_stats_t *sta
            (image->shape_capacity ? nmo_platform_heap_bytes(image->pins, sizeof(shape_pins_t) +
                                              image->shape_capacity * sizeof(*image->shapes)) : 0) +
 #if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+           (image->map ? nmo_platform_heap_bytes(image->map, sizeof(*image->map) +
+                                          image->map->count * sizeof(motion_body_t)) : 0) +
            nmo_platform_heap_bytes(image->bindings, image->joint_slots * sizeof(*image->bindings)) +
 #endif
            nmo_platform_heap_bytes(image->bytes, image->size) +
@@ -791,7 +842,8 @@ static void *capture_transfer(void *provider, const void *base, const void *chil
     }
     ivp_world_snapshot_stats_t stats = {0};
     ivp_world_snapshot_get_stats(m->snapshot, &stats);
-    *bytes = sizeof(*m) + (m->order ? m->slots * sizeof(*m->order) : 0) + m->body_count * sizeof(*m->bodies) +
+    *bytes = sizeof(*m) + (m->order ? m->slots * sizeof(*m->order) : 0) +
+             (m->map == root->map ? 0 : sizeof(*m->map) + m->body_count * sizeof(motion_body_t)) +
              (m->joint_count + m->slots) * sizeof(*m->joints) + stats.snapshot_own_bytes + stats.unique_bytes;
     return m;
 }
