@@ -220,7 +220,7 @@ bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
      * the indexed prefix during a branch. Fall back to ordinary growth. */
     if (!capacity && slot && !*slot && engine->runtime_region) {
         (void)NMO_ARRAY_RESERVE(eng_physics_constraint_t, &physics->constraints,
-                                128, physics->allocator);
+                                256, physics->allocator);
     }
 #endif
     if (slot != NULL && *slot == 0 && NMO_ARRAY_PUSH(&physics->constraints, physics->allocator, record)) {

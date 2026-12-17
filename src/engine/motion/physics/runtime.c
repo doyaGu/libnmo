@@ -33,8 +33,19 @@ static void visit_physics(const nmo_engine_t *engine, const void *state, eng_tra
             v->visit(v, eng_blob_resolve(engine, items[i].groups),
                      (size_t)items[i].group_count * sizeof(eng_contact_group_t));
     }
-    const eng_physics_listener_t *listeners = NMO_ARRAY_DATA(eng_physics_listener_t, &physics->listeners);
-    for (size_t i = 0; i < physics->listeners.count; ++i) ENG_TRANSFER(v, listeners[i].last_time);
+    /* Existing objects retain their local provider binding and blob handles.
+     * The pose and flags following the handle are scalar rollback state. */
+    const eng_physics_object_t *objects = NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects);
+    for (size_t i = 0; i < physics->objects.count; ++i) {
+        const eng_physics_object_t *obj = &objects[i];
+        ENG_TRANSFER(v, obj->fallback_pose);
+        ENG_TRANSFER(v, obj->fallback_pose_frame);
+        ENG_TRANSFER(v, obj->has_fallback_pose);
+        ENG_TRANSFER(v, obj->listening);
+        ENG_TRANSFER(v, obj->retiring);
+    }
+    ENG_TRANSFER(v, physics->listeners.count);
+    v->visit(v, physics->listeners.data, physics->listeners.capacity * sizeof(eng_physics_listener_t));
     ENG_TRANSFER(v, physics->constraints.count);
     const eng_physics_constraint_t *slots = NMO_ARRAY_DATA(eng_physics_constraint_t, &physics->constraints);
     for (size_t i = 0; i < physics->constraints.capacity; ++i) {

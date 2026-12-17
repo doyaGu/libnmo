@@ -1053,6 +1053,13 @@ int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_obje
         }
     }
     eng_physics_object_t *object = NULL;
+#ifdef NMO_COW_ENABLED
+    /* Keep the ordered body prefix stable across bursts of Physicalize.
+     * Only pay for a larger slab once a world has many active objects. */
+    if (valid_shape && engine->runtime_region && physics->objects.count == 32 &&
+        physics->objects.capacity == physics->objects.count)
+        (void)NMO_ARRAY_RESERVE(eng_physics_object_t, &physics->objects, 128, physics->allocator);
+#endif
     if (!valid_shape || !NMO_ARRAY_PUSH(&physics->objects, physics->allocator, object)) {
         nmo_free(physics->allocator, meshes);
         nmo_free(physics->allocator, spheres);
