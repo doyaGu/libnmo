@@ -20,26 +20,58 @@
  * Entities
  * ============================================================================ */
 
+/* allocate_engine is the first allocation in a checkpoint region. World
+ * columns follow it and may move when rows grow or compact. */
+static uint32_t entity_offset(const nmo_engine_t *engine, const void *column)
+{
+#ifdef NMO_HAS_CHECKPOINTS
+    if (engine->runtime_region && column) {
+        uintptr_t delta = (uintptr_t)column - (uintptr_t)engine;
+        if (delta <= UINT32_MAX) return (uint32_t)delta;
+    }
+#else
+    (void)engine;
+    (void)column;
+#endif
+    return 0;
+}
+
+static eng_entity_slot_t entity_slot_for(nmo_engine_t *engine, nmo_object_id_t id,
+                                         eng_entity_t *entity, eng_entity_render_t *render)
+{
+    const void *state = nmo_world_storage_get_held(engine->world, id, NMO_CID_3DENTITY);
+    return (eng_entity_slot_t){
+        id, entity_offset(engine, entity), entity_offset(engine, render), entity_offset(engine, state)
+    };
+}
+
+static const nmo_3dentity_state_t *entity_state(nmo_engine_t *engine, int32_t index,
+                                                const eng_entity_t *entity)
+{
+    if (entity->hidden) return NULL;
+#ifdef NMO_HAS_CHECKPOINTS
+    uint32_t offset = eng_entity_slot(engine, (size_t)index)->state_offset;
+    if (offset) return (const nmo_3dentity_state_t *)((uintptr_t)engine + offset);
+#else
+    (void)index;
+#endif
+    return nmo_world_get(engine->world, entity->id, NMO_CID_3DENTITY);
+}
+
 void eng_entities_sync(nmo_engine_t *engine)
 {
     if (engine == NULL || engine->world == NULL) return;
     uint32_t version = nmo_world_layout_version(engine->world);
     if (engine->entity_layout_version == version) return;
-    for (size_t i = 0; i < engine->entity_ids.count; i++) {
-        nmo_object_id_t id = NMO_ARRAY_DATA(nmo_object_id_t, &engine->entity_ids)[i];
+    for (size_t i = 0; i < engine->entity_slots.count; i++) {
+        nmo_object_id_t id = eng_entity_slot(engine, i)->id;
         if (id == 0) continue;
         eng_entity_t *entity = (eng_entity_t *)nmo_world_storage_get_held(
             engine->world, id, engine->entity_cid);
         eng_entity_render_t *render = (eng_entity_render_t *)nmo_world_storage_get_held(
             engine->world, id, engine->entity_render_cid);
-        if (entity != NULL) {
-            entity->state_ptr = (const nmo_3dentity_state_t *)nmo_world_storage_get_held(
-                engine->world, id, NMO_CID_3DENTITY);
-            entity->hidden = nmo_world_hidden(engine->world, id);
-        }
-        NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[i] = entity != NULL ? entity : &engine->retired_entity_stub;
-        NMO_ARRAY_DATA(eng_entity_render_t *, &engine->entity_render_ptrs)[i] =
-            render != NULL ? render : &engine->retired_entity_render_stub;
+        if (entity) entity->hidden = nmo_world_hidden(engine->world, id);
+        *eng_entity_slot(engine, i) = entity_slot_for(engine, id, entity, render);
     }
     engine->entity_layout_version = version;
 }
@@ -64,24 +96,18 @@ static void entity_column_remove(void *user, nmo_world_t *world, nmo_object_id_t
         return;
     }
     eng_map_remove(&engine->entity_map, id);
-    if (entity->slot > 0 && (size_t)(entity->slot - 1u) < engine->entity_ids.count) {
+    if (entity->slot > 0 && (size_t)(entity->slot - 1u) < engine->entity_slots.count) {
         size_t slot = (size_t)(entity->slot - 1u);
-        NMO_ARRAY_DATA(nmo_object_id_t, &engine->entity_ids)[slot] = 0u;
-        NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[slot] = &engine->retired_entity_stub;
-        NMO_ARRAY_DATA(eng_entity_render_t *, &engine->entity_render_ptrs)[slot] = &engine->retired_entity_render_stub;
+        *eng_entity_slot(engine, slot) = (eng_entity_slot_t){0};
         engine->retired_entity_stub.destroyed = true;
-        if (slot + 1u == engine->entity_ids.count) {
-            engine->entity_ids.count--;
-            engine->entity_ptrs.count--;
-            engine->entity_render_ptrs.count--;
+        if (slot + 1u == engine->entity_slots.count) {
+            engine->entity_slots.count--;
             while (engine->free_entity_slots.count > 0 &&
                    (size_t)NMO_ARRAY_DATA(int32_t, &engine->free_entity_slots)[engine->free_entity_slots.count - 1u] +
                            1u ==
-                       engine->entity_ids.count) {
+                       engine->entity_slots.count) {
                 engine->free_entity_slots.count--;
-                engine->entity_ids.count--;
-                engine->entity_ptrs.count--;
-                engine->entity_render_ptrs.count--;
+                engine->entity_slots.count--;
             }
         } else {
             int32_t *free_slot = NULL;
@@ -119,24 +145,18 @@ static int32_t eng_entity_add(nmo_engine_t *engine, nmo_object_id_t id, const fl
         }
         engine->free_entity_slots.count--;
     } else {
-        size_t count = engine->entity_ids.count;
+        size_t count = engine->entity_slots.count;
         if (count >= INT32_MAX ||
-            !NMO_ARRAY_RESERVE(nmo_object_id_t, &engine->entity_ids, count + 1u, engine->world_allocator) ||
-            !NMO_ARRAY_RESERVE(eng_entity_t *, &engine->entity_ptrs, count + 1u, engine->world_allocator) ||
-            !NMO_ARRAY_RESERVE(eng_entity_render_t *, &engine->entity_render_ptrs, count + 1u, engine->world_allocator)) {
+            !NMO_ARRAY_RESERVE(eng_entity_slot_t, &engine->entity_slots, count + 1u, engine->world_allocator)) {
             return -1;
         }
         index = (int32_t)count;
         if (!eng_map_put(&engine->entity_map, id, index)) {
             return -1;
         }
-        engine->entity_ids.count = count + 1u;
-        engine->entity_ptrs.count = count + 1u;
-        engine->entity_render_ptrs.count = count + 1u;
+        engine->entity_slots.count = count + 1u;
     }
-    NMO_ARRAY_DATA(nmo_object_id_t, &engine->entity_ids)[index] = id;
-    NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[index] = entity;
-    NMO_ARRAY_DATA(eng_entity_render_t *, &engine->entity_render_ptrs)[index] = render;
+    *eng_entity_slot(engine, index) = entity_slot_for(engine, id, entity, render);
     uint32_t inst = ++engine->next_entity_instance;
     if (inst == 0u) inst = ++engine->next_entity_instance;
     *entity = (eng_entity_t){
@@ -144,8 +164,6 @@ static int32_t eng_entity_add(nmo_engine_t *engine, nmo_object_id_t id, const fl
         .class_id = nmo_world_class(engine->world, id),
         .slot = (uint32_t)index + 1u,
         .instance = inst,
-        .state_ptr = (const nmo_3dentity_state_t *)nmo_world_storage_get_held(
-            engine->world, id, NMO_CID_3DENTITY),
         .moveable_flags = moveable_flags,
         .animation_lod = 1,
         .parent = -1,
@@ -288,9 +306,7 @@ static void entities_init(nmo_engine_t *engine, void *manager_state)
 static void free_entities(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
-    nmo_array_dispose(&engine->entity_ids);
-    nmo_array_dispose(&engine->entity_ptrs);
-    nmo_array_dispose(&engine->entity_render_ptrs);
+    nmo_array_dispose(&engine->entity_slots);
     nmo_array_dispose(&engine->free_entity_slots);
     nmo_array_dispose(&engine->last_frame_entities);
     eng_map_release(&engine->entity_map);
@@ -447,7 +463,7 @@ void eng_entity_transform_vector(nmo_engine_t *engine, int32_t index, eng_vector
 
 void eng_entity_note_last_frame(nmo_engine_t *engine, int32_t index)
 {
-    if (engine == NULL || index < 0 || (size_t)index >= engine->entity_ids.count) {
+    if (engine == NULL || index < 0 || (size_t)index >= engine->entity_slots.count) {
         return;
     }
     eng_entity_t *entity = eng_entity_at(engine, index);
@@ -795,7 +811,7 @@ const nmo_mesh_state_t *eng_entity_mesh(nmo_engine_t *engine, int32_t index,
                                                nmo_mesh_state_t *runtime)
 {
     const eng_entity_t *entity = eng_entity_const_at(engine, index);
-    const nmo_3dentity_state_t *state = entity->hidden ? NULL : entity->state_ptr;
+    const nmo_3dentity_state_t *state = entity_state(engine, index, entity);
     nmo_object_id_t mesh_id = state != NULL ? nmo_ref_runtime_id(&state->current_mesh) : 0u;
     if (out_mesh != NULL) {
         *out_mesh = mesh_id;
@@ -877,7 +893,7 @@ bool eng_entity_local_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min
         (cls == 0u || cls >= 64u || (engine->object_kind_local_box_classes & (1ull << cls)) != 0ull)) {
         if (eng_object_kinds_local_box(engine, entity->id, min, max)) return true; /* a 3D sprite's */
     }
-    const nmo_3dentity_state_t *state = entity->hidden ? NULL : entity->state_ptr;
+    const nmo_3dentity_state_t *state = entity_state(engine, index, entity);
     const nmo_object_id_t mesh_id = state != NULL ? nmo_ref_runtime_id(&state->current_mesh) : 0u;
     const nmo_mesh_state_t *mesh =
         mesh_id != 0u ? (const nmo_mesh_state_t *)nmo_world_get(engine->world, mesh_id, NMO_CID_MESH) : NULL;
@@ -977,8 +993,7 @@ bool eng_entity_hierarchical_box(nmo_engine_t *engine, int32_t root, eng_vector_
     eng_vector_t *max)
 {
     if (root < 0 || (size_t)root >= eng_entity_count(engine)) return false;
-    eng_entity_t *const *ptrs = NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs);
-    if (ptrs[root]->destroyed) return false;
+    if (eng_entity_const_at(engine, root)->destroyed) return false;
     bool valid = false;
     for (int32_t index = root; ; ) {
         eng_vector_t low, high;
@@ -989,12 +1004,15 @@ bool eng_entity_hierarchical_box(nmo_engine_t *engine, int32_t root, eng_vector_
                 *max = (eng_vector_t){fmaxf(max->x, high.x), fmaxf(max->y, high.y), fmaxf(max->z, high.z)};
             }
         }
-        const eng_entity_t *cur = ptrs[index];
+        const eng_entity_t *cur = eng_entity_const_at(engine, index);
         if (cur->first_child >= 0) index = cur->first_child;
         else {
-            while (index != root && ptrs[index]->next_sibling < 0) index = ptrs[index]->parent;
+            while (index != root && cur->next_sibling < 0) {
+                index = cur->parent;
+                cur = eng_entity_const_at(engine, index);
+            }
             if (index == root) break;
-            index = ptrs[index]->next_sibling;
+            index = cur->next_sibling;
         }
     }
     return valid;

@@ -79,9 +79,7 @@ struct nmo_engine {
     /* The objects the engine models */
     nmo_component_id_t entity_cid;
     nmo_component_id_t entity_render_cid;
-    nmo_array_t /* nmo_object_id_t */ entity_ids;
-    nmo_array_t /* eng_entity_t * */ entity_ptrs;
-    nmo_array_t /* eng_entity_render_t * */ entity_render_ptrs;
+    nmo_array_t /* eng_entity_slot_t */ entity_slots;
     nmo_array_t /* int32_t */ free_entity_slots;
     nmo_array_t /* nmo_object_id_t */ last_frame_entities; /* entities tracking CK_3DENTITY_UPDATELASTFRAME */
     bool last_frame_overflow;
@@ -396,31 +394,48 @@ static inline int32_t *eng_index(nmo_engine_t *engine, uint32_t at)
     return &NMO_ARRAY_DATA(int32_t, &engine->indexes)[at];
 }
 
+static inline eng_entity_slot_t *eng_entity_slot(const nmo_engine_t *engine, size_t index)
+{
+    return &NMO_ARRAY_DATA(eng_entity_slot_t, &engine->entity_slots)[index];
+}
+
 static inline eng_entity_t *eng_entity_at(const nmo_engine_t *engine, size_t index)
 {
-    return NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[index];
+    const eng_entity_slot_t *slot = eng_entity_slot(engine, index);
+#ifdef NMO_HAS_CHECKPOINTS
+    if (slot->transform_offset)
+        return (eng_entity_t *)((uintptr_t)engine + slot->transform_offset);
+#endif
+    eng_entity_t *entity = slot->id ? nmo_world_storage_get_held(engine->world, slot->id, engine->entity_cid) : NULL;
+    return entity ? entity : (eng_entity_t *)&engine->retired_entity_stub;
 }
 
 static inline const eng_entity_t *eng_entity_const_at(const nmo_engine_t *engine, int32_t index)
 {
-    return (const eng_entity_t *)NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[index];
+    return eng_entity_at(engine, (size_t)index);
 }
 
 static inline eng_entity_render_t *eng_entity_render_at(const nmo_engine_t *engine, int32_t index)
 {
-    return NMO_ARRAY_DATA(eng_entity_render_t *, &engine->entity_render_ptrs)[index];
+    const eng_entity_slot_t *slot = eng_entity_slot(engine, (size_t)index);
+#ifdef NMO_HAS_CHECKPOINTS
+    if (slot->render_offset)
+        return (eng_entity_render_t *)((uintptr_t)engine + slot->render_offset);
+#endif
+    eng_entity_render_t *render = slot->id ?
+        nmo_world_storage_get_held(engine->world, slot->id, engine->entity_render_cid) : NULL;
+    return render ? render : (eng_entity_render_t *)&engine->retired_entity_render_stub;
 }
 
 static inline const eng_entity_render_t *eng_entity_render_const_at(const nmo_engine_t *engine,
-                                                                     int32_t index)
+                                                                   int32_t index)
 {
-    return (const eng_entity_render_t *)
-        NMO_ARRAY_DATA(eng_entity_render_t *, &engine->entity_render_ptrs)[index];
+    return eng_entity_render_at(engine, index);
 }
 
 static inline size_t eng_entity_count(const nmo_engine_t *engine)
 {
-    return engine->entity_ptrs.count;
+    return engine->entity_slots.count;
 }
 
 static inline eng_object_t *eng_beobject_find(const nmo_engine_t *engine, nmo_object_id_t id)

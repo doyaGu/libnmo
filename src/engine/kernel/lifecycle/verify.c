@@ -54,7 +54,7 @@ nmo_status_t eng_vm_capture(nmo_engine_t *e)
     PUT(e->ios.count);
     PUT(e->links.count);
     PUT(e->params.count);
-    PUT(e->entity_ids.count);
+    PUT(e->entity_slots.count);
     if (!append_bits(e, &pos, &e->hot.node_active_bits, e->nodes.count) ||
         !append_bits(e, &pos, &e->hot.node_wait_msg_bits, e->nodes.count) ||
         !append_bits(e, &pos, &e->hot.node_in_stack_bits, e->nodes.count) ||
@@ -93,7 +93,7 @@ nmo_status_t eng_vm_capture(nmo_engine_t *e)
         PUT(v.size);
         PUT_DATA(v.data, v.size);
     }
-    for (size_t i = 0; i < e->entity_ids.count; ++i) {
+    for (size_t i = 0; i < eng_entity_count(e); ++i) {
         const eng_entity_t *entity = eng_entity_at(e, i);
         bool live = entity && !entity->destroyed;
         PUT(live);

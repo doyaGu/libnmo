@@ -804,8 +804,8 @@ void eng_set_hidden(nmo_engine_t *engine, nmo_object_id_t id, bool hidden)
 {
     if (nmo_world_set_hidden(engine->world, id, hidden) == NMO_OK) {
         int32_t eidx = eng_map_get(&engine->entity_map, id);
-        if (eidx >= 0 && (size_t)eidx < engine->entity_ptrs.count) {
-            eng_entity_t *entity = NMO_ARRAY_DATA(eng_entity_t *, &engine->entity_ptrs)[eidx];
+        if (eidx >= 0 && (size_t)eidx < eng_entity_count(engine)) {
+            eng_entity_t *entity = eng_entity_at(engine, (size_t)eidx);
             if (!entity->destroyed) {
                 entity->hidden = hidden;
             }

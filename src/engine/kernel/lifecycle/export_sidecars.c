@@ -219,9 +219,8 @@ static nmo_status_t project_3dentity(
     dst->moveable_flags = ent->moveable_flags;
 
     nmo_object_id_t mapped_parent = NMO_OBJECT_ID_NONE;
-    if (ent->parent >= 0 && (size_t)ent->parent < engine->entity_ids.count) {
-        nmo_object_id_t parent_eid =
-            NMO_ARRAY_DATA(nmo_object_id_t, &engine->entity_ids)[ent->parent];
+    if (ent->parent >= 0 && (size_t)ent->parent < eng_entity_count(engine)) {
+        nmo_object_id_t parent_eid = eng_entity_slot(engine, (size_t)ent->parent)->id;
         if (parent_eid != 0u && !eng_destroyed(engine, parent_eid)) {
             mapped_parent = ctx->map_id(ctx->user, parent_eid);
         }

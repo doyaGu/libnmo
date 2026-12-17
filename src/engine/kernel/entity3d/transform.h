@@ -21,7 +21,13 @@ typedef struct eng_host_world_write_observer {
 
 typedef nmo_vector_t eng_vector_t;
 
-struct nmo_3dentity_state;
+/* Dense execution order. Offsets are relative to the owning engine in its
+ * region. Zero selects an ID lookup (heap worlds and oversized regions).
+ * The creation generation lives in eng_entity_t::instance. */
+typedef struct eng_entity_slot {
+    nmo_object_id_t id;
+    uint32_t transform_offset, render_offset, state_offset;
+} eng_entity_slot_t;
 
 /*
  * A CK3dEntity's matrices and place in the hierarchy: its parent and its
@@ -32,7 +38,6 @@ typedef struct eng_entity {
     nmo_class_id_t class_id; /* immutable object class ID set at eng_entity_add */
     uint32_t slot;     /* 1-based execution slot index; 0 if unbound */
     uint32_t instance; /* monotonic non-zero handle/creation instance */
-    const struct nmo_3dentity_state *state_ptr; /* layout-synced NMO_CID_3DENTITY layer pointer */
     eng_matrix_t world;
     eng_matrix_t local;
     uint32_t moveable_flags;

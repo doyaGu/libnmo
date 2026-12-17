@@ -624,6 +624,51 @@ TEST(engine_runtime_opt, eng_map_flat_table_churn_backward_shift_and_rollback)
     fixture_end(&f);
 }
 
+TEST(engine_runtime_opt, entity_slots_follow_column_growth_and_rollback)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    fixture_begin_edit(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_object_id_t id = nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "First", false);
+    ASSERT_NE(0u, id);
+    int32_t slot = eng_entity_index(f.engine, id);
+    ASSERT_GE(slot, 0);
+    const uint32_t version = f.engine->entity_layout_version;
+    eng_entity_render_at(f.engine, slot)->frustum = ENG_FRUSTUM_INSIDE;
+#ifdef NMO_HAS_CHECKPOINTS
+    const eng_entity_slot_t saved = *eng_entity_slot(f.engine, (size_t)slot);
+    ASSERT_NE(0u, saved.transform_offset);
+    ASSERT_NE(0u, saved.render_offset);
+    nmo_engine_checkpoint_t *cp = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0u, &cp));
+#endif
+    for (int i = 0; i < 128; ++i) {
+        ASSERT_NE(0u, nmo_engine_object_create(f.engine, NMO_CID_3DENTITY, "Extra", false));
+    }
+    ASSERT_NE(version, f.engine->entity_layout_version);
+    ASSERT_TRUE(eng_entity_at(f.engine, (size_t)slot) ==
+                nmo_world_get(f.engine->world, id, f.engine->entity_cid));
+    ASSERT_TRUE(eng_entity_render_at(f.engine, slot) ==
+                nmo_world_get(f.engine->world, id, f.engine->entity_render_cid));
+    ASSERT_EQ(ENG_FRUSTUM_INSIDE, eng_entity_render_const_at(f.engine, slot)->frustum);
+#ifdef NMO_HAS_CHECKPOINTS
+    eng_entity_render_at(f.engine, slot)->frustum = ENG_FRUSTUM_OUTSIDE;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, cp));
+    ASSERT_EQ(saved.transform_offset, eng_entity_slot(f.engine, (size_t)slot)->transform_offset);
+    ASSERT_EQ(saved.render_offset, eng_entity_slot(f.engine, (size_t)slot)->render_offset);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(id, eng_entity_const_at(f.engine, slot)->id);
+    ASSERT_EQ(ENG_FRUSTUM_INSIDE, eng_entity_render_const_at(f.engine, slot)->frustum);
+    nmo_engine_checkpoint_destroy(cp);
+#endif
+    fixture_end(&f);
+}
+
 /* Per-frame executed_last_frame and last_frame_entities dirty lists with checkpoint rollback. */
 TEST(engine_runtime_opt, executed_last_frame_and_last_frame_entities_rollback)
 {
@@ -688,7 +733,7 @@ TEST(engine_runtime_opt, executed_last_frame_and_last_frame_entities_rollback)
     fixture_end(&f);
 }
 
-/* Cached entity class_id/state_ptr/hidden mirroring, local_box class bitmask, and script_node fast path. */
+/* Cached entity class_id and hidden mirroring, local_box class bitmask, and script_node fast path. */
 TEST(engine_runtime_opt, entity_cached_state_hidden_and_script_node_fast_path)
 {
     engine_fixture_t f;
@@ -712,7 +757,7 @@ TEST(engine_runtime_opt, entity_cached_state_hidden_and_script_node_fast_path)
     ASSERT_TRUE(eidx >= 0);
     const eng_entity_t *e = eng_entity_const_at(f.engine, eidx);
     ASSERT_EQ((nmo_class_id_t)NMO_CID_3DOBJECT, e->class_id);
-    ASSERT_NOT_NULL(e->state_ptr);
+    ASSERT_NOT_NULL(nmo_world_get(f.engine->world, e->id, NMO_CID_3DENTITY));
     ASSERT_FALSE(e->hidden);
     /* NMO_CID_3DOBJECT has no custom local_box kind; NMO_CID_SPRITE3D does. */
     ASSERT_EQ(0ull, f.engine->object_kind_local_box_classes & (1ull << NMO_CID_3DOBJECT));
@@ -874,6 +919,7 @@ TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_col
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_color_input);
+    REGISTER_TEST(engine_runtime_opt, entity_slots_follow_column_growth_and_rollback);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_runtime_opt, restore_execution_counter_and_trace_filter);
 #endif
