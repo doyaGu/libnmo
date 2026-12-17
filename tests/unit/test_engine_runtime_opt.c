@@ -684,6 +684,69 @@ TEST(engine_runtime_opt, dormant_mesh_and_emitter_activate_after_transfer)
 
 #include "../../src/engine/kernel/graph/graph_snapshot.h"
 
+TEST(engine_runtime_opt, sparse_param_groups_survive_parent_release_and_reject_unmapped_writes)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    nmo_engine_t *e = f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    const uint32_t first = (uint32_t)e->params.count;
+    const uint32_t count = ENG_PARAM_GROUP + 7;
+    ASSERT_TRUE(eng_param_reserve(e, first + count));
+    ASSERT_TRUE(NMO_ARRAY_RESERVE(eng_param_t, &e->params, first + count, e->world_allocator));
+    eng_param_t *params = NMO_ARRAY_DATA(eng_param_t, &e->params) + first;
+    for (uint32_t i = 0; i < count; ++i) {
+        params[i] = (eng_param_t){.kind = ENG_PARAM_OUTPUT, .type = CKPGUID_INT};
+        ++e->params.count;
+        eng_param_bind(e, first + i);
+        ASSERT_EQ(NMO_OK, eng_param_write(e, &params[i], &i, sizeof(i)));
+    }
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
+    nmo_engine_transfer_begin(e);
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t value = 1234 + i;
+        ASSERT_EQ(NMO_OK, eng_param_write(e, &params[i], &value, sizeof(value)));
+    }
+    /* A private padding write must never be published, even mixed with
+     * two pages of transferable values. Preserve it for local fallback. */
+    ((unsigned char *)eng_param_slot_mut(e, first))[13] = 0x35;
+    size_t bytes;
+    nmo_engine_checkpoint_stats_t stats;
+    nmo_engine_transfer_status_t status;
+    ASSERT_NULL(nmo_engine_transfer_publish(e, root, 9, NULL, &bytes, &status, &stats, NULL));
+    ASSERT_EQ(NMO_ENGINE_TRANSFER_UNMAPPED, status);
+    ASSERT_EQ(0x35, ((const unsigned char *)eng_param_slot_ro(e, first))[13]);
+    ASSERT_EQ(count - 1u, e->param_delta->count);
+    ((unsigned char *)eng_param_slot_mut(e, first))[13] = 0;
+    nmo_engine_transfer_t *child = nmo_engine_transfer_publish(e, root, 9, NULL, &bytes,
+                                                               &status, &stats, NULL);
+    ASSERT_NOT_NULL(child);
+    const void *second = e->param_delta->pages[1];
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    ASSERT_NULL(e->param_delta);
+    ASSERT_FALSE(nmo_engine_transfer_apply(e, root, 10, child));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, root));
+    ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 9, child));
+    nmo_engine_transfer_release(child);
+    ASSERT_NOT_NULL(e->param_delta);
+    ASSERT_TRUE(e->param_delta->pages[1] == second);
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t value;
+        memcpy(&value, eng_param_slot_ro(e, first + i), sizeof(value));
+        ASSERT_EQ(1234 + i, value);
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, root));
+    nmo_engine_checkpoint_destroy(root);
+    fixture_end(&f);
+}
+
 TEST(engine_runtime_opt, published_graph_pages_share_detach_and_materialize_before_undo)
 {
     engine_fixture_t f;
@@ -730,15 +793,23 @@ TEST(engine_runtime_opt, published_graph_pages_share_detach_and_materialize_befo
     nmo_engine_transfer_t *first = nmo_engine_transfer_publish(e, root, 8, NULL, &bytes,
                                                                NULL, &stats, NULL);
     ASSERT_NOT_NULL(first);
+    ASSERT_NOT_NULL(e->param_delta);
+    ASSERT_EQ(1u, e->param_delta->count);
+    const void *value_child = e->param_delta->pages[0];
+    const void *borrow = eng_param_slot_ro(e, idx);
     ASSERT_TRUE(bits->pages[0] == published);
     ASSERT_TRUE(eng_bit_set(e, bits, 0, initial));
     ASSERT_TRUE(bits->pages[0] != published);
     ASSERT_EQ(NMO_OK, eng_param_write(e, param, "ab", 3));
     ASSERT_TRUE(tag_child != e->param_tags.pages[page]);
+    ASSERT_TRUE(value_child != e->param_delta->pages[0]);
+    ASSERT_TRUE(!memcmp("abcd", borrow, 5));
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
     ASSERT_EQ(2u, eng_param_size_tag(e, key));
     ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 8, first));
     ASSERT_TRUE(tag_child == e->param_tags.pages[page]);
+    ASSERT_NOT_NULL(e->param_delta);
+    ASSERT_TRUE(value_child == e->param_delta->pages[0]);
     ASSERT_EQ(5u, eng_param_size_tag(e, key));
     ASSERT_TRUE(bits->pages[0] == published);
     ASSERT_EQ(!initial, eng_bit_get(bits, 0));
@@ -760,6 +831,8 @@ TEST(engine_runtime_opt, published_graph_pages_share_detach_and_materialize_befo
     ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 8, next));
     nmo_engine_transfer_release(next);
     ASSERT_TRUE(tag_child == e->param_tags.pages[page]);
+    ASSERT_NOT_NULL(e->param_delta);
+    ASSERT_TRUE(value_child == e->param_delta->pages[0]);
     ASSERT_EQ(5u, eng_param_size_tag(e, key));
     ASSERT_TRUE(!memcmp("abcd", eng_param_slot_ro(e, idx), 5));
     /* A write before begin detaches to local storage. Re-arming it
@@ -1329,6 +1402,7 @@ TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_col
 TEST_MAIN_BEGIN()
 #ifdef NMO_COW_ENABLED
     REGISTER_TEST(engine_runtime_opt, dormant_mesh_and_emitter_activate_after_transfer);
+    REGISTER_TEST(engine_runtime_opt, sparse_param_groups_survive_parent_release_and_reject_unmapped_writes);
     REGISTER_TEST(engine_runtime_opt, published_graph_pages_share_detach_and_materialize_before_undo);
     REGISTER_TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_local_root);
     REGISTER_TEST(engine_runtime_opt, transfer_rejects_wrong_root_and_undeclared_private_bytes);
