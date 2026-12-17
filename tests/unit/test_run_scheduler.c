@@ -381,7 +381,48 @@ TEST(run_scheduler, bodies_false_omits_wire_bodies_while_keeping_replay_proof) {
     free(output);
 }
 
+TEST(run_scheduler, balance_resident_parents_without_serializing_one_parent) {
+    static const char *const script[] = {
+        "{\"id\":1,\"op\":\"root\"}",
+        "{\"id\":2,\"op\":\"advance\",\"worker\":0,\"node\":1,\"commands\":[\"step 2 0\"]}",
+        "{\"id\":3,\"op\":\"advance\",\"worker\":1,\"node\":1,\"commands\":[\"step 2 0\"]}",
+        "{\"id\":4,\"op\":\"submit_batch\",\"items\":[{\"action\":\"probe\",\"node\":2,\"commands\":[\"step 300 0\"]},{\"action\":\"probe\",\"node\":2,\"commands\":[\"step 300 0\"]},{\"action\":\"probe\",\"node\":3,\"commands\":[\"step 300 0\"]},{\"action\":\"probe\",\"node\":3,\"commands\":[\"step 300 0\"]}]}",
+        "{\"id\":5,\"op\":\"wait\",\"job\":1}",
+        "{\"id\":6,\"op\":\"wait\",\"job\":2}",
+        "{\"id\":7,\"op\":\"wait\",\"job\":3}",
+        "{\"id\":8,\"op\":\"wait\",\"job\":4}",
+        "{\"id\":9,\"op\":\"submit_batch\",\"items\":[{\"action\":\"probe\",\"node\":2,\"commands\":[\"step 300 0\"]},{\"action\":\"probe\",\"node\":2,\"commands\":[\"step 300 0\"]}]}",
+        "{\"id\":10,\"op\":\"wait\",\"job\":5}",
+        "{\"id\":11,\"op\":\"wait\",\"job\":6}",
+        "{\"id\":12,\"op\":\"close\"}",
+    };
+    char *output = NULL;
+    ASSERT_TRUE(run_script_and_capture(2u, 4u, script, sizeof(script) / sizeof(script[0]),
+                                       "test_run_scheduler_residency.jsonl", &output));
+    const unsigned expected[] = {0, 0, 1, 1, 0, 1};
+    for (unsigned i = 0; i < 6; ++i) {
+        unsigned batch_id = i < 4 ? 4 : 9;
+        unsigned offset = i < 4 ? i : i - 4;
+        yyjson_doc *batch = find_reply_by_id(output, batch_id);
+        ASSERT_NOT_NULL(batch);
+        yyjson_val *jobs = yyjson_obj_get(yyjson_doc_get_root(batch), "jobs");
+        yyjson_val *planned = yyjson_arr_get(jobs, offset);
+        ASSERT_NOT_NULL(planned);
+        ASSERT_EQ(expected[i], yyjson_get_uint(yyjson_obj_get(planned, "worker")));
+        yyjson_doc_free(batch);
+        yyjson_doc *doc = find_reply_by_id(output, batch_id + offset + 1);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *result = yyjson_doc_get_root(doc);
+        ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(result, "ok")));
+        ASSERT_EQ(expected[i], yyjson_get_uint(yyjson_obj_get(result, "worker")));
+        ASSERT_EQ(302u, yyjson_get_uint(yyjson_obj_get(yyjson_obj_get(result, "state"), "frame")));
+        yyjson_doc_free(doc);
+    }
+    free(output);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(run_scheduler, balance_resident_parents_without_serializing_one_parent);
     REGISTER_TEST(run_scheduler, rebase_prunes_obsolete_ancestor_chain);
     REGISTER_TEST(run_scheduler, retire_roots_preserves_live_intermediate_branch_then_prunes);
     REGISTER_TEST(run_scheduler, bodies_false_omits_wire_bodies_while_keeping_replay_proof);
