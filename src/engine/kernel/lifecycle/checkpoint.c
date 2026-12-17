@@ -373,15 +373,26 @@ nmo_status_t nmo_engine_checkpoint_capture(nmo_engine_t *engine, uint32_t flags,
     return capture(engine, flags, NULL, out);
 }
 
+static nmo_status_t capture_tracked_root(nmo_engine_t *engine, uint32_t flags,
+                                         nmo_engine_checkpoint_t **out) {
+    nmo_status_t status = capture(engine, flags, NULL, out);
+    if (status == NMO_OK) nmo_region_image_track_root((*out)->engine);
+    return status;
+}
+
+#ifdef NMO_COW_ENABLED
+nmo_status_t nmo_engine_checkpoint_capture_local_root(nmo_engine_t *engine, uint32_t flags,
+                                                      nmo_engine_checkpoint_t **out) {
+    return capture_tracked_root(engine, flags, out);
+}
+#endif
+
 nmo_status_t nmo_engine_checkpoint_capture_sector_root(nmo_engine_t *engine, uint32_t flags,
                                                        nmo_engine_checkpoint_t **out) {
-    nmo_status_t status = capture(engine, flags, NULL, out);
-    if (status == NMO_OK) {
+    nmo_status_t status = capture_tracked_root(engine, flags, out);
 #ifdef NMO_COW_ENABLED
-        index_transfer_root(engine, *out);
+    if (status == NMO_OK) index_transfer_root(engine, *out);
 #endif
-        nmo_region_image_track_root((*out)->engine);
-    }
     return status;
 }
 

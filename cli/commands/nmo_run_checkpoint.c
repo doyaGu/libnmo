@@ -274,11 +274,19 @@ static bool capture(run_node_store_t *store, run_node_world_t *world, uint32_t s
         memcpy(node->camera, world->camera, sizeof(node->camera));
     if (!copy_host(&node->steer, &node->progress, world->steer, world->progress, &host_bytes))
         goto fail;
-    nmo_status_t status =
-        !root ? nmo_engine_checkpoint_capture_relative(world->engine, store->root->image,
-                                                       &node->image)
-              : nmo_engine_checkpoint_capture_sector_root(
-                    world->engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &node->image);
+    nmo_status_t status;
+    if (!root) {
+        status = nmo_engine_checkpoint_capture_relative(world->engine, store->root->image,
+                                                         &node->image);
+#ifdef NMO_COW_ENABLED
+    } else if (!store->external_history) {
+        status = nmo_engine_checkpoint_capture_local_root(
+            world->engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &node->image);
+#endif
+    } else {
+        status = nmo_engine_checkpoint_capture_sector_root(
+            world->engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &node->image);
+    }
     if (status != NMO_OK)
         goto fail;
     nmo_run_file_branch_t *live = nmo_run_file_branch_create(world->files->branch);

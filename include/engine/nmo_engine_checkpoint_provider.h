@@ -53,6 +53,10 @@ typedef struct nmo_engine_transfer_codec {
     void *(*constraint_at)(void *provider, const void *packet, uint32_t key);
 } nmo_engine_transfer_codec_t;
 
+/* Track local deltas without building the optional worker transfer index. */
+NMO_API nmo_status_t nmo_engine_checkpoint_capture_local_root(
+    nmo_engine_t *engine, uint32_t flags, nmo_engine_checkpoint_t **out);
+
 typedef struct nmo_engine_transfer nmo_engine_transfer_t;
 /* Workers must have established the same immutable logical root. Freeze
  * immediately after capturing a local relative child. Apply only while
