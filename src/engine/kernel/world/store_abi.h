@@ -63,6 +63,7 @@ void eng_page_view_begin(nmo_engine_t *engine, eng_paged_table_t **tables, size_
 void eng_page_view_install(nmo_engine_t *engine, eng_page_view_t *views);
 void eng_page_view_cancel(eng_page_view_t *views);
 eng_page_view_t *eng_page_view_suspend(nmo_engine_t *engine);
+const uint32_t *eng_page_view_indices(const eng_paged_table_t *table, uint32_t *count);
 void *eng_page_view_owned(const eng_paged_table_t *table, uint32_t page);
 void eng_page_view_close(nmo_engine_t *engine, bool materialize);
 

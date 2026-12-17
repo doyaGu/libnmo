@@ -55,14 +55,19 @@ struct eng_page_view {
     eng_page_view_t *next;
     eng_paged_table_t *table;
     void **local;
-    uint32_t count;
+    uint32_t count, touched;
     bool recording;
-    void *pages[]; /* followed by one flag per page */
+    void *pages[]; /* then first-write indices and one flag per page */
 };
+
+static uint32_t *view_indices(eng_page_view_t *v)
+{
+    return (uint32_t *)(v->pages + v->count);
+}
 
 static uint8_t *view_flags(eng_page_view_t *v)
 {
-    return (uint8_t *)(v->pages + v->count);
+    return (uint8_t *)(view_indices(v) + v->count);
 }
 
 static eng_page_view_t *view_for(eng_page_view_t **views, eng_paged_table_t *table)
@@ -72,10 +77,12 @@ static eng_page_view_t *view_for(eng_page_view_t **views, eng_paged_table_t *tab
     if (!v) {
         nmo_allocator_t heap = nmo_allocator_default();
         size_t n = table->page_count;
-        if (n > (SIZE_MAX - sizeof(*v)) / (sizeof(void *) + 1)) return NULL;
-        v = nmo_alloc(&heap, sizeof(*v) + n * (sizeof(void *) + 1), _Alignof(eng_page_view_t));
+        const size_t stride = sizeof(void *) + sizeof(uint32_t) + 1;
+        if (n > (SIZE_MAX - sizeof(*v)) / stride) return NULL;
+        v = nmo_alloc(&heap, sizeof(*v) + n * stride, _Alignof(eng_page_view_t));
         if (!v) return NULL;
         v->recording = false;
+        v->touched = 0;
         v->next = *views;
         v->table = table;
         v->local = table->pages;
@@ -93,6 +100,7 @@ bool eng_page_view_stage(eng_page_view_t **views, eng_paged_table_t *table,
     if (page >= table->page_count || table->page_shared) return false;
     eng_page_view_t *v = view_for(views, table);
     if (!v || view_flags(v)[page] || !eng_shared_page_retain(shared)) return false;
+    view_indices(v)[v->touched++] = page;
     v->pages[page] = shared;
     view_flags(v)[page] = VIEW_SHARED;
     return true;
@@ -113,8 +121,10 @@ void eng_page_view_cancel(eng_page_view_t *views)
     while (views) {
         eng_page_view_t *v = views;
         views = v->next;
-        for (uint32_t i = 0; i < v->count; ++i)
+        for (uint32_t k = 0; k < v->touched; ++k) {
+            uint32_t i = view_indices(v)[k];
             if (v->pages[i] != v->local[i]) eng_shared_page_release(v->pages[i]);
+        }
         nmo_free(&heap, v);
     }
 }
@@ -131,12 +141,23 @@ void *eng_page_view_owned(const eng_paged_table_t *table, uint32_t page)
     return v->pages[page] != v->local[page] ? v->pages[page] : NULL;
 }
 
+const uint32_t *eng_page_view_indices(const eng_paged_table_t *table, uint32_t *count)
+{
+    eng_page_view_t *v = table_view(table);
+    *count = v->touched;
+    return view_indices(v);
+}
+
 static void arm_view(eng_page_view_t *v)
 {
-    /* Both nonzero states enter the barrier. Only VIEW_SHARED can
-     * be retained directly by a concurrent graph snapshot. */
-    for (uint32_t i = 0; i < v->count; ++i)
-        view_flags(v)[i] = v->pages[i] == v->local[i] ? VIEW_LOCAL_ARMED : VIEW_SHARED;
+    /* Shared pages need a new barrier after publication. Untouched
+     * pages are still armed from the beginning of this advance. */
+    for (uint32_t k = 0; k < v->touched; ++k) {
+        const uint32_t i = view_indices(v)[k];
+        /* A failed private allocation leaves the local page in the region
+         * delta. Keep it writable so the directory never lists it twice. */
+        if (v->pages[i] != v->local[i]) view_flags(v)[i] = VIEW_SHARED;
+    }
 }
 
 void eng_page_view_begin(nmo_engine_t *engine, eng_paged_table_t **tables, size_t count)
@@ -147,7 +168,16 @@ void eng_page_view_begin(nmo_engine_t *engine, eng_paged_table_t **tables, size_
         if (!table->page_count) continue;
         eng_page_view_t *v = view_for(&views, table);
         if (!v || v->recording) continue;
+        /* A receiver can mutate an imported page before the next advance.
+         * Discard indices that have already detached to local storage. */
+        uint32_t kept = 0;
+        for (uint32_t k = 0; k < v->touched; ++k) {
+            uint32_t j = view_indices(v)[k];
+            if (v->pages[j] != v->local[j]) view_indices(v)[kept++] = j;
+        }
+        v->touched = kept;
         v->recording = true;
+        memset(view_flags(v), VIEW_LOCAL_ARMED, v->count);
         arm_view(v);
     }
     eng_page_view_install(engine, views);
@@ -176,8 +206,10 @@ void eng_page_view_close(nmo_engine_t *engine, bool materialize)
         ++engine->vm_host->page_materializations;
         for (eng_page_view_t *v = views; v; v = v->next) {
             size_t bytes = (size_t)v->table->elem_size << v->table->page_shift;
-            for (uint32_t i = 0; i < v->count; ++i)
+            for (uint32_t k = 0; k < v->touched; ++k) {
+                uint32_t i = view_indices(v)[k];
                 if (v->pages[i] != v->local[i]) memcpy(v->local[i], v->pages[i], bytes);
+            }
         }
     }
     eng_page_view_cancel(views);
@@ -339,6 +371,7 @@ void *eng_paged_cow_clone_page(nmo_engine_t *engine, eng_paged_table_t *tbl, uin
             if (src != local) memcpy(dst, src, bytes);
         }
         if (src != local) eng_shared_page_release(src);
+        else if (dst != local) view_indices(v)[v->touched++] = page;
         tbl->pages[page] = dst;
         tbl->page_shared[page] = VIEW_WRITABLE;
         return dst;
