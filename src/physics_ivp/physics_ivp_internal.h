@@ -22,22 +22,27 @@
 #include <ivp/geometry/ivp_compact_surface.h>
 #include <ivp/geometry/ivp_surman.h>
 
-/* A physical object: the IVP object, its ball surface manager and collision listener */
+/* Stable CK binding. The handle world owns collision and revival state.
+ * The legacy provider embeds this binding first in its larger record. */
 typedef struct ivp_body {
     struct nmo_physics_ivp *owner;
-    ivp_object_t *object; /* NULL once its environment is gone */
+    struct nmo_ivp_shape *shape;
     nmo_object_id_t entity;
     float world_scale[3];
-    struct ivp_body *previous_awake, *next_awake;
-    ivp_surman_ball_t ball;
-    struct nmo_ivp_shape *shape;
-    char *name; /* IVP borrows this from the body, independently of scene renames. */
-    ivp_collision_listener_t listener;
-    bool listening;
 #ifdef NMO_IVP_HANDLE_WORLD
     ivp_body_h_t handle;
 #endif
 } ivp_body_t;
+
+typedef struct ivp_legacy_body {
+    ivp_body_t binding;
+    ivp_object_t *object;
+    ivp_body_t *previous_awake, *next_awake;
+    ivp_surman_ball_t ball;
+    char *name; /* IVP borrows this independently of scene renames. */
+    ivp_collision_listener_t listener;
+    bool listening;
+} ivp_legacy_body_t;
 
 /* Immutable mesh or compound-ball geometry, pinned by live bodies, cache entries and images. */
 typedef struct nmo_ivp_shape {
@@ -71,6 +76,14 @@ typedef struct ivp_liquid {
 /* A constraint, spring or force: its IVP state and controller */
 typedef struct ivp_joint {
     nmo_engine_physics_constraint_kind_t kind;
+    bool alive;
+#ifdef NMO_IVP_HANDLE_WORLD
+    ivp_joint_h_t handle;
+#endif
+} ivp_joint_t;
+
+typedef struct ivp_legacy_joint {
+    ivp_joint_t binding;
     ivp_constraint_state_t constraint;
     ivp_spring_state_t spring;
     /* force: where (core space) and what (world space) it pushes */
@@ -78,11 +91,7 @@ typedef struct ivp_joint {
     ivp_vec3r_t position_cs;
     ivp_vec3r_t force_ws;
     ivp_controller_handle_t controller;
-    bool alive;
-#ifdef NMO_IVP_HANDLE_WORLD
-    ivp_joint_h_t handle;
-#endif
-} ivp_joint_t;
+} ivp_legacy_joint_t;
 
 struct nmo_physics_ivp {
     nmo_engine_t *engine;
@@ -128,6 +137,26 @@ struct nmo_physics_ivp {
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif
+
+static inline bool nmo_ivp_uses_handles(const nmo_physics_ivp_t *p)
+{
+#ifdef NMO_IVP_HANDLE_WORLD
+    return p->world != NULL;
+#else
+    (void)p;
+    return false;
+#endif
+}
+
+static inline ivp_legacy_body_t *nmo_ivp_legacy_body(ivp_body_t *body)
+{
+    return (ivp_legacy_body_t *)body;
+}
+
+static inline ivp_object_t *nmo_ivp_legacy_object(const ivp_body_t *body)
+{
+    return ((const ivp_legacy_body_t *)body)->object;
+}
 
 enum { IVP_STORAGE_ALIGNMENT = 16 };
 

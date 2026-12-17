@@ -31,7 +31,7 @@ static nmo_status_t create_impulse_probe_body(void *data, const nmo_engine_physi
     if (status == NMO_OK && probe->move_on_creation) {
         ivp_body_t *body = *handle;
         const ivp_vec3r_t velocity = ivp_vec3r(0, 1, 0);
-        ivp_object_async_add_speed_ws(body->object, &velocity);
+        ivp_object_async_add_speed_ws(nmo_ivp_legacy_object(body), &velocity);
     }
     return status;
 }
@@ -39,10 +39,10 @@ static nmo_status_t create_impulse_probe_body(void *data, const nmo_engine_physi
 static bool sample_core_world_point(impulse_probe_t *probe, ivp_body_t *body, const float point[3],
                                     double world[3])
 {
-    if (body == NULL || body->object == NULL) return false;
+    if (body == NULL || nmo_ivp_legacy_object(body) == NULL) return false;
     ivp_transform_r_t core_pose;
-    const ivp_core_t *core = ivp_object_get_core(body->object);
-    probe->asleep_at_query = ivp_object_is_frozen(body->object);
+    const ivp_core_t *core = ivp_object_get_core(nmo_ivp_legacy_object(body));
+    probe->asleep_at_query = ivp_object_is_frozen(nmo_ivp_legacy_object(body));
     probe->wake_queued_at_query = core->is_in_wakeup_vec;
     ivp_core_calc_at_matrix(core, ivp_environment_get_time(probe->adapter.env), &core_pose);
     ivp_vec3r_t at = vec(point), result;
@@ -82,8 +82,8 @@ static void observe_world_push(void *data, void *handle, const double point[3], 
     memcpy(probe->point, point, sizeof(probe->point));
     if (!isfinite(point[0]) || !isfinite(point[1]) || !isfinite(point[2])) return;
     ivp_vec3r_t at = ivp_vec3r(point[0], point[1], point[2]), by = vec(impulse);
-    ivp_object_async_push_ws(body->object, &at, &by);
-    const ivp_core_t *core = ivp_object_get_core(body->object);
+    ivp_object_async_push_ws(nmo_ivp_legacy_object(body), &at, &by);
+    const ivp_core_t *core = ivp_object_get_core(nmo_ivp_legacy_object(body));
     probe->linear_x = (float)(core->speed.k[0] + core->speed_change.k[0]);
     for (int i = 0; i < 3; i++) {
         probe->angular[i] = (float)(core->rot_speed.k[i] + core->rot_speed_change.k[i]);
@@ -103,8 +103,8 @@ static bool observe_core_pose(void *data, void *handle, nmo_engine_physics_core_
     if (probe->pose_reply == IMPULSE_POSE_UNAVAILABLE || !read_core_pose(data, handle, out)) return false;
     if (probe->pose_reply == IMPULSE_POSE_INVALID) out->axes[0][1] = NAN;
     const ivp_body_t *body = handle;
-    probe->asleep_at_query = ivp_object_is_frozen(body->object);
-    probe->wake_queued_at_query = ivp_object_get_core(body->object)->is_in_wakeup_vec;
+    probe->asleep_at_query = ivp_object_is_frozen(nmo_ivp_legacy_object(body));
+    probe->wake_queued_at_query = ivp_object_get_core(nmo_ivp_legacy_object(body))->is_in_wakeup_vec;
     return true;
 }
 

@@ -41,14 +41,14 @@
 #include "physics_ivp_impulse_probe.h"
 
 /* The body records (the floor's, then the two balls'), handed out in `pool_order` */
-static ivp_body_t pool[3];
+static ivp_legacy_body_t pool[3];
 static int pool_order[3];
 static int pool_used;
 static bool use_body_pool;
 
 static void *order_allocate(void *user, size_t size, size_t alignment)
 {
-    if (use_body_pool && size == sizeof(ivp_body_t) && pool_used < 3) {
+    if (use_body_pool && size == sizeof(ivp_legacy_body_t) && pool_used < 3) {
         return &pool[pool_order[pool_used++]];
     }
     return nmo_alloc(user, size, alignment);
@@ -221,8 +221,8 @@ static void check_name_lifetime(bool region)
     void *handle = NULL;
     ASSERT_EQ(NMO_OK, create_object(physics, &desc, &handle));
     ivp_body_t *body = handle;
-    ASSERT_NE(nmo_engine_object_name(f.engine, id), body->object->name);
-    ASSERT_STR_EQ("Original", body->object->name);
+    ASSERT_NE(nmo_engine_object_name(f.engine, id), nmo_ivp_legacy_object(body)->name);
+    ASSERT_STR_EQ("Original", nmo_ivp_legacy_object(body)->name);
 #ifdef NMO_HAS_CHECKPOINTS
     nmo_engine_checkpoint_t *root = NULL;
     if (region) {
@@ -231,7 +231,7 @@ static void check_name_lifetime(bool region)
 #endif
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
     ASSERT_STR_EQ("Renamed", nmo_engine_object_name(f.engine, id));
-    ASSERT_STR_EQ("Original", body->object->name);
+    ASSERT_STR_EQ("Original", nmo_ivp_legacy_object(body)->name);
 #ifdef NMO_HAS_CHECKPOINTS
     if (root) {
         float expected[16], actual[16];
@@ -242,10 +242,10 @@ static void check_name_lifetime(bool region)
         ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
         ASSERT_TRUE(nmo_engine_checkpoint_matches(f.engine, root));
         ASSERT_STR_EQ("Original", nmo_engine_object_name(f.engine, id));
-        ASSERT_STR_EQ("Original", physics->bodies[0]->object->name);
+        ASSERT_STR_EQ("Original", nmo_ivp_legacy_object(physics->bodies[0])->name);
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
         ASSERT_STR_EQ("Renamed", nmo_engine_object_name(f.engine, id));
-        ASSERT_STR_EQ("Original", physics->bodies[0]->object->name);
+        ASSERT_STR_EQ("Original", nmo_ivp_legacy_object(physics->bodies[0])->name);
         ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, id, actual));
         ASSERT_MEM_EQ(expected, actual, sizeof(actual));
         nmo_engine_checkpoint_destroy(root);
@@ -303,7 +303,7 @@ static bool run_balls(bool second_below, float out[2][16])
         desc = physical(rolling);
         ok = ok && create_object(p, &desc, &handles[2]) == NMO_OK;
         ok = ok && pool_used == 3 &&
-             (((ivp_body_t *)handles[2] < (ivp_body_t *)handles[1]) == second_below);
+             (((ivp_legacy_body_t *)handles[2] < (ivp_legacy_body_t *)handles[1]) == second_below);
     }
     use_body_pool = false;
     if (ok) {
@@ -346,7 +346,7 @@ static void trace_impulse_motion(const nmo_engine_event_t *event, void *user)
     impulse_execution_trace_t *trace = user;
     if (event->kind != NMO_ENGINE_EVENT_EXECUTE || event->behavior_id != trace->impulse ||
         trace->adapter->body_count != 1) return;
-    const ivp_core_t *core = ivp_object_get_core(trace->adapter->bodies[0]->object);
+    const ivp_core_t *core = ivp_object_get_core(nmo_ivp_legacy_object(trace->adapter->bodies[0]));
     trace->omega = core->rot_speed.k[2] + core->rot_speed_change.k[2];
 }
 
@@ -718,7 +718,7 @@ TEST(physics_ivp_order, queried_impulses_follow_the_core_before_and_after_reviva
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 135.0f));
         ASSERT_EQ(1u, probe->adapter.body_count);
-        ivp_object_t *physical = probe->adapter.bodies[0]->object;
+        ivp_object_t *physical = nmo_ivp_legacy_object(probe->adapter.bodies[0]);
         ASSERT_FALSE(ivp_object_is_frozen(physical));
         ASSERT_TRUE(ivp_object_disable_simulation(physical));
         probe->suppress_publication = with_pose;
@@ -1120,13 +1120,13 @@ TEST(physics_ivp_order, buoyancy_rejects_null_desc_and_coreless_phantom_without_
     ivp_body_t *body1 = handle1;
 
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, add_buoyancy(physics, handle1, NULL));
-    ASSERT_NOT_NULL(body1->object);
-    ASSERT_NULL(ivp_object_get_controller_phantom(body1->object));
+    ASSERT_NOT_NULL(nmo_ivp_legacy_object(body1));
+    ASSERT_NULL(ivp_object_get_controller_phantom(nmo_ivp_legacy_object(body1)));
     ASSERT_EQ(0u, physics->liquid_count);
 
     ivp_template_phantom_t tmpl;
     ivp_template_phantom_init(&tmpl);
-    ivp_controller_phantom_t *existing = ivp_object_convert_to_phantom(body1->object, &tmpl);
+    ivp_controller_phantom_t *existing = ivp_object_convert_to_phantom(nmo_ivp_legacy_object(body1), &tmpl);
     ASSERT_NOT_NULL(existing);
     ASSERT_NULL(ivp_controller_phantom_get_intruding_cores(existing));
 
@@ -1136,8 +1136,8 @@ TEST(physics_ivp_order, buoyancy_rejects_null_desc_and_coreless_phantom_without_
         .density = 998.0f,
     };
     ASSERT_EQ(NMO_ERR_INVALID_STATE, add_buoyancy(physics, handle1, &buoyancy_desc));
-    ASSERT_NOT_NULL(body1->object);
-    ASSERT_EQ(existing, ivp_object_get_controller_phantom(body1->object));
+    ASSERT_NOT_NULL(nmo_ivp_legacy_object(body1));
+    ASSERT_EQ(existing, ivp_object_get_controller_phantom(nmo_ivp_legacy_object(body1)));
     ASSERT_EQ(0u, physics->liquid_count);
 
     desc = physical(second_id);
@@ -1153,11 +1153,11 @@ TEST(physics_ivp_order, buoyancy_rejects_null_desc_and_coreless_phantom_without_
     ASSERT_EQ(0u, physics->liquid_count);
 #ifdef NMO_IVP_HAS_PHANTOM_ROLLBACK
     ASSERT_EQ(NMO_ERR_NOMEM, status);
-    ASSERT_NOT_NULL(body2->object);
-    ASSERT_NULL(ivp_object_get_controller_phantom(body2->object));
+    ASSERT_NOT_NULL(nmo_ivp_legacy_object(body2));
+    ASSERT_NULL(ivp_object_get_controller_phantom(nmo_ivp_legacy_object(body2)));
 #else
     ASSERT_EQ(NMO_ERR_CORRUPT, status);
-    ASSERT_NULL(body2->object);
+    ASSERT_NULL(nmo_ivp_legacy_object(body2));
 #endif
 
     nmo_physics_ivp_detach(physics);
