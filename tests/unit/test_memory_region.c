@@ -434,6 +434,20 @@ TEST(memory_region, sparse_capture_keeps_writes_across_bands_and_repeated_rollba
     ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, first));
     ASSERT_EQ(live[mib], 31);
     ASSERT_EQ(live[17 * mib], 17);
+    /* Discover a new page during rollback, then write it again without
+     * changing the private page count before the next capture. */
+    live[7 * mib] = 91;
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, first));
+    ASSERT_EQ(17, live[7 * mib]);
+    live[7 * mib] = 92;
+    nmo_region_image_t *third = nmo_memory_region_capture_relative(region, root);
+    ASSERT_NOT_NULL(third);
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, second));
+    ASSERT_EQ(0, memcmp(live, expected, size));
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, third));
+    ASSERT_EQ(92, live[7 * mib]);
+    ASSERT_TRUE(nmo_region_image_matches(region, third));
+    nmo_region_image_destroy(third);
     nmo_region_image_destroy(second);
     nmo_region_image_destroy(first);
     nmo_region_image_destroy(root);

@@ -23,7 +23,7 @@ enum {
     BAND_PAGES = 512,
     LEAF_PAGES = 4,
     CAPTURE_LEAF_PAGES = 16,
-    /* Smaller bands spread cold root probes across more lanes. */
+    /* Smaller bands spread exact root probes across more lanes. */
     ROOT_BAND_PAGES = 256,
     INDEX_PORTS = ROOT_BAND_PAGES,
     ROOT_LANES = 4,
@@ -38,6 +38,7 @@ typedef struct page_band {
     mach_vm_address_t shadow;
     mach_port_t entry, left[INDEX_PORTS];
     size_t private_pages;
+    bool indexed;
     uint16_t dirty[ROOT_BAND_PAGES];
 } page_band_t;
 
@@ -45,7 +46,7 @@ struct nmo_page_overlay {
     const unsigned char *root;
     size_t length, page, band_count, band_capacity, hot_count;
     page_band_t *bands;
-    size_t *slots; /* One-based index into packed_root and packed_live, zero for a cold page. */
+    size_t *slots; /* Membership in indexed roots, one-based packed slot otherwise. */
     unsigned char *packed_root, *packed_live;
     pid_t pid;
     bool parallel, counted, probing;
@@ -109,9 +110,11 @@ static nmo_page_overlay_t *create_overlay(const void *root, size_t length, size_
     o->slots = calloc(pages, sizeof(*o->slots));
     /* Darwin backs these address reservations on first touch. Published live
      * aliases keep their offsets as the working set grows. */
-    o->packed_root = reserve_packed(length);
-    o->packed_live = reserve_packed(length);
-    if (o->bands && o->slots && o->packed_root && o->packed_live) {
+    if (!o->probing) {
+        o->packed_root = reserve_packed(length);
+        o->packed_live = reserve_packed(length);
+    }
+    if (o->bands && o->slots && (o->probing || (o->packed_root && o->packed_live))) {
         o->counted = true;
         atomic_fetch_add_explicit(&g_active_overlays, 1u, memory_order_relaxed);
         return o;
@@ -240,7 +243,7 @@ static void remember_pages(void *context, size_t first, size_t pages, size_t cou
         b->dirty[b->private_pages++] = (uint16_t)j;
 }
 
-/* Until the first child, this non-purgeable shadow is never remapped or
+/* The indexed root shadow is non-purgeable and never remapped or
  * decommitted. Private pages only accumulate, even on same-value writes.
  * Count resident and compressed pages together. A decrease invalidates the
  * cache and sends the caller through the full-copy fallback. */
@@ -250,6 +253,7 @@ static bool refresh_root(page_band_t *b, size_t pages) {
         return false;
     if (count == b->private_pages)
         return true;
+    b->indexed = false;
     b->private_pages = 0;
     return visit_private_ranges(b, 1, 0, pages, count, 1, remember_pages, b);
 }
@@ -295,19 +299,21 @@ static void pack_page(nmo_page_overlay_t *o, const unsigned char *live, size_t p
     o->slots[page] = ++o->hot_count;
 }
 
-/* Only a capture pays to create packed aliases. The finer root index supplies
- * the exact pages, then its storage is reused for the wider child bands. */
-static bool pack_root(nmo_page_overlay_t *o, unsigned char *live) {
+/* The exact root index already tracks every private page, including writes
+ * that restored the old bytes. Keep the mapping and its Mach entries alive
+ * across siblings. In this mode slots are membership bits, not aliases. */
+static bool capture_root_pages(nmo_page_overlay_t *o) {
     for (size_t i = 0; i < o->band_count; ++i) {
         page_band_t *b = &o->bands[i];
+        size_t previous = b->private_pages;
         if (!refresh_root(b, band_size(o, i) / o->page))
             return false;
-        for (size_t j = 0; j < b->private_pages; ++j)
-            pack_page(o, live, i * ROOT_BAND_PAGES + b->dirty[j]);
-        release_band(o, i, b);
+        if (b->private_pages != previous || !b->indexed) {
+            for (size_t j = 0; j < b->private_pages; ++j)
+                o->slots[i * ROOT_BAND_PAGES + b->dirty[j]] = 1;
+            b->indexed = true;
+        }
     }
-    o->probing = false;
-    o->band_count = (o->length / o->page - 1) / BAND_PAGES + 1;
     return true;
 }
 
@@ -423,14 +429,8 @@ static bool replace_band(nmo_page_overlay_t *o, unsigned char *live, size_t i) {
 }
 
 static bool capture_pages(nmo_page_overlay_t *o, unsigned char *live) {
-    if (o->probing) {
-        if (!pack_root(o, live))
-            return false;
-        for (size_t i = 0; i < o->band_count; ++i)
-            if (!replace_band(o, live, i))
-                return false;
-        return true;
-    }
+    if (o->probing)
+        return capture_root_pages(o);
     for (size_t i = 0; i < o->band_count; ++i) {
         page_band_t *b = &o->bands[i];
         size_t size = band_size(o, i), first = i * BAND_PAGES, pages = size / o->page;
