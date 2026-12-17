@@ -174,3 +174,92 @@ bool run_add_active_scripts(nmo_cli_record_t *rec, const nmo_engine_t *engine)
     }
     return true;
 }
+
+#ifdef NMO_HAS_PHYSICS_IVP
+static bool run_control_ivp(yyjson_mut_doc *doc, yyjson_mut_val *root,
+                            const nmo_physics_ivp_t *physics, uint32_t mode)
+{
+    bool bits_mode = mode >= 2u;
+    yyjson_mut_val *rows = yyjson_mut_obj_add_arr(doc, root, bits_mode ? "ivp_bits" : "ivp");
+    if (rows == NULL) return false;
+    for (size_t i = 0; i < nmo_physics_ivp_body_count(physics); ++i) {
+        nmo_physics_ivp_body_state_t body;
+        if (!nmo_physics_ivp_body_state_at(physics, i, &body)) return false;
+        yyjson_mut_val *row = yyjson_mut_arr_add_arr(doc, rows);
+        if (!row || !yyjson_mut_arr_add_uint(doc, row, body.entity) ||
+            !yyjson_mut_arr_add_bool(doc, row, body.present) ||
+            !yyjson_mut_arr_add_uint(doc, row, body.movement) ||
+            !yyjson_mut_arr_add_bool(doc, row, body.fixed)) return false;
+        const double *vectors[] = {body.position, body.orientation, body.velocity, body.angular_velocity};
+        const size_t lengths[] = {3, 4, 3, 3};
+        for (size_t v = 0; v < 4; ++v) {
+            for (size_t k = 0; k < lengths[v]; ++k) {
+                if (bits_mode) {
+                    uint64_t bits = 0;
+                    memcpy(&bits, &vectors[v][k], sizeof(bits));
+                    if (!yyjson_mut_arr_add_uint(doc, row, bits)) return false;
+                } else {
+                    if (!yyjson_mut_arr_add_real(doc, row, vectors[v][k])) return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+static bool run_control_diag(yyjson_mut_doc *doc, yyjson_mut_val *root,
+                             const nmo_engine_t *engine, const nmo_physics_ivp_t *physics,
+                             const float *view)
+{
+    nmo_engine_diagnostic_summary_t eng;
+    nmo_physics_ivp_diagnostic_t ivp = {0};
+    if (!nmo_engine_diagnostic_summary(engine, &eng)) return false;
+    if (physics != NULL && !nmo_physics_ivp_diagnostic(physics, &ivp)) return false;
+    yyjson_mut_val *diag = yyjson_mut_obj_add_obj(doc, root, "diag");
+    if (diag == NULL) return false;
+    bool ok = yyjson_mut_obj_add_uint(doc, diag, "engine_time_bits", eng.time_bits) &&
+              yyjson_mut_obj_add_bool(doc, diag, "ivp_has_env", ivp.has_env) &&
+              yyjson_mut_obj_add_uint(doc, diag, "ivp_time_bits", ivp.time_bits) &&
+              yyjson_mut_obj_add_uint(doc, diag, "ivp_next_psi_time_bits", ivp.next_psi_time_bits) &&
+              yyjson_mut_obj_add_int(doc, diag, "ivp_movement_check_countdown",
+                                     ivp.movement_check_countdown) &&
+              yyjson_mut_obj_add_uint(doc, diag, "engine_random_state", eng.random_state) &&
+              yyjson_mut_obj_add_uint(doc, diag, "next_engine_id", eng.next_engine_id) &&
+              yyjson_mut_obj_add_uint(doc, diag, "live_objects", eng.live_object_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "pending_messages", eng.pending_message_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "pending_message_hash", eng.pending_message_hash) &&
+              yyjson_mut_obj_add_uint(doc, diag, "received_messages", eng.received_message_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "received_message_hash", eng.received_message_hash) &&
+              yyjson_mut_obj_add_uint(doc, diag, "delayed_links", eng.delayed_link_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "delayed_link_hash", eng.delayed_link_hash) &&
+              yyjson_mut_obj_add_uint(doc, diag, "waits", eng.wait_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "wait_hash", eng.wait_hash) &&
+              yyjson_mut_obj_add_uint(doc, diag, "active_scripts", eng.active_script_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "active_behaviors", eng.active_behavior_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "joint_count", eng.joint_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "ivp_joint_count", ivp.joint_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "liquid_count", ivp.liquid_count);
+    if (!ok) return false;
+    if (view != NULL) {
+        yyjson_mut_val *cam = yyjson_mut_obj_add_arr(doc, diag, "camera_matrix_bits");
+        if (cam == NULL) return false;
+        for (int k = 0; k < 16; ++k) {
+            uint32_t bits = 0;
+            memcpy(&bits, &view[k], sizeof(bits));
+            if (!yyjson_mut_arr_add_uint(doc, cam, bits)) return false;
+        }
+    } else if (!yyjson_mut_obj_add_null(doc, diag, "camera_matrix_bits")) {
+        return false;
+    }
+    return true;
+}
+
+bool run_report_ivp(yyjson_mut_doc *doc, yyjson_mut_val *root, yyjson_mut_val *gameplay,
+                    const run_gameplay_t *progress, const nmo_engine_t *engine,
+                    const nmo_physics_ivp_t *physics, const float *view, uint32_t mode)
+{
+    return yyjson_mut_obj_add_uint(doc, gameplay, "death_messages", progress->death_messages) &&
+           run_control_ivp(doc, root, physics, mode) &&
+           (mode < 2u || run_control_diag(doc, root, engine, physics, view));
+}
+#endif

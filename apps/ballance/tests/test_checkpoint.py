@@ -36,6 +36,16 @@ import ballance_benchmark_pool as benchmark_pool
 
 
 class CheckpointBaselineTests(unittest.TestCase):
+    def test_archived_header_counts_messages_and_live_comparison_checks_falls(self):
+        legacy = dict(frame=12, keys=0, ivp=[], gameplay=dict(deaths=2, checkpoints=0, finished=False))
+        live = dict(legacy, gameplay=dict(legacy['gameplay'], deaths=1, death_messages=2))
+        self.assertEqual(observation_digest(legacy), observation_digest(live))
+        wrong_count = dict(live, gameplay=dict(live['gameplay'], death_messages=1))
+        self.assertNotEqual(observation_digest(live), observation_digest(wrong_count))
+        wrong_falls = dict(live, gameplay=dict(live['gameplay'], deaths=2))
+        with self.assertRaisesRegex(ValueError, 'gameplay'):
+            compare_snapshots(wrong_falls, live)
+
     def test_inventory_measures_each_edge_before_its_first_capture(self):
         rows = []
         states = []

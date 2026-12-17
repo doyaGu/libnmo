@@ -6,6 +6,14 @@
 
 #include <stdio.h>
 
+#ifdef NMO_HAS_PHYSICS_IVP
+#include "engine/nmo_physics_ivp.h"
+
+bool run_report_ivp(yyjson_mut_doc *doc, yyjson_mut_val *root, yyjson_mut_val *gameplay,
+                    const run_gameplay_t *progress, const nmo_engine_t *engine,
+                    const nmo_physics_ivp_t *physics, const float *view, uint32_t mode);
+#endif
+
 /* Compare in bounded chunks so a caller can stream two runs through a pipe. */
 bool run_vm_frame(FILE *stream, bool record, const nmo_engine_t *engine);
 char *run_label_dup(const nmo_engine_t *engine, nmo_object_id_t id);

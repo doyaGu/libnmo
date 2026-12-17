@@ -118,6 +118,11 @@ def read_frames(source):
 
 
 def observation(snapshot):
+    """Encode the archived header, whose deaths column counts every message.
+
+    An older CLI exposed only this raw count. Newer builds also expose the
+    deduplicated fall count, compared separately in live gameplay snapshots.
+    """
     play = snapshot['gameplay']
     if 'ivp_bits' in snapshot:
         bodies = snapshot['ivp_bits']
@@ -129,7 +134,7 @@ def observation(snapshot):
         snapshot['frame'],
         snapshot['keys'],
         snapshot.get('ball', {}).get('id', 0),
-        play['deaths'],
+        play.get('death_messages', play['deaths']),
         play['checkpoints'],
         play['finished'],
         len(bodies),

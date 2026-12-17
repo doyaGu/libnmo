@@ -66,6 +66,7 @@ bool run_digest_state(const run_node_world_t *world, const nmo_physics_ivp_t *ph
     run_digest_word(&h, nmo_engine_frame(engine));
     run_digest_f64(&h, nmo_engine_time(engine));
     run_digest_word(&h, g->deaths);
+    run_digest_word(&h, g->death_messages);
     run_digest_word(&h, g->death_frame);
     run_digest_word(&h, g->checkpoints);
     run_digest_word(&h, g->checkpoint_frame);

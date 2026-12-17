@@ -56,6 +56,7 @@ typedef struct run_gameplay {
     bool pickup_overflow;
     uint64_t life_hit_step; /* post-step frame before the deferred Life_Up credit */
     uint64_t deaths;
+    uint64_t death_messages; /* raw deliveries counted in the original frame oracle */
     uint64_t death_frame;
     uint64_t checkpoints;      /* frames a "Checkpoint reached" was sent in */
     uint64_t checkpoint_frame; /* the last of them */
