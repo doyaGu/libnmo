@@ -17,18 +17,19 @@ static eng_shared_page_t *page_header(void *data)
     return (eng_shared_page_t *)((unsigned char *)data - offsetof(eng_shared_page_t, data));
 }
 
-static void *eng_shared_page_new(const void *data, size_t bytes)
+void *eng_shared_page_new(const void *data, size_t bytes)
 {
     if (bytes > SIZE_MAX - sizeof(eng_shared_page_t)) return NULL;
     nmo_allocator_t heap = nmo_allocator_default();
     eng_shared_page_t *p = nmo_alloc(&heap, sizeof(*p) + bytes, _Alignof(eng_shared_page_t));
     if (!p) return NULL;
     atomic_init(&p->refs, 1);
-    memcpy(p->data, data, bytes);
+    if (data) memcpy(p->data, data, bytes);
+    else memset(p->data, 0, bytes);
     return p->data;
 }
 
-static bool eng_shared_page_retain(void *data)
+bool eng_shared_page_retain(void *data)
 {
     eng_shared_page_t *p = page_header(data);
     uint32_t refs = atomic_load_explicit(&p->refs, memory_order_relaxed);
@@ -39,7 +40,7 @@ static bool eng_shared_page_retain(void *data)
     return true;
 }
 
-static void eng_shared_page_release(void *data)
+void eng_shared_page_release(void *data)
 {
     eng_shared_page_t *p = page_header(data);
     if (atomic_fetch_sub_explicit(&p->refs, 1, memory_order_acq_rel) == 1) {

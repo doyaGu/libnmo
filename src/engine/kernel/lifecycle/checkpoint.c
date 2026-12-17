@@ -34,7 +34,7 @@ typedef struct eng_checkpoint_bindings {
 /* This index belongs to one full local root. It is never sent to a worker. */
 typedef struct transfer_slot {
     const void *data;
-    uint32_t extent;
+    uint32_t extent, origin;
     bool binding, sample;
 } transfer_slot_t;
 
@@ -50,6 +50,8 @@ struct nmo_engine_checkpoint {
 #ifdef NMO_COW_ENABLED
     transfer_slot_t *slots;
     transfer_range_t *ranges;
+    unsigned char *origin;
+    size_t origin_size;
     uint32_t range_count, sample_count;
     uint32_t sample_slots[8];
     uint32_t slot_count;
@@ -402,6 +404,9 @@ nmo_engine_checkpoint_stats_t nmo_engine_checkpoint_stats(const nmo_engine_check
                 image->shares[i].desc->shared_stats(image->shares[i].data,
                                                     share_of(image->root, image->shares[i].desc), &stats);
         stats.handle_bytes = image->handle_bytes;
+#ifdef NMO_COW_ENABLED
+        if (image->origin) stats.handle_bytes += 64 + image->origin_size;
+#endif
     }
     return stats;
 }
@@ -443,7 +448,8 @@ bool nmo_engine_checkpoint_matches(nmo_engine_t *engine, const nmo_engine_checkp
  * Match the complete layout before accepting the selected changes. */
 enum { TRANSFER_FIELDS = 512, TRANSFER_LIMIT = 262144 };
 typedef struct transfer_record {
-    uint32_t ordinal, extent, offset, size, binding;
+    uint32_t ordinal, binding, origin;
+    uint16_t extent, offset, size;
 } transfer_record_t;
 
 struct nmo_engine_transfer {
@@ -452,6 +458,7 @@ struct nmo_engine_transfer {
     size_t bytes, count;
     const nmo_engine_transfer_codec_t *codec;
     void *dynamics;
+    unsigned char *origin;
     transfer_record_t records[];
 };
 
@@ -475,7 +482,8 @@ static void visit_field(eng_transfer_visitor_t *visitor, const void *data, size_
     transfer_schema_t *s = (transfer_schema_t *)visitor;
     /* Bound the unchanged interior retained between two distant writes
      * in a queue or mesh. The receiver indexes the same fixed extents. */
-    if (n > 512 && n < UINT32_MAX - 512 && data) {
+    if (n > UINT32_MAX - 512) { s->failed = true; return; }
+    if (n > 512 && data) {
         for (size_t at = 0; at < n && !s->failed; at += 512)
             visit_field(visitor, (const unsigned char *)data + at, n - at < 512 ? n - at : 512);
         return;
@@ -487,7 +495,7 @@ static void visit_field(eng_transfer_visitor_t *visitor, const void *data, size_
     if (s->index) {
         if (s->index->slots) {
             if (id > s->index->slot_count) s->failed = true;
-            else s->index->slots[id - 1] = (transfer_slot_t){data, (uint32_t)n, s->binding, s->sample};
+            else s->index->slots[id - 1] = (transfer_slot_t){data, (uint32_t)n, 0, s->binding, s->sample};
         }
         return;
     }
@@ -519,7 +527,7 @@ static void visit_field(eng_transfer_visitor_t *visitor, const void *data, size_
     }
     s->samples[s->count] = s->sample;
     s->fields[s->count] = (nmo_region_field_t){(unsigned char *)data + start, n, base};
-    s->records[s->count++] = (transfer_record_t){id, extent, start, (uint32_t)n, s->binding};
+    s->records[s->count++] = (transfer_record_t){id, s->binding, 0, (uint16_t)extent, (uint16_t)start, (uint16_t)n};
     s->bytes += n;
 }
 
@@ -705,6 +713,22 @@ static bool index_ranges(nmo_engine_checkpoint_t *image)
         if (image->ranges[i].start - prev->start < image->slots[prev->ordinal - 1].extent)
             return false;
     }
+    /* Only declared value bytes go into the shared baseline. Opaque
+     * bindings stay local. No foreign region or allocator is retained. */
+    for (uint32_t i = 0; i < image->range_count; ++i) {
+        transfer_slot_t *slot = &image->slots[image->ranges[i].ordinal - 1];
+        if (slot->binding || slot->sample) continue;
+        slot->origin = (uint32_t)image->origin_size;
+        image->origin_size += slot->extent;
+    }
+    image->origin = eng_shared_page_new(NULL, image->origin_size);
+    if (image->origin) {
+        for (uint32_t i = 0; i < image->range_count; ++i) {
+            const transfer_slot_t *slot = &image->slots[image->ranges[i].ordinal - 1];
+            if (!slot->binding && !slot->sample)
+                memcpy(image->origin + slot->origin, slot->data, slot->extent);
+        }
+    }
     return true;
 }
 
@@ -802,6 +826,7 @@ static bool resolve_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t *root,
 
 void nmo_engine_transfer_release(nmo_engine_transfer_t *t) {
     if (!t) return;
+    if (t->origin) eng_shared_page_release(t->origin);
     if (t->dynamics) t->codec->release(t->dynamics);
     nmo_allocator_t heap = nmo_allocator_default();
     nmo_free(&heap, t);
@@ -841,10 +866,14 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(nmo_engine_t *e,
         qsort(sorted, s.count, sizeof(*sorted), field_order);
         if (!nmo_region_project_fields(e->runtime_region, child->engine, sorted, s.count)) return NULL;
     }
-    size_t total = sizeof(nmo_engine_transfer_t) + s.count * sizeof(transfer_record_t) + 2 * s.bytes;
+    size_t total = sizeof(nmo_engine_transfer_t) + s.count * sizeof(transfer_record_t) + s.bytes * (root->origin ? 1 : 2);
     nmo_allocator_t heap = nmo_allocator_default();
     nmo_engine_transfer_t *t = nmo_alloc_zeroed_array(&heap, 1, total, _Alignof(nmo_engine_transfer_t));
     if (!t) return NULL;
+    if (root->origin) {
+        if (!eng_shared_page_retain(root->origin)) goto fail;
+        t->origin = root->origin;
+    }
     t->lineage = lineage;
     t->layout = s.layout;
     t->bytes = s.bytes;
@@ -866,8 +895,10 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved(nmo_engine_t *e,
             if (before && handle) goto fail;
             t->records[i].binding = UINT32_MAX;
         } else {
-            memcpy(data + pos, fields[i].before, fields[i].size);
-            memcpy(data + s.bytes + pos, fields[i].data, fields[i].size);
+            transfer_record_t *rec = &t->records[i];
+            if (t->origin) rec->origin = root->slots[rec->ordinal - 1].origin + rec->offset;
+            else memcpy(data + s.bytes + pos, fields[i].before, fields[i].size);
+            memcpy(data + pos, fields[i].data, fields[i].size);
         }
         pos += fields[i].size;
     }
@@ -928,7 +959,8 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
             if (!t->dynamics || root->inline_provider.ops != t->codec->ops ||
                 (*(void **)fields[i].data != NULL) != (key == UINT32_MAX)) return false;
         } else if (!s.samples[i] &&
-            memcmp(fields[i].data, data + pos, fields[i].size)) return false;
+            memcmp(fields[i].data, t->origin ? t->origin + t->records[i].origin :
+                   data + t->bytes + pos, fields[i].size)) return false;
         pos += fields[i].size;
     }
     eng_checkpoint_bindings_t b;
@@ -947,6 +979,7 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
     release_bindings(e->host_allocator, &b);
     if (!ok) return false;
     /* All remaining writes are infallible, after root and provider validation. */
+    pos = 0;
     for (size_t i = 0; i < s.count; ++i) {
         if (t->records[i].binding) *(void **)fields[i].data = s.resolved[i];
         else memcpy(fields[i].data, data + pos, fields[i].size);
@@ -1108,6 +1141,7 @@ void nmo_engine_checkpoint_destroy(nmo_engine_checkpoint_t *image) {
             providers[i].ops->destroy(providers[i].image);
     }
 #ifdef NMO_COW_ENABLED
+    if (image->origin) eng_shared_page_release(image->origin);
     nmo_free(&image->allocator, image->ranges);
     nmo_free(&image->allocator, image->slots);
 #endif

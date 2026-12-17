@@ -48,6 +48,12 @@ bool eng_paged_reserve(nmo_engine_t *engine, eng_paged_table_t *tbl, size_t coun
 void eng_paged_destroy(nmo_engine_t *engine, eng_paged_table_t *tbl);
 
 #ifdef NMO_COW_ENABLED
+/* Data starts after an isolated cache-line refcount. A NULL source creates
+ * zeroed private bytes. Publish only after initialization is complete. */
+void *eng_shared_page_new(const void *data, size_t bytes);
+bool eng_shared_page_retain(void *data);
+void eng_shared_page_release(void *data);
+
 /* Zero-initialized destinations. On failure clear partial captures with
  * eng_page_image_clear and partial forks with eng_paged_destroy. */
 void eng_page_image_clear(eng_paged_table_t *t);
