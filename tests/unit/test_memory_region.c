@@ -110,29 +110,29 @@ TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compression_fallb
     enum { LIMIT = 40 * 1024 };
     unsigned char base[LIMIT + 1] = {0}, target[sizeof(base)], rebuilt[sizeof(base)];
     nmo_checkpoint_buffer_t raw = {0}, compressed = {0};
-    nmo_region_patch_t small = {0}, large = {0};
+    nmo_region_patch_t raw_patch = {0}, compressed_patch = {0};
     memset(target, 17, sizeof(target));
     ASSERT_TRUE(nmo_region_patch_encode_with_scratch(
-        &small, base, sizeof(base), target, LIMIT, NULL, 0, 0, NMO_PATCH_PREFER_RAW,
+        &raw_patch, base, sizeof(base), target, LIMIT, NULL, 0, 0, NMO_PATCH_PREFER_RAW,
         &raw, &compressed));
-    ASSERT_EQ(NMO_REGION_PATCH_RAW, small.encoding);
-    ASSERT_EQ(LIMIT, small.stored_size);
+    ASSERT_EQ(NMO_REGION_PATCH_RAW, raw_patch.encoding);
+    ASSERT_EQ(LIMIT, raw_patch.stored_size);
     ASSERT_NULL(compressed.data);
 
     memset(target, 29, sizeof(target));
     ASSERT_TRUE(nmo_region_patch_encode_with_scratch(
-        &large, base, sizeof(base), target, sizeof(target), NULL, 0, 0, NMO_PATCH_PREFER_RAW,
+        &compressed_patch, base, sizeof(base), target, sizeof(target), NULL, 0, 0, NMO_PATCH_PREFER_RAW,
         &raw, &compressed));
-    ASSERT_EQ(NMO_REGION_PATCH_LZ4, large.encoding);
-    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&large, sizeof(base), sizeof(target), &raw));
-    nmo_region_patch_apply(&large, &raw, rebuilt, sizeof(target));
+    ASSERT_EQ(NMO_REGION_PATCH_LZ4, compressed_patch.encoding);
+    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&compressed_patch, sizeof(base), sizeof(target), &raw));
+    nmo_region_patch_apply(&compressed_patch, &raw, rebuilt, sizeof(target));
     ASSERT_EQ(0, memcmp(rebuilt, target, sizeof(target)));
-    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&small, sizeof(base), LIMIT, &raw));
-    nmo_region_patch_apply(&small, &raw, rebuilt, LIMIT);
+    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&raw_patch, sizeof(base), LIMIT, &raw));
+    nmo_region_patch_apply(&raw_patch, &raw, rebuilt, LIMIT);
     memset(target, 17, LIMIT);
     ASSERT_EQ(0, memcmp(rebuilt, target, sizeof(target)));
-    nmo_region_patch_free(&large);
-    nmo_region_patch_free(&small);
+    nmo_region_patch_free(&compressed_patch);
+    nmo_region_patch_free(&raw_patch);
     free(raw.data);
     free(compressed.data);
 }
