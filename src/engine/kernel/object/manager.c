@@ -361,7 +361,11 @@ static nmo_status_t add_manager_entry(nmo_engine_t *engine, const eng_manager_de
     }
     if (active && native) insert_native_manager(engine, index);
     rebuild_manager_schedules(engine);
-    if (active && desc->init != NULL) desc->init(engine, state);
+    if (active && desc->init != NULL) {
+        eng_enter_callback_scope(engine);
+        desc->init(engine, state);
+        eng_leave_callback_scope(engine);
+    }
     if (out_state != NULL) *out_state = state;
     if (out_slot != NULL) *out_slot = slot;
     return active ? NMO_OK : NMO_ERR_ALREADY_EXISTS;

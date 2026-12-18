@@ -554,7 +554,47 @@ TEST(engine_export_manager, legacy_and_invalid_time_limits_preserve_current_sett
     check_loaded_time_limits(true);
 }
 
+#ifdef NMO_HAS_CHECKPOINTS
+static nmo_engine_checkpoint_t *init_root;
+static nmo_status_t init_capture_status, init_restore_status;
+
+static void try_checkpoint_in_init(nmo_engine_t *e, void *state)
+{
+    nmo_engine_checkpoint_t *image = NULL;
+    init_capture_status = nmo_engine_checkpoint_capture(e, 0, &image);
+    nmo_engine_checkpoint_destroy(image);
+    init_restore_status = nmo_engine_checkpoint_restore(e, init_root);
+    (void)state;
+}
+
+TEST(engine_export_manager, registration_is_not_a_checkpoint_boundary)
+{
+    static const nmo_engine_manager_desc_t desc = {
+        .name = "Register", .state_size = sizeof(int), .init = try_checkpoint_in_init
+    };
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &init_root));
+    void *state = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &desc, NULL, &state));
+    bool registered = state && state == nmo_engine_manager_state(f.engine, &desc);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, init_root));
+    nmo_engine_checkpoint_destroy(init_root);
+    init_root = NULL;
+    fixture_end(&f);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, init_capture_status);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, init_restore_status);
+    ASSERT_TRUE(registered);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_HAS_CHECKPOINTS
+    REGISTER_TEST(engine_export_manager, registration_is_not_a_checkpoint_boundary);
+#endif
     REGISTER_TEST(engine_export_manager, manager_save_data_behaviormanager_custom_sdk_and_no_save_hooks);
     REGISTER_TEST(engine_export_manager, review_regressions_begin_mgr_chunk_level_scene_dedup_and_objarray_ic);
     REGISTER_TEST(engine_export_manager, malformed_attribute_categories_abort_export);
