@@ -108,6 +108,28 @@ static int compress_physics_lines(const unsigned char *src, size_t size,
     return (int)(out + tail - dst);
 }
 
+/* Tracked pages include writes that returned to the root value. Test a
+ * group of lines for equality without locating the first differing byte. */
+static inline size_t first_candidate_line(const unsigned char *a, const unsigned char *b) {
+#ifdef NMO_PATCH_NEON
+    enum { GROUP_BYTES = 8 * LINE };
+    for (size_t i = 0; i < TILE; i += GROUP_BYTES) {
+        uint8x16_t d0 = vdupq_n_u8(0), d1 = d0, d2 = d0, d3 = d0;
+        for (size_t j = i; j < i + GROUP_BYTES; j += LINE) {
+            d0 = vorrq_u8(d0, veorq_u8(vld1q_u8(a + j), vld1q_u8(b + j)));
+            d1 = vorrq_u8(d1, veorq_u8(vld1q_u8(a + j + 16), vld1q_u8(b + j + 16)));
+            d2 = vorrq_u8(d2, veorq_u8(vld1q_u8(a + j + 32), vld1q_u8(b + j + 32)));
+            d3 = vorrq_u8(d3, veorq_u8(vld1q_u8(a + j + 48), vld1q_u8(b + j + 48)));
+        }
+        uint8x16_t diff = vorrq_u8(vorrq_u8(d0, d1), vorrq_u8(d2, d3));
+        if (vmaxvq_u32(vreinterpretq_u32_u8(diff))) return i / LINE;
+    }
+    return TILE / LINE;
+#else
+    return memcmp(a, b, TILE) ? 0 : TILE / LINE;
+#endif
+}
+
 static size_t span_at(size_t size, size_t offset, size_t limit) {
     if (offset >= size)
         return 0;
@@ -287,16 +309,17 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
         }
         size_t n = span_at(size, pos, TILE);
         bool full_shared = pos + TILE <= base_size && n == TILE;
-        if (!full_shared || memcmp(base + pos, target + pos, TILE)) {
+        size_t first = full_shared ? first_candidate_line(base + pos, target + pos) : 0;
+        if (first < TILE / LINE) {
             bool directory = policy == NMO_PATCH_DIRECTORY;
             if (!directory && !ensure_buffer(raw_buf, used + n))
                 goto done;
             unsigned char *dst = directory ? NULL : raw_buf->data + used;
             uint64_t lines = 0;
             if (full_shared) {
-                const unsigned char *b = base + pos;
-                const unsigned char *t = target + pos;
-                for (size_t line = 0; line < 64; ++line, b += LINE, t += LINE) {
+                const unsigned char *b = base + pos + first * LINE;
+                const unsigned char *t = target + pos + first * LINE;
+                for (size_t line = first; line < TILE / LINE; ++line, b += LINE, t += LINE) {
 #ifdef NMO_PATCH_NEON
                     uint8x16_t t0 = vld1q_u8(t);
                     uint8x16_t t1 = vld1q_u8(t + 16);
