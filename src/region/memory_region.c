@@ -33,7 +33,7 @@ struct nmo_region_image {
     size_t size;
     const nmo_region_image_t *root; /* retained by the engine checkpoint */
     nmo_region_patch_t patch;
-    bool projection;
+    bool projection, tracked;
     size_t mapped;
     unsigned char *bytes;
 };
@@ -390,6 +390,7 @@ bool nmo_region_project_fields(const nmo_memory_region_t *r, const nmo_region_im
 void nmo_region_image_track_root(nmo_region_image_t *root) {
     nmo_memory_region_t *r = root->owner;
     nmo_platform_track_root_pages(&r->overlay, r->base, root->bytes, root->size, r->page);
+    root->tracked = r->overlay != NULL;
 }
 
 bool nmo_region_image_belongs(const nmo_region_image_t *image, const nmo_memory_region_t *region) {
@@ -481,13 +482,22 @@ void nmo_memory_region_commit(nmo_memory_region_t *r, const nmo_region_image_t *
                               const nmo_region_image_t *source) {
     const nmo_region_image_t *base = image->root ? image->root : image;
     size_t shared = image->size < base->size ? image->size : base->size;
-    /* Undo only consults the source masks. Directory-only projections
-     * are valid sources at a saved boundary, never destinations. */
-    if (source && (source == base || source->root == base)) {
+    /* After compaction the current state can be an exact saved child
+     * while the overlay still belonged to its retired original image.
+     * Re-arm before taking the mask-only path, even at a saved boundary. */
+    if (!r->overlay && base->tracked) {
+        nmo_platform_copy_pages(r->base, base->bytes, base->size, r->page);
+        nmo_platform_track_root_pages(&r->overlay, r->base, base->bytes, base->size, r->page);
+    } else if (source && (source == base || source->root == base)) {
+        /* Directory-only projections are sources, never destinations. */
         nmo_region_patch_undo(&source->patch, source->size, &image->patch, base->bytes,
                               base->size, r->base, image->size);
     } else {
-        nmo_platform_restore_pages(&r->overlay, r->base, base->bytes, shared, r->page);
+        /* A shorter child must not resize the tracked overlay. Root bytes
+         * are committed for this region's lifetime. The restored header
+         * sets the watermark and any later extension is zero-initialized. */
+        size_t length = base->tracked ? base->size : shared;
+        nmo_platform_restore_pages(&r->overlay, r->base, base->bytes, length, r->page);
     }
     /* prepare verified that the patch covers every byte above the root. */
     nmo_region_patch_apply(&image->patch, &r->engine_buffer, r->base, image->size);

@@ -603,6 +603,48 @@ TEST(memory_region, first_child_and_sparse_dirty_groups_restore_every_byte) {
     free(expected);
 }
 
+TEST(memory_region, shorter_child_can_regrow_after_switching_tracked_roots) {
+    const size_t mib = 1024 * 1024;
+    nmo_memory_region_t *r = nmo_memory_region_create(5 * mib);
+    ASSERT_NOT_NULL(r);
+    nmo_allocator_t *a = nmo_memory_region_get_allocator(r);
+    unsigned char *head = nmo_alloc(a, 2 * mib, 64);
+    ASSERT_NOT_NULL(head);
+    head[0] = 17;
+    nmo_region_image_t *initial = nmo_region_image_create(r);
+    ASSERT_NOT_NULL(initial);
+    size_t top = nmo_memory_region_used(r);
+    nmo_region_image_track_root(initial);
+    unsigned char *tail = nmo_alloc(a, mib, 64);
+    ASSERT_NOT_NULL(tail);
+    tail[mib - 1] = 42;
+    nmo_region_image_t *base = nmo_region_image_create(r);
+    ASSERT_NOT_NULL(base);
+    nmo_region_image_track_root(base);
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(r, initial));
+    nmo_region_image_destroy(initial);
+    nmo_region_image_t *child = nmo_memory_region_capture_relative(r, base);
+    ASSERT_NOT_NULL(child);
+    ASSERT_EQ(NMO_OK, nmo_memory_region_prepare(r, base));
+    nmo_memory_region_commit(r, base, child);
+    ASSERT_TRUE(nmo_region_image_matches(r, base));
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(r, child));
+        ASSERT_EQ(top, nmo_memory_region_used(r));
+        ASSERT_TRUE(nmo_alloc(a, mib, 64) == tail);
+        ASSERT_EQ(0, tail[mib - 1]);
+        head[mib] = 23;
+        tail[mib - 1] = 9;
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(r, base));
+        ASSERT_TRUE(nmo_region_image_matches(r, base));
+        ASSERT_EQ(0, head[mib]);
+        ASSERT_EQ(42, tail[mib - 1]);
+    }
+    nmo_region_image_destroy(child);
+    nmo_region_image_destroy(base);
+    nmo_memory_region_destroy(r);
+}
+
 TEST(memory_region, tracking_a_small_root_releases_the_previous_overlay) {
     const size_t mib = 1024 * 1024;
     nmo_memory_region_t *region = nmo_memory_region_create(4 * mib);
@@ -660,6 +702,7 @@ REGISTER_TEST(memory_region, restores_allocations_and_free_list);
 REGISTER_TEST(memory_region, root_probes_learn_late_writes_before_first_child);
 REGISTER_TEST(memory_region, first_child_and_sparse_dirty_groups_restore_every_byte);
 REGISTER_TEST(memory_region, tracking_a_small_root_releases_the_previous_overlay);
+REGISTER_TEST(memory_region, shorter_child_can_regrow_after_switching_tracked_roots);
 REGISTER_TEST(memory_region, patch_handles_empty_images_and_rejects_corrupt_payloads);
 REGISTER_TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compression_fallback);
 REGISTER_TEST(memory_region, physics_word_matches_survive_partial_tails_and_window_wrap);
