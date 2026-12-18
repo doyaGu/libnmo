@@ -668,7 +668,7 @@ static void compare_scalar_exit(bool shared)
             eng_set_node_active(e, eng_map_get(&e->node_map, pair[i].script_id), true);
             eng_set_node_active(e, eng_map_get(&e->node_map, graph), true);
             eng_set_node_active(e, eng_map_get(&e->node_map, producer), true);
-            ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16 + t));
+            ASSERT_EQ(NMO_OK, nmo_engine_step(e, (float)(16 + t)));
             ASSERT_TRUE(nmo_engine_vm_frame(e, &frames[i]));
         }
         ASSERT_EQ(frames[0].size, frames[1].size);

@@ -1218,7 +1218,7 @@ TEST(engine_operations, vm_order_feedback_short_circuit_and_repeated_demand)
         ASSERT_TRUE(identity_of(f, twice, CKPGUID_INT, f->script_in) != 0);
     }
     vm_compare_readers(pair);
-    int32_t result;
+    int32_t result = -1;
     read_value(pair, accumulator, &result, sizeof(result));
     ASSERT_EQ(2, result);
     fixture_end(pair);
@@ -1244,8 +1244,8 @@ TEST(engine_operations, vm_float_word_equality_includes_nan_payload_and_zero_sig
     }
     vm_compare_readers(pair);
     for (int j = 0; j < 6; ++j) {
-        uint32_t result;
-        read_value(pair, results[j], &result, 4);
+        uint32_t result = UINT32_MAX;
+        read_value(pair, results[j], &result, sizeof(result));
         ASSERT_EQ((uint32_t)((j / 2 == 1) != (j % 2 != 0)), result);
     }
     fixture_end(pair);

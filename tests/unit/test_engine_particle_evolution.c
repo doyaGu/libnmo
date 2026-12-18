@@ -145,11 +145,12 @@ TEST(engine_particle_evolution, compact_multiple_holes_without_overwriting_unrea
     float lo[4] = {20, 20, 20, 20}, hi[4] = {-20, -20, -20, -20};
     ASSERT_EQ(0u, eng_particle_integrate_size_color(NULL, 0, 1, lo, hi));
     for (int i = 0; i < 6; ++i) {
+        const float value = (float)i;
         items[i] = (eng_particle_t){
-            .life = i == 1 || i == 4 || i == 5 ? 2 : 0,
-            .pos = {i, 0, 0}, .dir = {1, 0, 0}, .size = 1, .dsize = i,
-            .dcolor = {0.25f}, .frame = i, .frame_time = i, .dframe_time = -i,
-            .bounce = i, .weight = i, .surface = i,
+            .life = i == 1 || i == 4 || i == 5 ? 2.0f : 0.0f,
+            .pos = {value, 0, 0}, .dir = {1, 0, 0}, .size = 1, .dsize = value,
+            .dcolor = {0.25f}, .frame = i, .frame_time = value, .dframe_time = (float)-i,
+            .bounce = value, .weight = value, .surface = value,
         };
     }
     eng_particle_t expected[] = {items[1], items[4], items[5]};
@@ -201,8 +202,8 @@ TEST(engine_particle_evolution, cohort_clipping_retirement_and_scalar_fallback)
     for (int i = 0; i < 23; ++i) {
         items[i] = (eng_particle_t){
             .pos = {-0.0f, i * 0.125f, 3}, .dir = {0, i * -0.1f, 0.13f}, .angle = 1, .dangle = -0.3f,
-            .size = i, .life = i < 4 ? 9.25f : 64, .dsize = 0.3f, .dcolor = {0.02f, 0, 0.3f, -0.05f},
-            .color = {0.5f, -0.0f, 0.25f, 1}, .frame = i, .weight = i, .bounce = -i,
+            .size = (float)i, .life = i < 4 ? 9.25f : 64, .dsize = 0.3f, .dcolor = {0.02f, 0, 0.3f, -0.05f},
+            .color = {0.5f, -0.0f, 0.25f, 1}, .frame = i, .weight = (float)i, .bounce = (float)-i,
         };
     }
     uint32_t nan = 0x7fc00123u;
@@ -286,9 +287,9 @@ TEST(engine_particle_evolution, batch_matches_ordered_single_steps)
         for (int j = 0; j < 18; ++j) {
             batch[j] = (eng_particle_t){
                 .life = j == split ? 0.25f : j == 15 ? 0 : 1.5f,
-                .pos = {j ? 0.0f : -0.0f, j, -j}, .dir = {0, -2, 3},
+                .pos = {j ? 0.0f : -0.0f, (float)j, (float)-j}, .dir = {0, -2, 3},
                 .color = {0, 0.5f, 1, 0}, .dcolor = {-1, 0.25f, 2, 1},
-                .dsize = 0.25f, .frame = j, .dangle = 1, .bounce = j
+                .dsize = 0.25f, .frame = j, .dangle = 1, .bounce = (float)j
             };
         }
         uint32_t nan = UINT32_C(0x7fc00042);

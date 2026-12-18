@@ -414,8 +414,8 @@ TEST(engine_vm, spring_reads_live_pins_and_honors_stop_after_resume)
             nmo_engine_t *e = pair[i].engine;
             float m[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 12,2,-3,1};
             ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(e, leader, m, false));
-            m[0] = step < 3 ? 2 : -1;
-            m[12] = step < 3 ? 1 : -2;
+            m[0] = step < 3 ? 2.0f : -1.0f;
+            m[12] = step < 3 ? 1.0f : -2.0f;
             ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(e, ref, m, false));
             if (step == 4) {
                 const float force = -0.25f;
