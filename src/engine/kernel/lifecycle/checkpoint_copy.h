@@ -66,9 +66,8 @@ static void find_append(nmo_engine_t *e, const nmo_engine_checkpoint_t *root, co
 }
 
 static const nmo_engine_checkpoint_t *copy_basis(nmo_engine_t *e, const nmo_engine_checkpoint_t *root,
-                                                 const copy_request_t *packet)
+                                                 const copy_request_t *packet, struct copy_cache *cache)
 {
-    struct copy_cache *cache = root->copy_cache;
     const eng_copy_recipe_t *recipe = packet ? &packet->recipe : &e->last_copy;
     if (!cache || !root->ranges || !root->topology_epoch || !recipe->count) return NULL;
     if (cache->index)

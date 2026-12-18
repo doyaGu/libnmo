@@ -908,7 +908,80 @@ TEST(engine_narratives, launch_scene_resets_the_level_scene_and_objects_leave_it
     fixture_end(&f);
 }
 
+#ifdef NMO_COW_ENABLED
+static void *capture_copy_tag(void *provider, const void *base, const void *child,
+                              uint64_t lineage, size_t *bytes)
+{
+    (void)base;
+    (void)child;
+    (void)lineage;
+    *bytes = 0;
+    return provider;
+}
+
+static bool accept_copy_tag(void *provider, uint64_t lineage, const void *packet)
+{
+    (void)provider;
+    (void)packet;
+    return lineage == 32;
+}
+
+TEST(engine_narratives, rejected_copy_keeps_root_available_for_another_layout)
+{
+    nmo_engine_transfer_t *packets[2] = {NULL, NULL};
+    const nmo_engine_transfer_codec_t codec = {
+        .ops = fixture_checkpoint_ops(), .capture = capture_copy_tag,
+        .apply = accept_copy_tag, .release = fixture_ckpt_destroy
+    };
+    for (int pass = 0; pass < 3; ++pass) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t ids[2];
+        ids[0] = fixture_create(&f, NMO_CID_2DENTITY, "A");
+        ids[1] = fixture_create(&f, NMO_CID_2DENTITY, "B");
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        f.region_capacity = 8u * 1024u * 1024u;
+        fixture_commit(&f, NULL);
+        fixture_attach_stub_checkpoint_provider(&f);
+        nmo_engine_t *e = f.engine;
+        ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+        nmo_engine_checkpoint_t *root = NULL;
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
+        if (pass < 2) {
+            nmo_engine_transfer_begin(e);
+            nmo_object_id_t copy = 0;
+            ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(e, &ids[pass], 1, false, &copy));
+            size_t bytes = 0;
+            nmo_engine_checkpoint_stats_t stats;
+            packets[pass] = nmo_engine_transfer_publish(e, root, 31u + pass, &codec,
+                                                        &bytes, NULL, &stats, NULL);
+            ASSERT_NOT_NULL(packets[pass]);
+        } else {
+            size_t used = nmo_memory_region_used(e->runtime_region);
+            size_t bytes = nmo_engine_checkpoint_stats(root).engine_bytes;
+            ASSERT_FALSE(nmo_engine_transfer_apply(e, root, 31, packets[0]));
+            ASSERT_TRUE(nmo_engine_checkpoint_matches(e, root));
+            ASSERT_EQ(used, nmo_memory_region_used(e->runtime_region));
+            ASSERT_EQ(bytes, nmo_engine_checkpoint_stats(root).engine_bytes);
+            ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 32, packets[1]));
+            ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+            ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+            ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 32, packets[1]));
+        }
+        nmo_engine_checkpoint_destroy(root);
+        fixture_end(&f);
+    }
+    nmo_engine_transfer_release(packets[0]);
+    nmo_engine_transfer_release(packets[1]);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_COW_ENABLED
+    REGISTER_TEST(engine_narratives, rejected_copy_keeps_root_available_for_another_layout);
+#endif
 #ifdef NMO_COW_ENABLED
     REGISTER_TEST(engine_narratives, migrate_copied_entity_group_and_array_after_sender_exit);
 #endif

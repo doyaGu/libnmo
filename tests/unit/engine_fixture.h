@@ -473,9 +473,8 @@ static inline void fixture_ckpt_destroy(void *image)
     (void)image;
 }
 
-static inline void fixture_attach_stub_checkpoint_provider(engine_fixture_t *f)
+static inline const nmo_engine_checkpoint_provider_t *fixture_checkpoint_ops(void)
 {
-    static int stub_tag = 1;
     static const nmo_engine_checkpoint_provider_t ckpt_ops = {
         .ready = fixture_ckpt_ready,
         .capture = fixture_ckpt_capture,
@@ -488,11 +487,17 @@ static inline void fixture_attach_stub_checkpoint_provider(engine_fixture_t *f)
         .commit = fixture_ckpt_commit,
         .destroy = fixture_ckpt_destroy,
     };
+    return &ckpt_ops;
+}
+
+static inline void fixture_attach_stub_checkpoint_provider(engine_fixture_t *f)
+{
+    static int stub_tag = 1;
     const nmo_engine_physics_provider_t phys = {
         .user_data = &stub_tag,
     };
     ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_checkpoint_provider(
-                          f->engine, &phys, NULL, NULL, &ckpt_ops));
+                          f->engine, &phys, NULL, NULL, fixture_checkpoint_ops()));
 }
 #endif
 

@@ -249,7 +249,7 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
      * image path still validates all invariants after projection. */
     const nmo_engine_checkpoint_t *basis = root;
     if (project && topology && topology != root->topology_epoch)
-        basis = copy_basis(engine, root, NULL);
+        basis = copy_basis(engine, root, NULL, root->copy_cache);
     if (project && (!topology || !basis ||
                     nmo_memory_region_used(engine->runtime_region) != nmo_region_image_size(basis->engine))) {
         if (project->status)
@@ -1276,10 +1276,16 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
         root->type_version != t->types || root->operation_version != t->operations ||
         root->provider_count != (size_t)(t->dynamics != NULL)) return false;
     const nmo_engine_checkpoint_t *basis = root;
+    struct copy_cache pending = {0};
     if (t->copy) {
-        basis = copy_basis(e, root, t->copy);
-        if (!basis || nmo_memory_region_prepare(e->runtime_region, basis->engine) != NMO_OK)
+        /* A rejected packet must not claim the root's one layout slot. */
+        struct copy_cache *cache = root->copy_cache;
+        if (!cache) return false;
+        basis = copy_basis(e, root, t->copy, cache->index ? cache : &pending);
+        if (!basis || nmo_memory_region_prepare(e->runtime_region, basis->engine) != NMO_OK) {
+            nmo_engine_checkpoint_destroy(pending.index);
             return false;
+        }
         nmo_memory_region_commit(e->runtime_region, basis->engine, root->engine);
         eng_bump_vm_epoch(e);
         e->vm_host->region_generation = nmo_memory_region_restore_generation(e->runtime_region);
@@ -1288,6 +1294,9 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
     if (!ok && basis != root) {
         nmo_memory_region_commit(e->runtime_region, root->engine, NULL);
         reset_basis_epoch(e, root->topology_epoch);
+        nmo_engine_checkpoint_destroy(pending.index);
+    } else if (pending.index) {
+        *root->copy_cache = pending;
     }
     return ok;
 }
