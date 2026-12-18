@@ -33,37 +33,7 @@
 #include "object/nmo_object_repository.h"
 #include "format/nmo_object.h"
 #include "type/nmo_type_guids.h"
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#if defined(_WIN32)
-#include <direct.h>
-#else
-#include <sys/stat.h>
-#endif
-#if !defined(_WIN32)
-#include <sys/wait.h>
-#endif
-
-/*
- * On MinGW/MSYS, _popen uses cmd.exe which has path handling issues.
- * Use popen (which uses /bin/sh on MSYS) for reliable behavior.
- */
-#if defined(__MINGW32__) || defined(__MINGW64__)
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#elif defined(_WIN32)
-#define NMO_POPEN _popen
-#define NMO_PCLOSE _pclose
-#else
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#endif
-
-#ifndef NMO_CLI_PATH
-#define NMO_CLI_PATH "nmo"
-#endif
+#include "cli_test_helpers.h"
 
 #ifndef NMO_SOURCE_DIR
 #define NMO_SOURCE_DIR "."
@@ -72,66 +42,6 @@
 /* ============================================================================
  * Helpers
  * ============================================================================ */
-
-typedef struct cli_run_result {
-    char *output;
-    int exit_code;
-} cli_run_result_t;
-
-static int normalize_cli_exit_code(int status) {
-    if (status < 0) {
-        return status;
-    }
-#if !defined(_WIN32)
-    if (WIFEXITED(status)) {
-        return WEXITSTATUS(status);
-    }
-#endif
-    return status;
-}
-
-static cli_run_result_t run_cli_capture(const char *args) {
-    cli_run_result_t result;
-    result.output = NULL;
-    result.exit_code = -1;
-
-    char cmd[2048];
-    snprintf(cmd, sizeof(cmd), "%s %s 2>&1", NMO_CLI_PATH, args);
-
-    FILE *pipe = NMO_POPEN(cmd, "r");
-    if (!pipe) {
-        return result;
-    }
-
-    size_t cap = 4096;
-    size_t len = 0;
-    char *buf = (char *)malloc(cap);
-    if (!buf) {
-        result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-        return result;
-    }
-
-    char chunk[1024];
-    while (fgets(chunk, sizeof(chunk), pipe)) {
-        size_t clen = strlen(chunk);
-        if (len + clen + 1 > cap) {
-            cap *= 2;
-            char *nb = (char *)realloc(buf, cap);
-            if (!nb) {
-                free(buf);
-                result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-                return result;
-            }
-            buf = nb;
-        }
-        memcpy(buf + len, chunk, clen);
-        len += clen;
-    }
-    buf[len] = '\0';
-    result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-    result.output = buf;
-    return result;
-}
 
 static char *run_cli(const char *args) {
     cli_run_result_t result = run_cli_capture(args);
@@ -251,23 +161,6 @@ static yyjson_doc *run_cli_json(const char *args) {
     yyjson_doc *doc = yyjson_read(output, strlen(output), 0);
     free(output);
     return doc;
-}
-
-static int file_exists(const char *path) {
-    FILE *fp = fopen(path, "rb");
-    if (!fp) {
-        return 0;
-    }
-    fclose(fp);
-    return 1;
-}
-
-static void make_dir(const char *path) {
-#if defined(_WIN32)
-    _mkdir(path);
-#else
-    mkdir(path, 0777);
-#endif
 }
 
 static yyjson_val *json_envelope_data(yyjson_doc *doc) {

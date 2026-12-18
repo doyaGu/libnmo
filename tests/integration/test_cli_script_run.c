@@ -12,108 +12,12 @@
 #include "../../src/document/nmo_runtime_kernel.h"
 #include "../../src/document/document_internal.h"
 #include "yyjson.h"
+#include "cli_test_helpers.h"
 
 #include <errno.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #if !defined(_WIN32)
 #include <dirent.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
-#else
-#include <direct.h>
 #endif
-
-#if defined(__MINGW32__) || defined(__MINGW64__)
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#elif defined(_WIN32)
-#define NMO_POPEN _popen
-#define NMO_PCLOSE _pclose
-#else
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#endif
-
-#ifndef NMO_CLI_PATH
-#define NMO_CLI_PATH "nmo"
-#endif
-
-typedef struct cli_run_result {
-    char *output;
-    int exit_code;
-} cli_run_result_t;
-
-static int normalize_cli_exit_code(int status)
-{
-    if (status < 0) {
-        return status;
-    }
-#if !defined(_WIN32)
-    if (WIFEXITED(status)) {
-        return WEXITSTATUS(status);
-    }
-#endif
-    return status;
-}
-
-static cli_run_result_t run_cli_capture(const char *args)
-{
-    cli_run_result_t result = {0};
-    char cmd[4096];
-    snprintf(cmd, sizeof(cmd), "%s %s 2>&1", NMO_CLI_PATH, args);
-
-    FILE *pipe = NMO_POPEN(cmd, "r");
-    if (!pipe) {
-        result.exit_code = -1;
-        return result;
-    }
-
-    size_t cap = 4096;
-    size_t len = 0;
-    char *buffer = (char *)malloc(cap);
-    if (buffer == NULL) {
-        result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-        return result;
-    }
-
-    char chunk[1024];
-    while (fgets(chunk, sizeof(chunk), pipe) != NULL) {
-        size_t chunk_len = strlen(chunk);
-        if (len + chunk_len + 1 > cap) {
-            size_t new_cap = cap * 2;
-            while (new_cap < len + chunk_len + 1) {
-                new_cap *= 2;
-            }
-            char *new_buffer = (char *)realloc(buffer, new_cap);
-            if (new_buffer == NULL) {
-                free(buffer);
-                result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-                return result;
-            }
-            buffer = new_buffer;
-            cap = new_cap;
-        }
-        memcpy(buffer + len, chunk, chunk_len);
-        len += chunk_len;
-    }
-
-    buffer[len] = '\0';
-    result.output = buffer;
-    result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-    return result;
-}
-
-static int file_exists(const char *path)
-{
-    FILE *fp = fopen(path, "rb");
-    if (fp == NULL) {
-        return 0;
-    }
-    fclose(fp);
-    return 1;
-}
 
 static void remove_if_exists(const char *path)
 {
@@ -136,36 +40,6 @@ static int build_repo_fixture_path(const char *relative_path,
     snprintf(buffer, buffer_size, "%.*s%s",
              (int)(tests_dir - source_path), source_path, relative_path);
     return 1;
-}
-
-static const char *get_string_field(yyjson_val *obj, const char *key)
-{
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return yyjson_get_str(val);
-}
-
-static yyjson_val *get_object_field(yyjson_val *obj, const char *key)
-{
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return (val && yyjson_is_obj(val)) ? val : NULL;
-}
-
-static yyjson_val *get_array_field(yyjson_val *obj, const char *key)
-{
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return (val && yyjson_is_arr(val)) ? val : NULL;
-}
-
-static uint64_t get_uint_field(yyjson_val *obj, const char *key)
-{
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return (val && yyjson_is_uint(val)) ? yyjson_get_uint(val) : 0u;
-}
-
-static bool get_bool_field(yyjson_val *obj, const char *key)
-{
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return val && yyjson_is_bool(val) && yyjson_get_bool(val);
 }
 
 static bool array_contains_object_id(yyjson_val *arr, uint64_t object_id)
@@ -250,19 +124,6 @@ static yyjson_val *find_array_object_by_name(yyjson_val *arr, const char *name)
     }
 
     return NULL;
-}
-
-static void assert_validate_ok(const char *path)
-{
-    char args[1024];
-    cli_run_result_t result = {0};
-
-    snprintf(args, sizeof(args), "validate all \"%s\"", path);
-    result = run_cli_capture(args);
-    ASSERT_NOT_NULL(result.output);
-    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
-    ASSERT_STR_CONTAINS(result.output, "Result: VALID");
-    free(result.output);
 }
 
 static void load_root_behavior_counts(const char *path,

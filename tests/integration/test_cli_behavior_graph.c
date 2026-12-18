@@ -21,29 +21,7 @@
 #include "object/nmo_context.h"
 #include "../../src/document/document_internal.h"
 #include "yyjson.h"
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdint.h>
-#include <string.h>
-#if !defined(_WIN32)
-#include <sys/wait.h>
-#endif
-
-#if defined(__MINGW32__) || defined(__MINGW64__)
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#elif defined(_WIN32)
-#define NMO_POPEN _popen
-#define NMO_PCLOSE _pclose
-#else
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#endif
-
-#ifndef NMO_CLI_PATH
-#define NMO_CLI_PATH "nmo"
-#endif
+#include "cli_test_helpers.h"
 
 #define NMO_INTERFACE_EDIT_FIXTURE NMO_TEST_DATA_FILE("BBSamples/Collisions/Prevent Collision.cmo")
 #define NMO_INTERFACE_EDIT_TARGET_ID 253u
@@ -52,71 +30,6 @@
 #define NMO_INTERFACE_EDIT_LINK_WITH_POINT_ID 247u
 #define NMO_INTERFACE_EDIT_SUB_BEHAVIOR_ID 86u
 #define NMO_INTERFACE_EDIT_MISSING_OP_ID 999u
-
-typedef struct cli_run_result {
-    char *output;
-    int exit_code;
-} cli_run_result_t;
-
-static int normalize_cli_exit_code(int status) {
-    if (status < 0) {
-        return status;
-    }
-#if !defined(_WIN32)
-    if (WIFEXITED(status)) {
-        return WEXITSTATUS(status);
-    }
-#endif
-    return status;
-}
-
-static cli_run_result_t run_cli_capture(const char *args) {
-    cli_run_result_t result;
-    result.output = NULL;
-    result.exit_code = -1;
-
-    char cmd[2048];
-    snprintf(cmd, sizeof(cmd), "%s %s 2>&1", NMO_CLI_PATH, args);
-
-    FILE *pipe = NMO_POPEN(cmd, "r");
-    if (!pipe) {
-        return result;
-    }
-
-    size_t cap = 4096;
-    size_t len = 0;
-    char *buffer = (char *)malloc(cap);
-    if (!buffer) {
-        result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-        return result;
-    }
-
-    char chunk[1024];
-    while (fgets(chunk, sizeof(chunk), pipe)) {
-        size_t chunk_len = strlen(chunk);
-        if (len + chunk_len + 1 > cap) {
-            size_t new_cap = cap * 2;
-            while (new_cap < len + chunk_len + 1) {
-                new_cap *= 2;
-            }
-            char *new_buf = (char *)realloc(buffer, new_cap);
-            if (!new_buf) {
-                free(buffer);
-                result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-                return result;
-            }
-            buffer = new_buf;
-            cap = new_cap;
-        }
-        memcpy(buffer + len, chunk, chunk_len);
-        len += chunk_len;
-    }
-
-    buffer[len] = '\0';
-    result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-    result.output = buffer;
-    return result;
-}
 
 static char *read_command_output(const char *command) {
     if (!command) {
@@ -160,15 +73,6 @@ static char *read_command_output(const char *command) {
     buffer[len] = '\0';
     NMO_PCLOSE(pipe);
     return buffer;
-}
-
-static int file_exists(const char *path) {
-    FILE *fp = fopen(path, "rb");
-    if (!fp) {
-        return 0;
-    }
-    fclose(fp);
-    return 1;
 }
 
 static void assert_probe_open(write_semantic_probe_t *probe, const char *path) {
@@ -355,21 +259,6 @@ static bool create_sectioned_graph_interface_fixture(const char *path) {
     return ok && file_exists(path);
 }
 
-static const char *get_string_field(yyjson_val *obj, const char *key) {
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return yyjson_get_str(val);
-}
-
-static yyjson_val *get_object_field(yyjson_val *obj, const char *key) {
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return (val && yyjson_is_obj(val)) ? val : NULL;
-}
-
-static yyjson_val *get_array_field(yyjson_val *obj, const char *key) {
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return (val && yyjson_is_arr(val)) ? val : NULL;
-}
-
 static bool json_has_nonempty_string(yyjson_val *obj, const char *key) {
     yyjson_val *val = yyjson_obj_get(obj, key);
     const char *str = yyjson_get_str(val);
@@ -393,26 +282,6 @@ static yyjson_val *find_array_object_by_string(yyjson_val *arr,
         }
     }
     return NULL;
-}
-
-static void run_json_command(const char *args, const char *expected_command, yyjson_doc **out_doc) {
-    ASSERT_NOT_NULL(out_doc);
-    *out_doc = NULL;
-
-    cli_run_result_t result = run_cli_capture(args);
-    ASSERT_NOT_NULL(result.output);
-    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
-
-    yyjson_doc *doc = yyjson_read(result.output, strlen(result.output), 0);
-    free(result.output);
-    ASSERT_NOT_NULL(doc);
-
-    yyjson_val *root = yyjson_doc_get_root(doc);
-    ASSERT_NOT_NULL(root);
-    const char *command = get_string_field(root, "command");
-    ASSERT_TRUE(command && strcmp(command, expected_command) == 0);
-    ASSERT_NOT_NULL(get_object_field(root, "data"));
-    *out_doc = doc;
 }
 
 TEST(cli, behavior_graph_json) {

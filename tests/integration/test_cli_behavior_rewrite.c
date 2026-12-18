@@ -8,38 +8,7 @@
 #include "ballance_rewrite_fixture.h"
 #include "../../cli/nmo_cli_common.h"
 #include "yyjson.h"
-
-#include <stdbool.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdint.h>
-#include <string.h>
-#if !defined(_WIN32)
-#include <sys/stat.h>
-#include <sys/wait.h>
-#else
-#include <direct.h>
-#endif
-
-#if defined(__MINGW32__) || defined(__MINGW64__)
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#elif defined(_WIN32)
-#define NMO_POPEN _popen
-#define NMO_PCLOSE _pclose
-#else
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#endif
-
-#ifndef NMO_CLI_PATH
-#define NMO_CLI_PATH "nmo"
-#endif
-
-typedef struct cli_run_result {
-    char *output;
-    int exit_code;
-} cli_run_result_t;
+#include "cli_test_helpers.h"
 
 static void load_ballance_manifest_or_die(rewrite_manifest_t *manifest) {
     ASSERT_NOT_NULL(manifest);
@@ -50,151 +19,6 @@ static uint32_t ballance_fold_parent_id(void) {
     rewrite_manifest_t manifest;
     load_ballance_manifest_or_die(&manifest);
     return manifest.fold_parent_id;
-}
-
-static int normalize_cli_exit_code(int status) {
-    if (status < 0) {
-        return status;
-    }
-#if !defined(_WIN32)
-    if (WIFEXITED(status)) {
-        return WEXITSTATUS(status);
-    }
-#endif
-    return status;
-}
-
-static cli_run_result_t run_cli_capture(const char *args) {
-    cli_run_result_t result;
-    result.output = NULL;
-    result.exit_code = -1;
-
-    char cmd[2048];
-    snprintf(cmd, sizeof(cmd), "%s %s 2>&1", NMO_CLI_PATH, args);
-
-    FILE *pipe = NMO_POPEN(cmd, "r");
-    if (!pipe) {
-        return result;
-    }
-
-    size_t cap = 4096;
-    size_t len = 0;
-    char *buffer = (char *)malloc(cap);
-    if (!buffer) {
-        result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-        return result;
-    }
-
-    char chunk[1024];
-    while (fgets(chunk, sizeof(chunk), pipe)) {
-        size_t chunk_len = strlen(chunk);
-        if (len + chunk_len + 1 > cap) {
-            size_t new_cap = cap * 2;
-            while (new_cap < len + chunk_len + 1) {
-                new_cap *= 2;
-            }
-            char *new_buf = (char *)realloc(buffer, new_cap);
-            if (!new_buf) {
-                free(buffer);
-                result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-                return result;
-            }
-            buffer = new_buf;
-            cap = new_cap;
-        }
-        memcpy(buffer + len, chunk, chunk_len);
-        len += chunk_len;
-    }
-
-    buffer[len] = '\0';
-    result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-    result.output = buffer;
-    return result;
-}
-
-static const char *get_string_field(yyjson_val *obj, const char *key) {
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return yyjson_get_str(val);
-}
-
-static yyjson_val *get_object_field(yyjson_val *obj, const char *key) {
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return (val && yyjson_is_obj(val)) ? val : NULL;
-}
-
-static yyjson_val *get_array_field(yyjson_val *obj, const char *key) {
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return (val && yyjson_is_arr(val)) ? val : NULL;
-}
-
-static bool get_bool_field(yyjson_val *obj, const char *key) {
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return val && yyjson_is_bool(val) && yyjson_get_bool(val);
-}
-
-static uint64_t get_uint_field(yyjson_val *obj, const char *key) {
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return (val && yyjson_is_uint(val)) ? yyjson_get_uint(val) : 0;
-}
-
-static int file_exists(const char *path) {
-    FILE *fp = fopen(path, "rb");
-    if (!fp) {
-        return 0;
-    }
-    fclose(fp);
-    return 1;
-}
-
-static void make_dir(const char *path) {
-#if defined(_WIN32)
-    _mkdir(path);
-#else
-    mkdir(path, 0777);
-#endif
-}
-
-static void assert_cli_success(const char *args, const char *contains) {
-    cli_run_result_t result = run_cli_capture(args);
-    if (result.exit_code != NMO_CLI_EXIT_SUCCESS ||
-        (contains && (!result.output || !strstr(result.output, contains)))) {
-        fprintf(stderr, "\nCommand: %s\nExit: %d\nOutput:\n%s\n",
-                args, result.exit_code,
-                result.output ? result.output : "(null)");
-    }
-    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
-    ASSERT_NOT_NULL(result.output);
-    if (contains) {
-        ASSERT_STR_CONTAINS(result.output, contains);
-    }
-    free(result.output);
-}
-
-static void assert_validate_ok(const char *path) {
-    char args[1024];
-    snprintf(args, sizeof(args), "validate all \"%s\"", path);
-    assert_cli_success(args, "Result: VALID");
-}
-
-static void run_json_command(const char *args,
-                             const char *expected_command,
-                             yyjson_doc **out_doc) {
-    ASSERT_NOT_NULL(out_doc);
-    *out_doc = NULL;
-
-    cli_run_result_t result = run_cli_capture(args);
-    ASSERT_NOT_NULL(result.output);
-    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
-
-    yyjson_doc *doc = yyjson_read(result.output, strlen(result.output), 0);
-    free(result.output);
-    ASSERT_NOT_NULL(doc);
-
-    yyjson_val *root = yyjson_doc_get_root(doc);
-    ASSERT_NOT_NULL(root);
-    ASSERT_STR_EQ(expected_command, get_string_field(root, "command"));
-    ASSERT_NOT_NULL(get_object_field(root, "data"));
-    *out_doc = doc;
 }
 
 static bool array_contains_uint(yyjson_val *arr, uint64_t needle) {
@@ -1151,26 +975,31 @@ TEST(cli, behavior_fold_dry_run_uses_explicit_node_set) {
     yyjson_doc_free(doc);
 }
 
-TEST(cli, behavior_fold_dry_run_uses_explicit_anchor) {
-    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+static void run_event_handler_fold_dry_run_json(
+    const char *extra_flags,
+    yyjson_doc **out_doc,
+    yyjson_val **out_data)
+{
     char args[2048];
     snprintf(args, sizeof(args),
              "-f json behavior fold --parent %u --nodes 2364,2208 "
-             "--anchor 2208 "
-             "--bb-guid 42414C07-10000007 "
-             "--name \"Ballance Event Handler\" "
-             "--preserve-links --preserve-params --dry-run \"%s\"",
+             "--bb-guid 42414C07-10000007 --name \"Ballance Event Handler\" "
+             "%s --dry-run \"%s\"",
              ballance_fold_parent_id(),
+             extra_flags ? extra_flags : "",
              NMO_TEST_DATA_FILE("Ballance/base.cmo"));
+    run_json_command(args, "behavior.fold", out_doc);
+    ASSERT_NOT_NULL(*out_doc);
+    *out_data = get_object_field(yyjson_doc_get_root(*out_doc), "data");
+    ASSERT_NOT_NULL(*out_data);
+}
 
+TEST(cli, behavior_fold_dry_run_uses_explicit_anchor) {
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     yyjson_doc *doc = NULL;
-    run_json_command(args, "behavior.fold", &doc);
-    ASSERT_NOT_NULL(doc);
-
-    yyjson_val *root = yyjson_doc_get_root(doc);
-    ASSERT_NOT_NULL(root);
-    yyjson_val *data = get_object_field(root, "data");
-    ASSERT_NOT_NULL(data);
+    yyjson_val *data = NULL;
+    run_event_handler_fold_dry_run_json(
+        "--anchor 2208 --preserve-links --preserve-params", &doc, &data);
     ASSERT_EQ(2208u, (uint32_t)get_uint_field(data, "anchor_id"));
     ASSERT_EQ(2208u, (uint32_t)get_uint_field(data, "representative_id"));
 
@@ -1180,59 +1009,29 @@ TEST(cli, behavior_fold_dry_run_uses_explicit_anchor) {
     ASSERT_NOT_NULL(nodes_to_delete);
     ASSERT_TRUE(array_contains_uint(nodes_to_delete, 2364u));
     ASSERT_FALSE(array_contains_uint(nodes_to_delete, 2208u));
-
     yyjson_doc_free(doc);
 }
 
 TEST(cli, behavior_fold_dry_run_accepts_preserve_boundary) {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
-    char args[2048];
-    snprintf(args, sizeof(args),
-             "-f json behavior fold --parent %u --nodes 2364,2208 "
-             "--anchor 2364 "
-             "--bb-guid 42414C07-10000007 "
-             "--name \"Ballance Event Handler\" "
-             "--preserve-boundary --map-input 0:0 --map-input 1:1 "
-             "--dry-run \"%s\"",
-             ballance_fold_parent_id(),
-             NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-
     yyjson_doc *doc = NULL;
-    run_json_command(args, "behavior.fold", &doc);
-    ASSERT_NOT_NULL(doc);
-
-    yyjson_val *root = yyjson_doc_get_root(doc);
-    ASSERT_NOT_NULL(root);
-    yyjson_val *data = get_object_field(root, "data");
-    ASSERT_NOT_NULL(data);
+    yyjson_val *data = NULL;
+    run_event_handler_fold_dry_run_json(
+        "--anchor 2364 --preserve-boundary --map-input 0:0 --map-input 1:1",
+        &doc, &data);
     ASSERT_TRUE(get_bool_field(data, "preserve_boundary"));
     ASSERT_TRUE(get_bool_field(data, "preserve_links"));
     ASSERT_TRUE(get_bool_field(data, "preserve_params"));
-
     yyjson_doc_free(doc);
 }
 
 TEST(cli, behavior_fold_dry_run_reports_maps) {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
-    char args[2048];
-    snprintf(args, sizeof(args),
-             "-f json behavior fold --parent %u --nodes 2364,2208 "
-             "--anchor 2364 "
-             "--bb-guid 42414C07-10000007 "
-             "--name \"Ballance Event Handler\" "
-             "--preserve-boundary --map-input 0:3 --map-input 1:7 "
-             "--map-output 0:1 --dry-run \"%s\"",
-             ballance_fold_parent_id(),
-             NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-
     yyjson_doc *doc = NULL;
-    run_json_command(args, "behavior.fold", &doc);
-    ASSERT_NOT_NULL(doc);
-
-    yyjson_val *root = yyjson_doc_get_root(doc);
-    ASSERT_NOT_NULL(root);
-    yyjson_val *data = get_object_field(root, "data");
-    ASSERT_NOT_NULL(data);
+    yyjson_val *data = NULL;
+    run_event_handler_fold_dry_run_json(
+        "--anchor 2364 --preserve-boundary --map-input 0:3 --map-input 1:7 "
+        "--map-output 0:1", &doc, &data);
     yyjson_val *maps = get_object_field(data, "maps");
     ASSERT_NOT_NULL(maps);
     yyjson_val *inputs = get_array_field(maps, "inputs");
@@ -1256,162 +1055,93 @@ TEST(cli, behavior_fold_dry_run_reports_maps) {
     yyjson_val *parameters = get_array_field(maps, "parameters");
     ASSERT_NOT_NULL(parameters);
     ASSERT_EQ(0u, (uint32_t)yyjson_arr_size(parameters));
-
     yyjson_doc_free(doc);
 }
 
 TEST(cli, behavior_fold_dry_run_reports_interface_mode) {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    yyjson_doc *doc = NULL;
+    yyjson_val *data = NULL;
+    run_event_handler_fold_dry_run_json(
+        "--anchor 2364 --preserve-boundary --map-input 0:0 --map-input 1:1 "
+        "--interface canonicalize", &doc, &data);
+    ASSERT_STR_EQ("canonicalize", get_string_field(data, "interface_mode"));
+    yyjson_doc_free(doc);
+}
+
+typedef struct fold_json_rejection_case {
+    const char *extra_flags;
+    bool check_exact_one;
+    const char *expected_code;
+    const char *expected_msg_substr;
+} fold_json_rejection_case_t;
+
+static void assert_fold_json_rejection(const fold_json_rejection_case_t *tc) {
     char args[2048];
     snprintf(args, sizeof(args),
              "-f json behavior fold --parent %u --nodes 2364,2208 "
-             "--anchor 2364 "
-             "--bb-guid 42414C07-10000007 "
-             "--name \"Ballance Event Handler\" "
-             "--preserve-boundary --map-input 0:0 --map-input 1:1 "
-             "--interface canonicalize --dry-run \"%s\"",
+             "--anchor 2364 --bb-guid 42414C07-10000007 "
+             "--name \"Ballance Event Handler\" --preserve-boundary %s"
+             "--dry-run \"%s\"",
              ballance_fold_parent_id(),
+             tc->extra_flags ? tc->extra_flags : "",
              NMO_TEST_DATA_FILE("Ballance/base.cmo"));
 
-    yyjson_doc *doc = NULL;
-    run_json_command(args, "behavior.fold", &doc);
-    ASSERT_NOT_NULL(doc);
+    cli_run_result_t result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
 
+    yyjson_doc *doc = yyjson_read(result.output, strlen(result.output), 0);
+    if (!doc) {
+        fprintf(stderr, "\nExpected JSON output, got:\n%s\n", result.output);
+    }
+    ASSERT_NOT_NULL(doc);
     yyjson_val *root = yyjson_doc_get_root(doc);
     ASSERT_NOT_NULL(root);
+    ASSERT_STR_EQ("behavior.fold", get_string_field(root, "command"));
     yyjson_val *data = get_object_field(root, "data");
     ASSERT_NOT_NULL(data);
-    ASSERT_STR_EQ("canonicalize", get_string_field(data, "interface_mode"));
+    ASSERT_FALSE(get_bool_field(data, "ok"));
+    ASSERT_TRUE(get_bool_field(data, "rejected"));
+    yyjson_val *rejections = get_array_field(data, "rejections");
+    ASSERT_NOT_NULL(rejections);
+    if (tc->check_exact_one) {
+        ASSERT_EQ(1u, (uint32_t)yyjson_arr_size(rejections));
+    }
+    yyjson_val *rejection = yyjson_arr_get(rejections, 0);
+    ASSERT_TRUE(rejection && yyjson_is_obj(rejection));
+    ASSERT_STR_EQ(tc->expected_code, get_string_field(rejection, "code"));
+    ASSERT_STR_CONTAINS(get_string_field(rejection, "message"),
+                        tc->expected_msg_substr);
 
     yyjson_doc_free(doc);
+    free(result.output);
 }
 
 TEST(cli, behavior_fold_dry_run_rejects_ambiguous_input_without_map) {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
-    char args[2048];
-    snprintf(args, sizeof(args),
-             "-f json behavior fold --parent %u --nodes 2364,2208 "
-             "--anchor 2364 "
-             "--bb-guid 42414C07-10000007 "
-             "--name \"Ballance Event Handler\" "
-             "--preserve-boundary --dry-run \"%s\"",
-             ballance_fold_parent_id(),
-             NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-
-    cli_run_result_t result = run_cli_capture(args);
-    ASSERT_NOT_NULL(result.output);
-    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
-
-    yyjson_doc *doc = yyjson_read(result.output, strlen(result.output), 0);
-    if (!doc) {
-        fprintf(stderr, "\nExpected JSON output, got:\n%s\n", result.output);
-    }
-    ASSERT_NOT_NULL(doc);
-    yyjson_val *root = yyjson_doc_get_root(doc);
-    ASSERT_NOT_NULL(root);
-    ASSERT_STR_EQ("behavior.fold", get_string_field(root, "command"));
-    yyjson_val *data = get_object_field(root, "data");
-    ASSERT_NOT_NULL(data);
-    ASSERT_FALSE(get_bool_field(data, "ok"));
-    ASSERT_TRUE(get_bool_field(data, "rejected"));
-    yyjson_val *rejections = get_array_field(data, "rejections");
-    ASSERT_NOT_NULL(rejections);
-    ASSERT_EQ(1u, (uint32_t)yyjson_arr_size(rejections));
-    yyjson_val *rejection = yyjson_arr_get(rejections, 0);
-    ASSERT_TRUE(rejection && yyjson_is_obj(rejection));
-    ASSERT_STR_EQ("input_map_required",
-                  get_string_field(rejection, "code"));
-    ASSERT_STR_CONTAINS(get_string_field(rejection, "message"),
-                        "multiple boundary control inputs");
-
-    yyjson_doc_free(doc);
-    free(result.output);
+    const fold_json_rejection_case_t tc = {
+        NULL, true, "input_map_required", "multiple boundary control inputs",
+    };
+    assert_fold_json_rejection(&tc);
 }
 
 TEST(cli, behavior_fold_dry_run_rejects_invalid_input_map_index) {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
-    char args[2048];
-    snprintf(args, sizeof(args),
-             "-f json behavior fold --parent %u --nodes 2364,2208 "
-             "--anchor 2364 "
-             "--bb-guid 42414C07-10000007 "
-             "--name \"Ballance Event Handler\" "
-             "--preserve-boundary "
-             "--map-input 0:0 --map-input 99:0 "
-             "--dry-run \"%s\"",
-             ballance_fold_parent_id(),
-             NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-
-    cli_run_result_t result = run_cli_capture(args);
-    ASSERT_NOT_NULL(result.output);
-    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
-
-    yyjson_doc *doc = yyjson_read(result.output, strlen(result.output), 0);
-    if (!doc) {
-        fprintf(stderr, "\nExpected JSON output, got:\n%s\n", result.output);
-    }
-    ASSERT_NOT_NULL(doc);
-    yyjson_val *root = yyjson_doc_get_root(doc);
-    ASSERT_NOT_NULL(root);
-    ASSERT_STR_EQ("behavior.fold", get_string_field(root, "command"));
-    yyjson_val *data = get_object_field(root, "data");
-    ASSERT_NOT_NULL(data);
-    ASSERT_FALSE(get_bool_field(data, "ok"));
-    ASSERT_TRUE(get_bool_field(data, "rejected"));
-    yyjson_val *rejections = get_array_field(data, "rejections");
-    ASSERT_NOT_NULL(rejections);
-    yyjson_val *rejection = yyjson_arr_get(rejections, 0);
-    ASSERT_TRUE(rejection && yyjson_is_obj(rejection));
-    ASSERT_STR_EQ("input_map_invalid",
-                  get_string_field(rejection, "code"));
-    ASSERT_STR_CONTAINS(get_string_field(rejection, "message"),
-                        "boundary control input");
-
-    yyjson_doc_free(doc);
-    free(result.output);
+    const fold_json_rejection_case_t tc = {
+        "--map-input 0:0 --map-input 99:0 ", false, "input_map_invalid",
+        "boundary control input",
+    };
+    assert_fold_json_rejection(&tc);
 }
 
 TEST(cli, behavior_fold_dry_run_rejects_duplicate_input_map_target) {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
-    char args[2048];
-    snprintf(args, sizeof(args),
-             "-f json behavior fold --parent %u --nodes 2364,2208 "
-             "--anchor 2364 "
-             "--bb-guid 42414C07-10000007 "
-             "--name \"Ballance Event Handler\" "
-             "--preserve-boundary "
-             "--map-input 0:0 --map-input 1:0 "
-             "--dry-run \"%s\"",
-             ballance_fold_parent_id(),
-             NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-
-    cli_run_result_t result = run_cli_capture(args);
-    ASSERT_NOT_NULL(result.output);
-    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
-
-    yyjson_doc *doc = yyjson_read(result.output, strlen(result.output), 0);
-    if (!doc) {
-        fprintf(stderr, "\nExpected JSON output, got:\n%s\n", result.output);
-    }
-    ASSERT_NOT_NULL(doc);
-    yyjson_val *root = yyjson_doc_get_root(doc);
-    ASSERT_NOT_NULL(root);
-    ASSERT_STR_EQ("behavior.fold", get_string_field(root, "command"));
-    yyjson_val *data = get_object_field(root, "data");
-    ASSERT_NOT_NULL(data);
-    ASSERT_FALSE(get_bool_field(data, "ok"));
-    ASSERT_TRUE(get_bool_field(data, "rejected"));
-    yyjson_val *rejections = get_array_field(data, "rejections");
-    ASSERT_NOT_NULL(rejections);
-    yyjson_val *rejection = yyjson_arr_get(rejections, 0);
-    ASSERT_TRUE(rejection && yyjson_is_obj(rejection));
-    ASSERT_STR_EQ("input_map_invalid",
-                  get_string_field(rejection, "code"));
-    ASSERT_STR_CONTAINS(get_string_field(rejection, "message"),
-                        "distinct");
-
-    yyjson_doc_free(doc);
-    free(result.output);
+    const fold_json_rejection_case_t tc = {
+        "--map-input 0:0 --map-input 1:0 ", false, "input_map_invalid",
+        "distinct",
+    };
+    assert_fold_json_rejection(&tc);
 }
 
 TEST(cli, behavior_fold_dry_run_reports_control_rewire_plan) {
@@ -1463,23 +1193,33 @@ TEST(cli, behavior_fold_dry_run_reports_control_rewire_plan) {
     yyjson_doc_free(doc);
 }
 
+static void assert_fold_rejected_output(
+    const char *args,
+    const char *output_path,
+    const char *expected_code,
+    const char *expected_msg)
+{
+    cli_run_result_t result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, expected_code);
+    ASSERT_STR_CONTAINS(result.output, expected_msg);
+    if (output_path) {
+        ASSERT_FALSE(file_exists(output_path));
+    }
+    free(result.output);
+}
+
 TEST(cli, behavior_fold_dry_run_rejects_parent_in_selected_nodes) {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     char args[2048];
     snprintf(args, sizeof(args),
              "-f json behavior fold --parent 2378 --nodes 2378,2374 "
-             "--bb-guid 42414C07-10000007 "
-             "--name \"Param Fold\" "
+             "--bb-guid 42414C07-10000007 --name \"Param Fold\" "
              "--preserve-links --preserve-params --dry-run \"%s\"",
              NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-
-    cli_run_result_t result = run_cli_capture(args);
-    ASSERT_NOT_NULL(result.output);
-    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
-    ASSERT_STR_CONTAINS(result.output, "parent_selected");
-    ASSERT_STR_CONTAINS(result.output,
-                        "must not include the parent behavior");
-    free(result.output);
+    assert_fold_rejected_output(args, NULL, "parent_selected",
+                                "must not include the parent behavior");
 }
 
 TEST(cli, behavior_fold_write_rejects_with_analysis_blocker) {
@@ -1490,25 +1230,14 @@ TEST(cli, behavior_fold_write_rejects_with_analysis_blocker) {
 
     char args[2048];
     snprintf(args, sizeof(args),
-             "behavior fold --parent %u --nodes 2367,2370 "
-             "--anchor 2367 "
-             "--bb-guid 42414C07-10000007 "
-             "--name \"Two Leaf Fold\" "
-             "--preserve-boundary "
-             "--map-input 0:0 --map-input 1:1 "
-             "--map-output 0:0 --map-output 1:1 "
-             "\"%s\" -o \"%s\"",
+             "behavior fold --parent %u --nodes 2367,2370 --anchor 2367 "
+             "--bb-guid 42414C07-10000007 --name \"Two Leaf Fold\" "
+             "--preserve-boundary --map-input 0:0 --map-input 1:1 "
+             "--map-output 0:0 --map-output 1:1 \"%s\" -o \"%s\"",
              ballance_fold_parent_id(),
-             NMO_TEST_DATA_FILE("Ballance/base.cmo"),
-             output);
-
-    cli_run_result_t result = run_cli_capture(args);
-    ASSERT_NOT_NULL(result.output);
-    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
-    ASSERT_STR_CONTAINS(result.output, "analysis_only");
-    ASSERT_STR_CONTAINS(result.output, "mapped ports on the anchor");
-    ASSERT_FALSE(file_exists(output));
-    free(result.output);
+             NMO_TEST_DATA_FILE("Ballance/base.cmo"), output);
+    assert_fold_rejected_output(args, output, "analysis_only",
+                                "mapped ports on the anchor");
 }
 
 TEST(cli, behavior_fold_write_rejects_unclosed_graph_anchor) {
@@ -1519,23 +1248,14 @@ TEST(cli, behavior_fold_write_rejects_unclosed_graph_anchor) {
 
     char args[2048];
     snprintf(args, sizeof(args),
-             "behavior fold --parent %u --nodes 2364,2208 "
-             "--anchor 2364 "
-             "--bb-guid 42414C07-10000007 "
-             "--name \"Ballance Event Handler\" "
+             "behavior fold --parent %u --nodes 2364,2208 --anchor 2364 "
+             "--bb-guid 42414C07-10000007 --name \"Ballance Event Handler\" "
              "--preserve-boundary --map-input 0:0 --map-input 1:1 "
              "\"%s\" -o \"%s\"",
              ballance_fold_parent_id(),
-             NMO_TEST_DATA_FILE("Ballance/base.cmo"),
-             output);
-
-    cli_run_result_t result = run_cli_capture(args);
-    ASSERT_NOT_NULL(result.output);
-    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
-    ASSERT_STR_CONTAINS(result.output, "selection_not_closed");
-    ASSERT_STR_CONTAINS(result.output, "must include child behavior");
-    ASSERT_FALSE(file_exists(output));
-    free(result.output);
+             NMO_TEST_DATA_FILE("Ballance/base.cmo"), output);
+    assert_fold_rejected_output(args, output, "selection_not_closed",
+                                "must include child behavior");
 }
 
 TEST(cli, behavior_fold_dry_run_reports_single_leaf_anchor_writable) {
@@ -1587,40 +1307,47 @@ TEST(cli, behavior_fold_dry_run_reports_single_leaf_anchor_writable) {
     yyjson_doc_free(doc);
 }
 
-TEST(cli, behavior_fold_writes_single_leaf_anchor) {
-    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
-    const char *output = "test_behavior_rewrite_tmp/fold_single_anchor.cmo";
+static void assert_fold_writes_and_shows_bb(
+    uint32_t parent_id,
+    const char *nodes_csv,
+    uint32_t anchor_id,
+    const char *bb_guid,
+    const char *bb_name,
+    const char *output)
+{
     remove(output);
     make_dir("test_behavior_rewrite_tmp");
 
     char args[2048];
     snprintf(args, sizeof(args),
-             "behavior fold --parent %u --nodes 2367 "
-             "--anchor 2367 "
-             "--bb-guid 42414C07-10000007 "
-             "--name \"Ballance Single Fold\" "
-             "--preserve-boundary \"%s\" -o \"%s\"",
-             ballance_fold_parent_id(),
-             NMO_TEST_DATA_FILE("Ballance/base.cmo"),
-             output);
+             "behavior fold --parent %u --nodes %s --anchor %u "
+             "--bb-guid %s --name \"%s\" --preserve-boundary \"%s\" -o \"%s\"",
+             parent_id, nodes_csv, anchor_id, bb_guid, bb_name,
+             NMO_TEST_DATA_FILE("Ballance/base.cmo"), output);
 
     assert_cli_success(args, "Saved to");
     ASSERT_TRUE(file_exists(output));
     assert_validate_ok(output);
 
-    snprintf(args, sizeof(args), "-f json behavior show 2367 \"%s\"",
-             output);
+    snprintf(args, sizeof(args), "-f json behavior show %u \"%s\"",
+             anchor_id, output);
     yyjson_doc *doc = NULL;
     run_json_command(args, "behavior.show", &doc);
-    yyjson_val *root = yyjson_doc_get_root(doc);
-    yyjson_val *data = get_object_field(root, "data");
+    yyjson_val *data = get_object_field(yyjson_doc_get_root(doc), "data");
     ASSERT_NOT_NULL(data);
-    ASSERT_STR_EQ("Ballance Single Fold", get_string_field(data, "name"));
-    ASSERT_STR_EQ("42414C07-10000007", get_string_field(data, "bb_guid"));
+    ASSERT_STR_EQ(bb_name, get_string_field(data, "name"));
+    ASSERT_STR_EQ(bb_guid, get_string_field(data, "bb_guid"));
     ASSERT_STR_EQ("BB", get_string_field(data, "behavior_type"));
     yyjson_doc_free(doc);
-
     remove(output);
+}
+
+TEST(cli, behavior_fold_writes_single_leaf_anchor) {
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    assert_fold_writes_and_shows_bb(
+        ballance_fold_parent_id(), "2367", 2367u,
+        "42414C07-10000007", "Ballance Single Fold",
+        "test_behavior_rewrite_tmp/fold_single_anchor.cmo");
 }
 
 TEST(cli, behavior_fold_write_json_reports_edit_plan_schema) {
@@ -1678,84 +1405,21 @@ TEST(cli, behavior_fold_writes_closed_graph_anchor) {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     rewrite_manifest_t manifest;
     char fold_nodes[256];
-    const char *output = "test_behavior_rewrite_tmp/fold_closed_graph.cmo";
-
     load_ballance_manifest_or_die(&manifest);
     ASSERT_TRUE(rewrite_manifest_fold_nodes_csv(&manifest, fold_nodes,
                                                 sizeof(fold_nodes)));
-
-    remove(output);
-    make_dir("test_behavior_rewrite_tmp");
-
-    char args[2048];
-    snprintf(args, sizeof(args),
-             "behavior fold --parent %u "
-             "--nodes %s "
-             "--anchor %u "
-             "--bb-guid 42414C07-10000007 "
-             "--name \"Fold Small Graph\" "
-             "--preserve-boundary \"%s\" -o \"%s\"",
-             manifest.fold_parent_id,
-             fold_nodes,
-             manifest.fold_anchor_id,
-             NMO_TEST_DATA_FILE("Ballance/base.cmo"),
-             output);
-
-    assert_cli_success(args, "Saved to");
-    ASSERT_TRUE(file_exists(output));
-    assert_validate_ok(output);
-
-    snprintf(args, sizeof(args), "-f json behavior show %u \"%s\"",
-             manifest.fold_anchor_id, output);
-    yyjson_doc *doc = NULL;
-    run_json_command(args, "behavior.show", &doc);
-    yyjson_val *root = yyjson_doc_get_root(doc);
-    yyjson_val *data = get_object_field(root, "data");
-    ASSERT_NOT_NULL(data);
-    ASSERT_STR_EQ("Fold Small Graph", get_string_field(data, "name"));
-    ASSERT_STR_EQ("42414C07-10000007", get_string_field(data, "bb_guid"));
-    ASSERT_STR_EQ("BB", get_string_field(data, "behavior_type"));
-    yyjson_doc_free(doc);
-
-    remove(output);
+    assert_fold_writes_and_shows_bb(
+        manifest.fold_parent_id, fold_nodes, manifest.fold_anchor_id,
+        "42414C07-10000007", "Fold Small Graph",
+        "test_behavior_rewrite_tmp/fold_closed_graph.cmo");
 }
 
 TEST(cli, behavior_fold_writes_leaf_component_anchor) {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
-    const char *output = "test_behavior_rewrite_tmp/fold_leaf_component.cmo";
-    remove(output);
-    make_dir("test_behavior_rewrite_tmp");
-
-    char args[2048];
-    snprintf(args, sizeof(args),
-             "behavior fold --parent 80 "
-             "--nodes 17,24,31,36,43,47,52,67 "
-             "--anchor 17 "
-             "--bb-guid 42414C03-10000003 "
-             "--name \"Ballance Delete Loaded NMO\" "
-             "--preserve-boundary \"%s\" -o \"%s\"",
-             NMO_TEST_DATA_FILE("Ballance/base.cmo"),
-             output);
-
-    assert_cli_success(args, "Saved to");
-    ASSERT_TRUE(file_exists(output));
-    assert_validate_ok(output);
-
-    snprintf(args, sizeof(args), "-f json behavior show 17 \"%s\"",
-             output);
-    yyjson_doc *doc = NULL;
-    run_json_command(args, "behavior.show", &doc);
-    yyjson_val *root = yyjson_doc_get_root(doc);
-    yyjson_val *data = get_object_field(root, "data");
-    ASSERT_NOT_NULL(data);
-    ASSERT_STR_EQ("Ballance Delete Loaded NMO",
-                  get_string_field(data, "name"));
-    ASSERT_STR_EQ("42414C03-10000003",
-                  get_string_field(data, "bb_guid"));
-    ASSERT_STR_EQ("BB", get_string_field(data, "behavior_type"));
-    yyjson_doc_free(doc);
-
-    remove(output);
+    assert_fold_writes_and_shows_bb(
+        80u, "17,24,31,36,43,47,52,67", 17u,
+        "42414C03-10000003", "Ballance Delete Loaded NMO",
+        "test_behavior_rewrite_tmp/fold_leaf_component.cmo");
 }
 
 TEST_MAIN_BEGIN()

@@ -14,113 +14,12 @@
 #include "project/nmo_project_plan.h"
 #include "project/nmo_scene_authoring.h"
 #include "object/nmo_context.h"
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #if !defined(_WIN32)
-#include <sys/wait.h>
 #include "../../src/document/document_internal.h"
 #endif
+#include "cli_test_helpers.h"
 
-#if defined(__MINGW32__) || defined(__MINGW64__)
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#elif defined(_WIN32)
-#define NMO_POPEN _popen
-#define NMO_PCLOSE _pclose
-#else
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#endif
-
-#ifndef NMO_CLI_PATH
-#define NMO_CLI_PATH "nmo"
-#endif
-
-typedef struct cli_run_result {
-    char *output;
-    int exit_code;
-} cli_run_result_t;
-
-static int normalize_cli_exit_code(int status)
-{
-    if (status < 0) {
-        return status;
-    }
-#if !defined(_WIN32)
-    if (WIFEXITED(status)) {
-        return WEXITSTATUS(status);
-    }
-#endif
-    return status;
-}
-
-static cli_run_result_t run_cli_capture(const char *args)
-{
-    cli_run_result_t result = {NULL, -1};
-    char cmd[4096];
-    snprintf(cmd, sizeof(cmd), "%s %s 2>&1", NMO_CLI_PATH, args);
-
-    FILE *pipe = NMO_POPEN(cmd, "r");
-    if (!pipe) {
-        return result;
-    }
-
-    size_t cap = 4096u;
-    size_t len = 0u;
-    char *buf = (char *)malloc(cap);
-    if (!buf) {
-        result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-        return result;
-    }
-
-    char chunk[1024];
-    while (fgets(chunk, sizeof(chunk), pipe)) {
-        size_t chunk_len = strlen(chunk);
-        if (len + chunk_len + 1u > cap) {
-            size_t next_cap = cap * 2u;
-            while (next_cap < len + chunk_len + 1u) {
-                next_cap *= 2u;
-            }
-            char *next = (char *)realloc(buf, next_cap);
-            if (!next) {
-                free(buf);
-                result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-                return result;
-            }
-            buf = next;
-            cap = next_cap;
-        }
-        memcpy(buf + len, chunk, chunk_len);
-        len += chunk_len;
-    }
-    buf[len] = '\0';
-    result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-    result.output = buf;
-    return result;
-}
-
-static void assert_cli_success_contains(
-    const char *args,
-    const char *expected_text)
-{
-    cli_run_result_t result = run_cli_capture(args);
-    if (result.exit_code != 0 ||
-        (expected_text && (!result.output ||
-                           !strstr(result.output, expected_text)))) {
-        fprintf(stderr, "\nCommand: %s\nExit: %d\nOutput:\n%s\n",
-                args,
-                result.exit_code,
-                result.output ? result.output : "(null)");
-    }
-    ASSERT_EQ(0, result.exit_code);
-    ASSERT_NOT_NULL(result.output);
-    if (expected_text) {
-        ASSERT_STR_CONTAINS(result.output, expected_text);
-    }
-    free(result.output);
-}
+#define assert_cli_success_contains assert_cli_success
 
 static void assert_named_class_exists(
     nmo_document_t *document,

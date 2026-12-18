@@ -1093,191 +1093,123 @@ TEST(edit_plan_json, rejects_missing_manifest_file_with_generic_diagnostic) {
     nmo_edit_plan_manifest_dispose(&manifest);
 }
 
-TEST(edit_plan_json, rejects_incomplete_manifest_roots) {
-    nmo_edit_plan_manifest_t manifest;
-    memset(&manifest, 0, sizeof(manifest));
+TEST(edit_plan_json, rejects_invalid_manifest_roots) {
+    static const struct {
+        const char *json;
+        const char *expected_message;
+    } cases[] = {
+        {"{\"version\":2,\"output\":\"out.cmo\","
+         "\"operations\":[{\"op\":\"add_io\",\"behavior_id\":1,"
+         "\"kind\":\"input\",\"name\":\"In\"}]}",
+         "Edit plan manifest requires input"},
+        {"{\"version\":2,\"input\":\"in.cmo\","
+         "\"operations\":[{\"op\":\"add_io\",\"behavior_id\":1,"
+         "\"kind\":\"input\",\"name\":\"In\"}]}",
+         "Edit plan manifest requires output"},
+        {"{\"version\":2,\"input\":\"in.cmo\",\"output\":\"out.cmo\","
+         "\"operations\":[]}",
+         "Edit plan manifest operations must be a non-empty array"},
+        {"{\"version\":2,\"input\":\"in.cmo\",\"output\":\"out.cmo\","
+         "\"operations\":[{\"op\":\"add_io\",\"behavior_id\":1,"
+         "\"kind\":\"input\",\"name\":\"In\"}],\"extra\":true}",
+         "Unknown field 'extra' in edit plan manifest root"},
+        {"{\"version\":3,\"input\":\"in.cmo\",\"output\":\"out.cmo\","
+         "\"operations\":[{\"op\":\"add_io\",\"behavior_id\":1,"
+         "\"kind\":\"input\",\"name\":\"In\"}]}",
+         "Current edit plan manifest version 2 is required"},
+        {"[]", "Edit plan manifest root must be an object"},
+    };
 
-    const char *missing_input =
-        "{"
-        "\"version\":2,"
-        "\"output\":\"out.cmo\","
-        "\"operations\":[{\"op\":\"add_io\",\"behavior_id\":1,"
-        "\"kind\":\"input\",\"name\":\"In\"}]"
-        "}";
-    ASSERT_NE(NMO_OK,
-              nmo_edit_plan_manifest_json_read(
-                  missing_input, strlen(missing_input), &manifest));
-    ASSERT_STR_CONTAINS(nmo_last_error_message(),
-                        "Edit plan manifest requires input");
-    nmo_edit_plan_manifest_dispose(&manifest);
-
-    const char *missing_output =
-        "{"
-        "\"version\":2,"
-        "\"input\":\"in.cmo\","
-        "\"operations\":[{\"op\":\"add_io\",\"behavior_id\":1,"
-        "\"kind\":\"input\",\"name\":\"In\"}]"
-        "}";
-    ASSERT_NE(NMO_OK,
-              nmo_edit_plan_manifest_json_read(
-                  missing_output, strlen(missing_output), &manifest));
-    ASSERT_STR_CONTAINS(nmo_last_error_message(),
-                        "Edit plan manifest requires output");
-    nmo_edit_plan_manifest_dispose(&manifest);
-
-    const char *empty_operations =
-        "{"
-        "\"version\":2,"
-        "\"input\":\"in.cmo\","
-        "\"output\":\"out.cmo\","
-        "\"operations\":[]"
-        "}";
-    ASSERT_NE(NMO_OK,
-              nmo_edit_plan_manifest_json_read(
-                  empty_operations, strlen(empty_operations), &manifest));
-    ASSERT_STR_CONTAINS(nmo_last_error_message(),
-                        "Edit plan manifest operations must be a non-empty array");
-    nmo_edit_plan_manifest_dispose(&manifest);
-
-    const char *unknown_root_field =
-        "{"
-        "\"version\":2,"
-        "\"input\":\"in.cmo\","
-        "\"output\":\"out.cmo\","
-        "\"operations\":[{\"op\":\"add_io\",\"behavior_id\":1,"
-        "\"kind\":\"input\",\"name\":\"In\"}],"
-        "\"extra\":true"
-        "}";
-    ASSERT_NE(NMO_OK,
-              nmo_edit_plan_manifest_json_read(
-                  unknown_root_field, strlen(unknown_root_field), &manifest));
-    ASSERT_STR_CONTAINS(nmo_last_error_message(),
-                        "Unknown field 'extra' in edit plan manifest root");
-    nmo_edit_plan_manifest_dispose(&manifest);
-}
-
-TEST(edit_plan_json, rejects_non_current_manifest_version_with_generic_diagnostic) {
-    nmo_edit_plan_manifest_t manifest;
-    memset(&manifest, 0, sizeof(manifest));
-
-    const char *non_current =
-        "{"
-        "\"version\":3,"
-        "\"input\":\"in.cmo\","
-        "\"output\":\"out.cmo\","
-        "\"operations\":[{\"op\":\"add_io\",\"behavior_id\":1,"
-        "\"kind\":\"input\",\"name\":\"In\"}]"
-        "}";
-
-    nmo_last_error_clear();
-    ASSERT_NE(NMO_OK,
-              nmo_edit_plan_manifest_json_read(
-                  non_current, strlen(non_current), &manifest));
-    ASSERT_STR_CONTAINS(nmo_last_error_message(),
-                        "Current edit plan manifest version 2 is required");
-
-    nmo_edit_plan_manifest_dispose(&manifest);
-}
-
-TEST(edit_plan_json, rejects_non_object_manifest_with_generic_diagnostic) {
-    nmo_edit_plan_manifest_t manifest;
-    memset(&manifest, 0, sizeof(manifest));
-
-    nmo_last_error_clear();
-    ASSERT_NE(NMO_OK,
-              nmo_edit_plan_manifest_json_read("[]", 2u, &manifest));
-    ASSERT_STR_CONTAINS(nmo_last_error_message(),
-                        "Edit plan manifest root must be an object");
-
-    nmo_edit_plan_manifest_dispose(&manifest);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        nmo_edit_plan_manifest_t manifest;
+        memset(&manifest, 0, sizeof(manifest));
+        nmo_last_error_clear();
+        ASSERT_NE(NMO_OK,
+                  nmo_edit_plan_manifest_json_read(
+                      cases[i].json, strlen(cases[i].json), &manifest));
+        ASSERT_STR_CONTAINS(nmo_last_error_message(), cases[i].expected_message);
+        nmo_edit_plan_manifest_dispose(&manifest);
+    }
 }
 
 TEST(edit_plan_json, rejects_invalid_operations_with_stable_diagnostics) {
-    assert_manifest_invalid_contains(
-        "{\"op\":\"add_io\",\"kind\":\"input\",\"name\":\"In\"}",
-        "add_io requires either behavior_id or behavior_operation plus behavior_handle");
+    static const struct {
+        const char *ops_json;
+        const char *expected_message;
+    } cases[] = {
+        {"{\"op\":\"add_io\",\"kind\":\"input\",\"name\":\"In\"}",
+         "add_io requires either behavior_id or behavior_operation plus behavior_handle"},
+        {"{\"op\":\"add_io\",\"behavior_id\":1,\"kind\":\"input\","
+         "\"name\":\"In\",\"extra\":true}",
+         "Unknown field 'extra' in add_io operation"},
+        {"{\"op\":\"add_behavior_link\",\"parent_id\":1,"
+         "\"from_io_id\":2,\"from_operation\":1,\"from_handle\":\"out\","
+         "\"to_io_id\":3}",
+         "add_behavior_link requires either from_io_id or from_operation plus from_handle"},
+        {"{\"op\":\"set_parameter_value\",\"parameter_id\":2,"
+         "\"parameter_operation\":1,\"parameter_handle\":\"parameter\","
+         "\"value\":\"hello\"}",
+         "set_parameter_value requires either parameter_id or parameter_operation plus parameter_handle"},
+        {"{\"op\":\"set_parameter_bytes\",\"parameter_id\":2,"
+         "\"parameter_operation\":1,\"parameter_handle\":\"parameter\","
+         "\"hex\":\"CAFE\"}",
+         "set_parameter_bytes requires either parameter_id or parameter_operation plus parameter_handle"},
+        {"{\"op\":\"set_parameter_bytes\",\"parameter_operation\":1,\"hex\":\"CAFE\"}",
+         "Missing or invalid parameter_handle"},
+        {"{\"op\":\"set_parameter_bytes\",\"parameter_operation\":0,"
+         "\"parameter_handle\":\"parameter\",\"hex\":\"CAFE\"}",
+         "Missing or invalid parameter_operation"},
+        {"{\"op\":\"add_behavior_link\",\"parent_id\":1,"
+         "\"from_operation\":1,\"to_io_id\":3}",
+         "Missing or invalid from_handle"},
+        {"{\"op\":\"add_operation\",\"parent_id\":1,"
+         "\"operation_guid\":\"33CC6B49-3589282B\","
+         "\"in1_operation\":0,\"in1_handle\":\"parameter\"}",
+         "Missing or invalid in1_operation"},
+        {"{\"op\":\"add_parameter\",\"owner_id\":1,\"kind\":\"in\","
+         "\"type_guid\":\"6BD010E2-115617EA\",\"name\":\"Text\"},"
+         "{\"op\":\"set_parameter_value\",\"parameter_operation\":3,"
+         "\"parameter_handle\":\"parameter\",\"value\":\"hello\"}",
+         "parameter_operation must reference an earlier operation"},
+        {"{\"op\":\"rewire_operation\",\"operation_id\":1}",
+         "rewire_operation requires in1_id"},
+        {"{\"op\":\"rewire_operation\",\"operation_id\":1,"
+         "\"in1_id\":2,\"in1_operation\":1,\"in1_handle\":\"parameter\"}",
+         "rewire_operation operation requires either in1_id or in1_operation plus in1_handle"},
+        {"{\"op\":\"add_io\",\"behavior_id\":1,\"kind\":\"sideways\",\"name\":\"In\"}",
+         "Invalid kind"},
+        {"{\"op\":\"add_parameter\",\"owner_id\":1,\"kind\":\"in\","
+         "\"type_guid\":\"not-a-guid\",\"name\":\"Text\"}",
+         "Invalid type_guid"},
+        {"{\"op\":\"remove_parameter\",\"parameter_id\":1,\"detach\":1}",
+         "Invalid detach"},
+        {"{\"op\":\"remove_node\",\"parent_id\":1,\"node_id\":0}",
+         "Missing or invalid node_id"},
+        {"{\"op\":\"unknown_edit\"}",
+         "Unsupported edit plan op 'unknown_edit'"},
+        {"{\"op\":\"add_behavior_link\",\"parent_id\":1,"
+         "\"from_operation\":2,\"from_handle\":\"io\",\"to_io_id\":3}",
+         "from_operation must reference an earlier operation"},
+        {"{\"op\":\"connect_parameter\",\"source_id\":1,"
+         "\"target_operation\":2,\"target_handle\":\"parameter\"}",
+         "target_operation must reference an earlier operation"},
+        {"{\"op\":\"add_parameter\",\"owner_id\":1,\"kind\":\"in\","
+         "\"type_guid\":\"6BD010E2-115617EA\",\"name\":\"Text\"},"
+         "{\"op\":\"add_operation\",\"parent_id\":1,"
+         "\"operation_guid\":\"33CC6B49-3589282B\","
+         "\"out_operation\":3,\"out_handle\":\"parameter\"}",
+         "out_operation must reference an earlier operation"},
+        {"{\"op\":\"connect_parameter\",\"source_id\":1,\"target_operation\":1}",
+         "Missing or invalid target_handle"},
+        {"{\"op\":\"set_data_cell\",\"dataarray_id\":1,"
+         "\"row\":\"0\",\"col\":1,\"value\":\"x\"}",
+         "Missing or invalid row"},
+    };
 
-    assert_manifest_invalid_contains(
-        "{\"op\":\"add_io\",\"behavior_id\":1,\"kind\":\"input\","
-        "\"name\":\"In\",\"extra\":true}",
-        "Unknown field 'extra' in add_io operation");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"add_behavior_link\",\"parent_id\":1,"
-        "\"from_io_id\":2,\"from_operation\":1,\"from_handle\":\"out\","
-        "\"to_io_id\":3}",
-        "add_behavior_link requires either from_io_id or from_operation plus from_handle");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"set_parameter_value\",\"parameter_id\":2,"
-        "\"parameter_operation\":1,\"parameter_handle\":\"parameter\","
-        "\"value\":\"hello\"}",
-        "set_parameter_value requires either parameter_id or parameter_operation plus parameter_handle");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"set_parameter_bytes\",\"parameter_id\":2,"
-        "\"parameter_operation\":1,\"parameter_handle\":\"parameter\","
-        "\"hex\":\"CAFE\"}",
-        "set_parameter_bytes requires either parameter_id or parameter_operation plus parameter_handle");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"set_parameter_bytes\",\"parameter_operation\":1,"
-        "\"hex\":\"CAFE\"}",
-        "Missing or invalid parameter_handle");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"set_parameter_bytes\",\"parameter_operation\":0,"
-        "\"parameter_handle\":\"parameter\",\"hex\":\"CAFE\"}",
-        "Missing or invalid parameter_operation");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"add_behavior_link\",\"parent_id\":1,"
-        "\"from_operation\":1,\"to_io_id\":3}",
-        "Missing or invalid from_handle");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"add_operation\",\"parent_id\":1,"
-        "\"operation_guid\":\"33CC6B49-3589282B\","
-        "\"in1_operation\":0,\"in1_handle\":\"parameter\"}",
-        "Missing or invalid in1_operation");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"add_parameter\",\"owner_id\":1,\"kind\":\"in\","
-        "\"type_guid\":\"6BD010E2-115617EA\",\"name\":\"Text\"},"
-        "{\"op\":\"set_parameter_value\",\"parameter_operation\":3,"
-        "\"parameter_handle\":\"parameter\",\"value\":\"hello\"}",
-        "parameter_operation must reference an earlier operation");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"rewire_operation\",\"operation_id\":1}",
-        "rewire_operation requires in1_id");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"rewire_operation\",\"operation_id\":1,"
-        "\"in1_id\":2,\"in1_operation\":1,\"in1_handle\":\"parameter\"}",
-        "rewire_operation operation requires either in1_id or in1_operation plus in1_handle");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"add_io\",\"behavior_id\":1,\"kind\":\"sideways\","
-        "\"name\":\"In\"}",
-        "Invalid kind");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"add_parameter\",\"owner_id\":1,\"kind\":\"in\","
-        "\"type_guid\":\"not-a-guid\",\"name\":\"Text\"}",
-        "Invalid type_guid");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"remove_parameter\",\"parameter_id\":1,\"detach\":1}",
-        "Invalid detach");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"remove_node\",\"parent_id\":1,\"node_id\":0}",
-        "Missing or invalid node_id");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"unknown_edit\"}",
-        "Unsupported edit plan op 'unknown_edit'");
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        assert_manifest_invalid_contains(cases[i].ops_json,
+                                         cases[i].expected_message);
+    }
 }
 
 TEST(edit_plan_json, reads_enum_aliases_and_writes_canonical_names) {
@@ -1328,36 +1260,6 @@ TEST(edit_plan_json, rejects_plan_roots_with_generic_operation_diagnostics) {
     assert_plan_invalid_contains(
         "{\"op\":\"unknown_edit\"}",
         "Unsupported edit plan op 'unknown_edit'");
-}
-
-TEST(edit_plan_json, rejects_strict_replay_manifest_errors) {
-    assert_manifest_invalid_contains(
-        "{\"op\":\"add_behavior_link\",\"parent_id\":1,"
-        "\"from_operation\":2,\"from_handle\":\"io\",\"to_io_id\":3}",
-        "from_operation must reference an earlier operation");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"connect_parameter\",\"source_id\":1,"
-        "\"target_operation\":2,\"target_handle\":\"parameter\"}",
-        "target_operation must reference an earlier operation");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"add_parameter\",\"owner_id\":1,\"kind\":\"in\","
-        "\"type_guid\":\"6BD010E2-115617EA\",\"name\":\"Text\"},"
-        "{\"op\":\"add_operation\",\"parent_id\":1,"
-        "\"operation_guid\":\"33CC6B49-3589282B\","
-        "\"out_operation\":3,\"out_handle\":\"parameter\"}",
-        "out_operation must reference an earlier operation");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"connect_parameter\",\"source_id\":1,"
-        "\"target_operation\":1}",
-        "Missing or invalid target_handle");
-
-    assert_manifest_invalid_contains(
-        "{\"op\":\"set_data_cell\",\"dataarray_id\":1,"
-        "\"row\":\"0\",\"col\":1,\"value\":\"x\"}",
-        "Missing or invalid row");
 }
 
 TEST(edit_plan_json, roundtrips_probe_selector_analysis_metadata) {
@@ -1550,16 +1452,11 @@ REGISTER_TEST(edit_plan_json, keeps_names_that_are_not_utf8);
 REGISTER_TEST(edit_plan_json, reads_manifest_from_file);
 REGISTER_TEST(edit_plan_json,
               rejects_missing_manifest_file_with_generic_diagnostic);
-REGISTER_TEST(edit_plan_json, rejects_incomplete_manifest_roots);
-REGISTER_TEST(edit_plan_json,
-              rejects_non_current_manifest_version_with_generic_diagnostic);
-REGISTER_TEST(edit_plan_json,
-              rejects_non_object_manifest_with_generic_diagnostic);
+REGISTER_TEST(edit_plan_json, rejects_invalid_manifest_roots);
 REGISTER_TEST(edit_plan_json, rejects_invalid_operations_with_stable_diagnostics);
 REGISTER_TEST(edit_plan_json, reads_enum_aliases_and_writes_canonical_names);
 REGISTER_TEST(edit_plan_json,
               rejects_plan_roots_with_generic_operation_diagnostics);
-REGISTER_TEST(edit_plan_json, rejects_strict_replay_manifest_errors);
 REGISTER_TEST(edit_plan_json, roundtrips_probe_selector_analysis_metadata);
 REGISTER_TEST(edit_plan_json, roundtrips_probe_selector_candidate_without_role);
 REGISTER_TEST(edit_plan_json, rejects_invalid_probe_selector_analysis_metadata);

@@ -21,33 +21,9 @@
 #include "object/nmo_object_repository.h"
 #include "../../src/document/document_internal.h"
 #include "yyjson.h"
+#include "cli_test_helpers.h"
 
 #include <stdarg.h>
-#include <stdbool.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#if defined(_WIN32)
-#include <direct.h>
-#else
-#include <sys/stat.h>
-#include <sys/wait.h>
-#endif
-
-#if defined(__MINGW32__) || defined(__MINGW64__)
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#elif defined(_WIN32)
-#define NMO_POPEN _popen
-#define NMO_PCLOSE _pclose
-#else
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#endif
-
-#ifndef NMO_CLI_PATH
-#define NMO_CLI_PATH "nmo"
-#endif
 
 #define TMP_DIR "test_generated_ref_array_tmp"
 #define INPUT_FILE TMP_DIR "/group.nmo"
@@ -61,11 +37,6 @@ static const char *const k_member_names[] = {
     "Member_A", "Member_B", "Member_C", "Member_D"
 };
 enum { MEMBER_COUNT = 4 };
-
-typedef struct cli_run_result {
-    char *output;
-    int exit_code;
-} cli_run_result_t;
 
 static char *format_dup(const char *fmt, ...)
 {
@@ -86,57 +57,6 @@ static char *format_dup(const char *fmt, ...)
     return text;
 }
 
-static int normalize_cli_exit_code(int status)
-{
-    if (status < 0) {
-        return status;
-    }
-#if !defined(_WIN32)
-    if (WIFEXITED(status)) {
-        return WEXITSTATUS(status);
-    }
-#endif
-    return status;
-}
-
-static cli_run_result_t run_cli_capture(const char *args)
-{
-    cli_run_result_t result = {NULL, -1};
-    char *cmd = format_dup("%s %s 2>&1", NMO_CLI_PATH, args);
-    if (!cmd) {
-        return result;
-    }
-    FILE *pipe = NMO_POPEN(cmd, "r");
-    free(cmd);
-    if (!pipe) {
-        return result;
-    }
-
-    size_t cap = 4096u;
-    size_t len = 0u;
-    char *buf = (char *)malloc(cap);
-    int ch;
-    while (buf && (ch = fgetc(pipe)) != EOF) {
-        if (len + 2u > cap) {
-            char *next = (char *)realloc(buf, cap * 2u);
-            if (!next) {
-                free(buf);
-                buf = NULL;
-                break;
-            }
-            buf = next;
-            cap *= 2u;
-        }
-        buf[len++] = (char)ch;
-    }
-    if (buf) {
-        buf[len] = '\0';
-    }
-    result.exit_code = normalize_cli_exit_code(NMO_PCLOSE(pipe));
-    result.output = buf;
-    return result;
-}
-
 /* Runs the CLI and returns its output, or NULL (after printing it) when it fails. */
 static char *run_cli_ok(const char *args)
 {
@@ -148,15 +68,6 @@ static char *run_cli_ok(const char *args)
             args, result.exit_code, result.output ? result.output : "(null)");
     free(result.output);
     return NULL;
-}
-
-static void make_dir(const char *path)
-{
-#if defined(_WIN32)
-    _mkdir(path);
-#else
-    mkdir(path, 0777);
-#endif
 }
 
 /* Four CK3dObjects and a group holding A, C and D, in that order. */

@@ -10,38 +10,10 @@
 #include "object/nmo_context.h"
 #include "../../src/document/document_internal.h"
 #include "yyjson.h"
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#if !defined(_WIN32)
-#include <sys/stat.h>
-#else
-#include <direct.h>
-#endif
+#include "cli_test_helpers.h"
 
 #define NMO_SCRIPT_INTERFACE_FIXTURE NMO_TEST_DATA_FILE("BBSamples/Collisions/Prevent Collision.cmo")
 #define NMO_SCRIPT_INTERFACE_TARGET_ID 253u
-
-#if defined(__MINGW32__) || defined(__MINGW64__)
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#elif defined(_WIN32)
-#define NMO_POPEN _popen
-#define NMO_PCLOSE _pclose
-#else
-#define NMO_POPEN popen
-#define NMO_PCLOSE pclose
-#endif
-
-#ifndef NMO_CLI_PATH
-#define NMO_CLI_PATH "nmo"
-#endif
-
-typedef struct cli_run_result {
-    char *output;
-    int exit_code;
-} cli_run_result_t;
 
 typedef struct rewrite_manifest {
     uint32_t root_behavior_id;
@@ -57,82 +29,6 @@ typedef struct rewrite_manifest {
 
 static yyjson_val *find_array_object_by_name(yyjson_val *arr, const char *name);
 
-static cli_run_result_t run_cli_capture(const char *args)
-{
-    cli_run_result_t result = {0};
-    char cmd[2048];
-    snprintf(cmd, sizeof(cmd), "%s %s 2>&1", NMO_CLI_PATH, args);
-
-    FILE *pipe = NMO_POPEN(cmd, "r");
-    if (!pipe) {
-        return result;
-    }
-
-    size_t cap = 4096;
-    size_t len = 0;
-    char *buffer = (char *)malloc(cap);
-    if (!buffer) {
-        result.exit_code = NMO_PCLOSE(pipe);
-        return result;
-    }
-
-    char chunk[1024];
-    while (fgets(chunk, sizeof(chunk), pipe)) {
-        size_t chunk_len = strlen(chunk);
-        if (len + chunk_len + 1 > cap) {
-            size_t new_cap = cap * 2;
-            while (new_cap < len + chunk_len + 1) {
-                new_cap *= 2;
-            }
-            char *new_buffer = (char *)realloc(buffer, new_cap);
-            if (!new_buffer) {
-                free(buffer);
-                result.exit_code = NMO_PCLOSE(pipe);
-                return result;
-            }
-            buffer = new_buffer;
-            cap = new_cap;
-        }
-        memcpy(buffer + len, chunk, chunk_len);
-        len += chunk_len;
-    }
-
-    buffer[len] = '\0';
-    result.output = buffer;
-    result.exit_code = NMO_PCLOSE(pipe);
-    return result;
-}
-
-static const char *get_string_field(yyjson_val *obj, const char *key)
-{
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return yyjson_get_str(val);
-}
-
-static yyjson_val *get_object_field(yyjson_val *obj, const char *key)
-{
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return (val && yyjson_is_obj(val)) ? val : NULL;
-}
-
-static yyjson_val *get_array_field(yyjson_val *obj, const char *key)
-{
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return (val && yyjson_is_arr(val)) ? val : NULL;
-}
-
-static uint64_t get_uint_field(yyjson_val *obj, const char *key)
-{
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return (val && yyjson_is_uint(val)) ? yyjson_get_uint(val) : 0u;
-}
-
-static bool get_bool_field(yyjson_val *obj, const char *key)
-{
-    yyjson_val *val = yyjson_obj_get(obj, key);
-    return val && yyjson_is_bool(val) && yyjson_get_bool(val);
-}
-
 static uint32_t get_array_uint_at(yyjson_val *arr, size_t index)
 {
     yyjson_val *val = yyjson_arr_get(arr, index);
@@ -143,38 +39,6 @@ static uint32_t get_array_uint_at(yyjson_val *arr, size_t index)
         return (uint32_t)get_uint_field(val, "id");
     }
     return 0u;
-}
-
-static int file_exists(const char *path)
-{
-    FILE *fp = fopen(path, "rb");
-    if (!fp) {
-        return 0;
-    }
-    fclose(fp);
-    return 1;
-}
-
-static void make_dir(const char *path)
-{
-#if defined(_WIN32)
-    _mkdir(path);
-#else
-    mkdir(path, 0777);
-#endif
-}
-
-static void assert_validate_ok(const char *path)
-{
-    char args[1024];
-    cli_run_result_t result;
-
-    snprintf(args, sizeof(args), "validate all \"%s\"", path);
-    result = run_cli_capture(args);
-    ASSERT_NOT_NULL(result.output);
-    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
-    ASSERT_STR_CONTAINS(result.output, "Result: VALID");
-    free(result.output);
 }
 
 static void load_behavior_first_ios(const char *path,
