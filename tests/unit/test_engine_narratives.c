@@ -103,6 +103,7 @@ TEST(engine_narratives, migrate_copied_entity_group_and_array_after_sender_exit)
         ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(e, array, -1, CKARRAYTYPE_PARAMETER, CKPGUID_2DVECTOR));
         nmo_engine_checkpoint_t *root = NULL;
         ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
+        nmo_engine_checkpoint_stats_t before = nmo_engine_checkpoint_stats(root);
         size_t used = nmo_memory_region_used(e->runtime_region);
         if (!pass) {
             nmo_engine_transfer_begin(e);
@@ -117,6 +118,10 @@ TEST(engine_narratives, migrate_copied_entity_group_and_array_after_sender_exit)
             nmo_engine_checkpoint_stats_t stats;
             packet = nmo_engine_transfer_publish(e, root, 31, NULL, &bytes, NULL, &stats, NULL);
             ASSERT_NOT_NULL(packet);
+            nmo_engine_checkpoint_stats_t after = nmo_engine_checkpoint_stats(root);
+            ASSERT_TRUE(after.engine_bytes > before.engine_bytes);
+            ASSERT_TRUE(after.handle_bytes > before.handle_bytes);
+            ASSERT_EQ(before.engine_raw_bytes, after.engine_raw_bytes);
         } else if (pass == 1) {
             ASSERT_FALSE(nmo_engine_transfer_apply(e, root, 31, packet));
             ASSERT_TRUE(nmo_engine_checkpoint_matches(e, root));

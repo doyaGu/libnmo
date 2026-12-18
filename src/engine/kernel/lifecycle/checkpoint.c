@@ -412,6 +412,13 @@ nmo_engine_checkpoint_stats_t nmo_engine_checkpoint_stats(const nmo_engine_check
         stats.handle_bytes = image->handle_bytes;
 #ifdef NMO_COW_ENABLED
         if (image->origin) stats.handle_bytes += 64 + image->origin_size;
+        /* The local layout is retained once by its sector root. It adds
+         * storage, but does not change the decoded size of this checkpoint. */
+        if (image->copy_cache && image->copy_cache->index) {
+            const nmo_engine_checkpoint_t *index = image->copy_cache->index;
+            stats.engine_bytes += nmo_region_image_bytes(index->engine);
+            stats.handle_bytes += index->handle_bytes + 64 + index->origin_size;
+        }
 #endif
     }
     return stats;

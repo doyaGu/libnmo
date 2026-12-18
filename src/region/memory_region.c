@@ -457,8 +457,14 @@ bool nmo_region_image_belongs(const nmo_region_image_t *image, const nmo_memory_
 }
 
 size_t nmo_region_image_bytes(const nmo_region_image_t *image) {
-    return image->mapped + nmo_platform_heap_bytes(image, sizeof(*image)) +
-           nmo_region_patch_bytes(&image->patch);
+    size_t bytes = image->mapped + nmo_platform_heap_bytes(image, sizeof(*image)) +
+                   nmo_region_patch_bytes(&image->patch);
+#ifdef NMO_COW_ENABLED
+    if (image->changed)
+        bytes += nmo_platform_heap_bytes(image->changed,
+                                         image->mapped / image->owner->page * sizeof(size_t));
+#endif
+    return bytes;
 }
 
 size_t nmo_region_image_size(const nmo_region_image_t *image) {
