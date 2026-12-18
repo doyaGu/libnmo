@@ -331,6 +331,66 @@ TEST(memory_region, sparse_patch_switches_siblings_with_different_watermarks) {
     nmo_region_patch_free(&b);
 }
 
+#ifdef NMO_COW_ENABLED
+static bool find_derived_change(void *ctx, const unsigned char *live,
+                                const unsigned char *before, size_t n)
+{
+    unsigned *found = ctx;
+    for (size_t i = 0; i < n; ++i) {
+        if (live[i] == 7 && before[i] == 24) *found |= 1;
+        if (live[i] == 15 && before[i] == 7) *found |= 2;
+    }
+    return true;
+}
+
+TEST(memory_region, derived_layout_includes_clean_parent_pages_and_new_tails) {
+    const size_t size = 2 * 1024 * 1024 + 17;
+    for (int track = 0; track < 2; ++track) {
+        nmo_memory_region_t *r = nmo_memory_region_create(size * 2);
+        ASSERT_NOT_NULL(r);
+        nmo_allocator_t *alloc = nmo_memory_region_get_allocator(r);
+        unsigned char *data = nmo_alloc(alloc, size, 16);
+        ASSERT_NOT_NULL(data);
+        memset(data, 7, size);
+        nmo_region_image_t *root = nmo_region_image_create(r);
+        ASSERT_NOT_NULL(root);
+        if (track) nmo_region_image_track_root(root);
+        data[65536] = 24;
+        nmo_region_image_t *same = nmo_region_derive(r, root);
+        ASSERT_NOT_NULL(same);
+        ASSERT_NULL(nmo_region_derive(r, same));
+        unsigned char *extra = nmo_alloc(alloc, 65539, 16);
+        ASSERT_NOT_NULL(extra);
+        extra[65538] = 77;
+        nmo_region_image_t *grown = nmo_region_derive(r, root);
+        ASSERT_NOT_NULL(grown);
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(r, root));
+        data[131072] = 15;
+        nmo_region_image_t *directory = nmo_region_project_changes(r, same);
+        ASSERT_NOT_NULL(directory);
+        unsigned found = 0;
+        ASSERT_TRUE(nmo_region_visit_saved_changes(directory, find_derived_change, &found));
+        ASSERT_EQ(3u, found);
+        nmo_region_image_destroy(directory);
+        for (int i = 0; i < 2; ++i) {
+            ASSERT_EQ(NMO_OK, nmo_memory_region_restore(r, root));
+            ASSERT_EQ(NMO_OK, nmo_memory_region_prepare(r, grown));
+            nmo_memory_region_commit(r, grown, root);
+            ASSERT_EQ(77, extra[65538]);
+            ASSERT_EQ(24, data[65536]);
+            ASSERT_TRUE(nmo_region_image_matches(r, grown));
+            extra[65538] = 0;
+            ASSERT_EQ(NMO_OK, nmo_memory_region_restore(r, same));
+            ASSERT_TRUE(nmo_region_image_matches(r, same));
+        }
+        nmo_region_image_destroy(grown);
+        nmo_region_image_destroy(same);
+        nmo_region_image_destroy(root);
+        nmo_memory_region_destroy(r);
+    }
+}
+#endif
+
 TEST(memory_region, arbitrary_writes_rollback_after_saved_and_unsaved_transitions) {
     const size_t size = 2 * 1024 * 1024;
     nmo_memory_region_t *region = nmo_memory_region_create(size * 2);
@@ -697,6 +757,9 @@ TEST(memory_region, large_blocks_start_on_a_patch_line) {
 }
 
 TEST_MAIN_BEGIN()
+#ifdef NMO_COW_ENABLED
+REGISTER_TEST(memory_region, derived_layout_includes_clean_parent_pages_and_new_tails);
+#endif
 REGISTER_TEST(memory_region, large_blocks_start_on_a_patch_line);
 REGISTER_TEST(memory_region, restores_allocations_and_free_list);
 REGISTER_TEST(memory_region, root_probes_learn_late_writes_before_first_child);

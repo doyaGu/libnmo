@@ -36,6 +36,11 @@ struct nmo_region_image {
     bool projection, tracked;
     size_t mapped;
     unsigned char *bytes;
+#ifdef NMO_COW_ENABLED
+    const nmo_region_image_t *basis;
+    size_t changed_count;
+    size_t *changed;
+#endif
 };
 
 /* A block this large starts on a patch line (see region_allocate). */
@@ -204,6 +209,42 @@ nmo_region_image_t *nmo_region_image_create(nmo_memory_region_t *r) {
     return nmo_memory_region_capture_relative(r, NULL);
 }
 
+#ifdef NMO_COW_ENABLED
+static void *value_buffer(nmo_memory_region_t *region, size_t bytes);
+
+/* Give the schema a contiguous local address space. Unchanged pages can
+ * share the immutable encoding root on platforms with copy-on-write maps. */
+nmo_region_image_t *nmo_region_derive(nmo_memory_region_t *r, const nmo_region_image_t *root)
+{
+    if (!root || root->root || root->basis || root->owner != r || r->refs == SIZE_MAX) return NULL;
+    size_t size = nmo_memory_region_used(r);
+    if (size < root->size) return NULL;
+    size_t mapped = round_up(size, r->page);
+    if (!mapped) return NULL;
+    nmo_region_image_t *image = calloc(1, sizeof(*image));
+    if (!image) return NULL;
+    image->owner = r;
+    ++r->refs;
+    image->basis = root;
+    image->size = size;
+    image->mapped = mapped;
+    image->changed = calloc(mapped / r->page, sizeof(size_t));
+    image->bytes = nmo_platform_reserve_pages(mapped);
+    if (!image->changed || !image->bytes || !nmo_platform_commit_pages(image->bytes, mapped)) {
+        nmo_region_image_destroy(image);
+        return NULL;
+    }
+    nmo_platform_copy_pages(image->bytes, root->bytes, root->size, r->page);
+    for (size_t at = 0; at < size; at += r->page) {
+        size_t n = size - at < r->page ? size - at : r->page;
+        if (at + n <= root->size && !memcmp(root->bytes + at, r->base + at, n)) continue;
+        image->changed[image->changed_count++] = at;
+        memcpy(image->bytes + at, r->base + at, n);
+    }
+    return image;
+}
+#endif
+
 static nmo_region_image_t *capture_region(nmo_memory_region_t *r,
                                           const nmo_region_image_t *root, bool projection) {
     if (root && (root->owner != r || root->root))
@@ -225,8 +266,26 @@ static nmo_region_image_t *capture_region(nmo_memory_region_t *r,
             return NULL;
         }
         size_t tracked_bytes;
+        const nmo_region_image_t *tracked = root;
+#ifdef NMO_COW_ENABLED
+        if (projection && root->basis) tracked = root->basis;
+#endif
         const size_t *slots =
-            nmo_platform_capture_page_set(&r->overlay, r->base, root->bytes, &tracked_bytes);
+            nmo_platform_capture_page_set(&r->overlay, r->base, tracked->bytes, &tracked_bytes);
+#ifdef NMO_COW_ENABLED
+        /* A page clean against the sector can still differ from a copy.
+         * The union belongs to directory-only scratch, never the tracker. */
+        if (tracked != root && slots && tracked_bytes) {
+            size_t bytes = tracked_bytes / r->page * sizeof(*slots);
+            size_t *combined = value_buffer(r, bytes);
+            if (combined) {
+                memcpy(combined, slots, bytes);
+                for (size_t i = 0; i < root->changed_count && root->changed[i] < tracked_bytes; ++i)
+                    combined[root->changed[i] / r->page] = 1;
+            } else tracked_bytes = 0;
+            slots = combined;
+        }
+#endif
         r->prepared = NULL;
         if (!nmo_region_patch_encode_with_scratch(&image->patch, root->bytes, root->size, r->base,
                                                   size, slots, tracked_bytes, r->page,
@@ -480,6 +539,16 @@ uint64_t nmo_memory_region_restore_generation(const nmo_memory_region_t *r) {
 
 void nmo_memory_region_commit(nmo_memory_region_t *r, const nmo_region_image_t *image,
                               const nmo_region_image_t *source) {
+#ifdef NMO_COW_ENABLED
+    if (source && image->basis == source) {
+        for (size_t i = 0; i < image->changed_count; ++i) {
+            size_t at = image->changed[i], n = image->size - at;
+            memcpy(r->base + at, image->bytes + at, n < r->page ? n : r->page);
+        }
+        ++r->restore_generation;
+        return;
+    }
+#endif
     const nmo_region_image_t *base = image->root ? image->root : image;
     size_t shared = image->size < base->size ? image->size : base->size;
     /* After compaction the current state can be an exact saved child
@@ -524,5 +593,8 @@ void nmo_region_image_destroy(nmo_region_image_t *image) {
     if (image->bytes)
         nmo_platform_release_pages(image->bytes, image->mapped);
     nmo_region_patch_free(&image->patch);
+#ifdef NMO_COW_ENABLED
+    free(image->changed);
+#endif
     free(image);
 }
