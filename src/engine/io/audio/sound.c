@@ -221,15 +221,25 @@ void eng_wave_cache_release(eng_wave_cache_t *cache)
     }
 }
 
-/* Both frame hooks walk the dense wave column in world order. Filter
-   before resolving a writable component, keeping the selection live across
-   script playback, scene changes and restores. */
-static inline eng_sound_t *playing_sound_mut(nmo_engine_t *engine, const eng_audio_t *audio,
-                                            const nmo_world_iter_t *it, uint32_t i)
+/* The common inactive run needs only the playing flags. Keep the tail
+   and mixed groups in world order, including paused and fading voices. */
+static inline uint32_t skip_idle_sounds(const eng_sound_t *sounds, uint32_t i, uint32_t count)
 {
-    nmo_world_row_t row = nmo_world_iter_row(it, i);
-    const eng_sound_t *sound = nmo_world_row_get(&row, audio->sound_cid);
-    if (!sound || !sound->id || !sound->playing || sound->paused) return NULL;
+    while (count - i >= 4 && !((unsigned)sounds[i].playing | sounds[i + 1].playing |
+                               sounds[i + 2].playing | sounds[i + 3].playing))
+        i += 4;
+    return i;
+}
+
+/* A query range is contiguous. Resolve the read-only wave column once
+   per range, but enter the world write barrier for each playing voice.
+   Registration uses sizeof(eng_sound_t) and its natural alignment. */
+static inline eng_sound_t *playing_sound_mut(nmo_engine_t *engine, const eng_audio_t *audio,
+                                            const nmo_world_iter_t *it, const eng_sound_t *sounds,
+                                            uint32_t i)
+{
+    const eng_sound_t *sound = sounds + i;
+    if (!sound->playing || sound->paused || !sound->id) return NULL;
     return nmo_world_get_mut(engine->world, it->ids[i], audio->sound_cid);
 }
 
@@ -243,8 +253,12 @@ static void sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
                               &(nmo_world_query_desc_t){.class_id = NMO_CID_WAVESOUND, .derived = false},
                               &it);
         while (nmo_world_query_next(&it)) {
+            const eng_sound_t *sounds = nmo_world_row_get(&it.row, audio->sound_cid);
+            if (!sounds) continue;
             for (uint32_t i = 0; i < it.count; i++) {
-                eng_sound_t *sound = playing_sound_mut(engine, audio, &it, i);
+                i = skip_idle_sounds(sounds, i, it.count);
+                if (i == it.count) break;
+                eng_sound_t *sound = playing_sound_mut(engine, audio, &it, sounds, i);
                 if (!sound) continue;
                 sound->position += engine->delta;
                 if (sound->fade_left > 0.0f) {
@@ -642,8 +656,12 @@ static void sounds_end_frame(nmo_engine_t *engine, void *manager_state)
                           &(nmo_world_query_desc_t){.class_id = NMO_CID_WAVESOUND, .derived = false},
                           &it);
     while (nmo_world_query_next(&it)) {
+        const eng_sound_t *sounds = nmo_world_row_get(&it.row, audio->sound_cid);
+        if (!sounds) continue;
         for (uint32_t i = 0; i < it.count; i++) {
-            eng_sound_t *sound = playing_sound_mut(engine, audio, &it, i);
+            i = skip_idle_sounds(sounds, i, it.count);
+            if (i == it.count) break;
+            eng_sound_t *sound = playing_sound_mut(engine, audio, &it, sounds, i);
             if (!sound) continue;
             const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
             if (state == NULL || (eng_sound_type(state) & 1u) != 0) {
