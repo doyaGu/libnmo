@@ -1,5 +1,6 @@
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
+#include "../../src/engine/motion/physics/physics_internal.h"
 
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
@@ -1128,15 +1129,12 @@ TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active)
         f.script_id = fixture_add_script(&f, "Script", &f.script_in);
         fixture_begin_edit(&f);
         nmo_object_id_t block = block_of(&f, GUID_PHYSICALIZE, "Physicalize", target, 0, 0);
-        ASSERT_TRUE(block != 0);
-        if (rejection == 0) {
-            const char name[] = "No geometry";
-            fixture_input_value(&f, BLOCK_PIN(&f, block, 10), name, sizeof(name));
-        } else if (rejection == 2) {
-            const char group[] = "12345678";
-            fixture_input_value(&f, BLOCK_PIN(&f, block, 4), group, sizeof(group));
-        }
         nmo_object_id_t output = BLOCK_OUT(&f, block, 0);
+        ASSERT_TRUE(block && output);
+        if (rejection == 0)
+            fixture_input_value(&f, BLOCK_PIN(&f, block, 10), "No geometry", sizeof("No geometry"));
+        if (rejection == 2)
+            fixture_input_value(&f, BLOCK_PIN(&f, block, 4), "12345678", sizeof("12345678"));
         nmo_engine_options_t options = nmo_engine_options_default();
         options.fail_on = NMO_ENGINE_FAIL_BLOCK_ERROR;
         fixture_commit(&f, &options);
@@ -1155,7 +1153,9 @@ TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active)
         ASSERT_EQ(-1, failure.result); /* CKERR_INVALIDPARAMETER */
         ASSERT_TRUE(nmo_engine_io_is_active(f.engine, output));
         ASSERT_EQ(rejection == 1, recorder.objects);
-        ASSERT_EQ(rejection == 1, recorder.destroyed);
+        ASSERT_EQ(recorder.objects, recorder.destroyed);
+        const nmo_array_t *objects = &eng_physics_of(f.engine)->objects;
+        if (rejection == 1) ASSERT_NULL(NMO_ARRAY_DATA(eng_physics_object_t, objects)[0].handle);
         ASSERT_FALSE(nmo_engine_physics_object(f.engine, target, NULL));
         fixture_end(&f);
     }

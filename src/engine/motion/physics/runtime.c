@@ -149,6 +149,8 @@ void eng_physics_clear_calls(nmo_engine_t *engine, eng_physics_t *physics, nmo_o
 
 void eng_physics_free_object(nmo_engine_t *engine, eng_physics_object_t *object)
 {
+    /* Transfer visits dormant capacity, including failed creations and resets. */
+    object->handle = NULL;
 #ifdef NMO_COW_ENABLED
     if (object->shape_slot) {
         eng_physics_of(engine)->shape_slots[object->shape_slot - 1].used = false;
