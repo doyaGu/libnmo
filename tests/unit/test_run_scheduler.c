@@ -252,6 +252,36 @@ static yyjson_doc *find_reply_by_id(const char *output, uint64_t id) {
     return NULL;
 }
 
+TEST(run_scheduler, prepared_root_keeps_original_branch_and_survives_rebase) {
+    static const char *const script[] = {
+        "{\"id\":1,\"op\":\"root\",\"prepare_frames\":257}",
+        "{\"id\":2,\"op\":\"setup\",\"command\":\"step 3 0\"}",
+        "{\"id\":3,\"op\":\"root\",\"prepare_frames\":64}",
+        "{\"id\":4,\"op\":\"advance\",\"worker\":1,\"node\":1,\"commands\":[\"step 2 0\"]}",
+        "{\"id\":5,\"op\":\"root\",\"node\":2}",
+        "{\"id\":6,\"op\":\"probe\",\"node\":1,\"worker\":0,\"commands\":[\"step 1 0\"]}",
+        "{\"id\":7,\"op\":\"release\",\"node\":1}",
+        "{\"id\":8,\"op\":\"advance\",\"node\":2,\"worker\":0,\"commands\":[\"step 4 0\"]}",
+        "{\"id\":9,\"op\":\"close\"}",
+    };
+    char *output = NULL;
+    ASSERT_TRUE(run_script_and_capture(2u, 4u, script, sizeof(script) / sizeof(script[0]),
+                                       "test_run_scheduler_prepare.jsonl", &output));
+    const uint64_t frames[] = {0, 0, 3, 3, 5, 0, 4, 0, 9, 0};
+    for (uint64_t id = 1; id <= 9; ++id) {
+        yyjson_doc *reply = find_reply_by_id(output, id);
+        ASSERT_NOT_NULL(reply);
+        yyjson_val *root = yyjson_doc_get_root(reply);
+        ASSERT_EQ(id != 1, yyjson_get_bool(yyjson_obj_get(root, "ok")));
+        if (frames[id]) {
+            yyjson_val *state = yyjson_obj_get(root, "state");
+            ASSERT_EQ(frames[id], yyjson_get_uint(yyjson_obj_get(state, "frame")));
+        }
+        yyjson_doc_free(reply);
+    }
+    free(output);
+}
+
 TEST(run_scheduler, rebase_prunes_obsolete_ancestor_chain) {
     /* 2 workers, 6 advance/release/rebase cycles: only the current root stays live. */
     static const char *const script[] = {
@@ -467,6 +497,7 @@ TEST(run_scheduler, reserve_single_replica_before_placing_flexible_advances) {
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(run_scheduler, prepared_root_keeps_original_branch_and_survives_rebase);
     REGISTER_TEST(run_scheduler, reserve_single_replica_before_placing_flexible_advances);
     REGISTER_TEST(run_scheduler, balance_resident_parents_without_serializing_one_parent);
     REGISTER_TEST(run_scheduler, rebase_prunes_obsolete_ancestor_chain);

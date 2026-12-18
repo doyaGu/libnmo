@@ -89,6 +89,10 @@ const char *run_pool_local_setup(run_pool_local_t *local, const char *command, b
 const char *run_pool_local_root(run_pool_local_t *local, uint32_t serial, bool observe,
                                 yyjson_mut_doc *doc, yyjson_mut_val *out,
                                 run_pool_observation_t **observation);
+/* Optional, synchronous neutral branch used only as a delta baseline. */
+const char *run_pool_local_prepare(run_pool_local_t *local, uint32_t serial, const char *command,
+                                   run_pool_observation_t *digest, yyjson_mut_doc *doc,
+                                   yyjson_mut_val *out);
 /* child is the unpublished node an advance creates (its parent is source), else NULL. */
 const char *run_pool_local_execute(run_pool_local_t *local, const char *action,
                                    const run_logical_node_t *source,

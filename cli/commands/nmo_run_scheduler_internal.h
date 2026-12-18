@@ -54,7 +54,8 @@ struct job {
     yyjson_mut_doc *reply;
     uint64_t queued_at, estimate, frame;
     uint64_t command_cost; /* excludes materializing a nonresident parent */
-    uint32_t id, serial;
+    uint32_t id, serial, prepared;
+    run_pool_observation_t prepared_digest;
     action_t action;
     job_state_t state;
     bool observe, omit_bodies, detached, keep, in_wait;

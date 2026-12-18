@@ -297,6 +297,9 @@ static void execute(run_pool_local_t *local, job_t *job) {
     } else if (job->action == ROOT) {
         job->error = run_pool_local_root(local, job->serial, job->observe, doc, out,
                                          &job->observation);
+        if (!job->error && job->prepared)
+            job->error = run_pool_local_prepare(local, job->prepared, job->setup_command,
+                                                &job->prepared_digest, doc, out);
     } else if (job->action == REBASE) {
         job->error = run_pool_local_rebase(local, &job->source->view, job->keep, doc, out);
     } else {
@@ -471,6 +474,8 @@ static const char *broadcast(scheduler_t *p, bool root, const char *command, boo
     const char *error = NULL;
     if (root && !node)
         return "allocation_failed";
+    /* Reserve an internal serial. It never becomes a public handle. */
+    uint32_t prepared = root && command ? ++p->next_serial : 0;
     for (uint32_t i = 0; i < p->count; ++i) {
         job_t *j = jobs[i] = new_job(root ? ROOT : SETUP, &p->lanes[i], observe && !i);
         if (!j) {
@@ -478,6 +483,7 @@ static const char *broadcast(scheduler_t *p, bool root, const char *command, boo
             break;
         }
         j->setup_command = command;
+        j->prepared = prepared;
         j->serial = node ? node->view.serial : 0;
     }
     if (!error) {
@@ -490,7 +496,9 @@ static const char *broadcast(scheduler_t *p, bool root, const char *command, boo
             if (!error)
                 error = jobs[i]->error;
             if (!error && root &&
-                !run_pool_observation_equal(jobs[0]->observation, jobs[i]->observation))
+                (!run_pool_observation_equal(jobs[0]->observation, jobs[i]->observation) ||
+                 (prepared && !run_pool_observation_equal(&jobs[0]->prepared_digest,
+                                                          &jobs[i]->prepared_digest))))
                 error = "root_mismatch";
         }
         if (!error) {
@@ -561,10 +569,23 @@ static run_pool_lane_t *choose_lane(scheduler_t *p, yyjson_val *requested, logic
     }
     run_pool_lane_t *best = NULL;
     uint64_t best_score = 0, best_replay = 0;
+#ifdef NMO_COW_ENABLED
+    /* A structural edit can invalidate the entire portable schema. Prefer
+     * a live copy while one exists. Explicit worker requests above still
+     * exercise verified replay, as do evicted parents. */
+    uint32_t resident = !source->root && !source->view.transfer &&
+        source->view.transfer_status == NMO_ENGINE_TRANSFER_TOPOLOGY
+        ? source->present & ~source->forget_mask : 0;
+    for (uint32_t i = 0; resident && i < p->count; ++i)
+        if (p->lanes[i].retired) resident &= ~(1u << i);
+#endif
     for (uint32_t n = 0; n < p->count; ++n) {
         run_pool_lane_t *lane = &p->lanes[(p->cursor + n) % p->count];
         if (lane->retired)
             continue;
+#ifdef NMO_COW_ENABLED
+        if (resident && !(resident & (1u << lane->index))) continue;
+#endif
         uint64_t cost = replay_cost(source, lane->index);
         uint64_t score = lane->backlog + effective_replay_cost(cost);
         if (!best || score < best_score ||
@@ -1347,7 +1368,8 @@ static const char *dispatch(scheduler_t *p, yyjson_val *req, yyjson_mut_doc **re
     if (!setup && !root && !advance && !probe && !submit && !restore && !clone && !release &&
         !status && !manage && !batch_submit && !batch_wait && !batch_release && !stop)
         return "unknown_operation";
-    if ((node && (setup || status || manage || batch_submit || batch_wait || batch_release || stop)) ||
+    if ((yyjson_obj_get(req, "prepare_frames") && (!root || node)) ||
+        (node && (setup || status || manage || batch_submit || batch_wait || batch_release || stop)) ||
         (yyjson_obj_get(req, "worker") && !advance && !probe && !restore && !submit) ||
         (yyjson_obj_get(req, "bodies") && !advance && !probe && !restore && !submit) ||
         (yyjson_obj_get(req, "commands") && !advance && !probe && !submit) ||
@@ -1382,6 +1404,14 @@ static const char *dispatch(scheduler_t *p, yyjson_val *req, yyjson_mut_doc **re
         const char *command = string_field(value);
         if (value && !command)
             return "invalid_command";
+        char neutral[32];
+        yyjson_val *prepare = yyjson_obj_get(req, "prepare_frames");
+        if (root && prepare) {
+            if (!yyjson_is_uint(prepare) || !yyjson_get_uint(prepare) || yyjson_get_uint(prepare) > 256 ||
+                p->next_serial >= UINT32_MAX - 1) return "invalid_request";
+            snprintf(neutral, sizeof(neutral), "step %u 0", (unsigned)yyjson_get_uint(prepare));
+            command = neutral;
+        }
         return broadcast(p, root, command, want_state, reply);
     }
     if (!yyjson_is_uint(node))
