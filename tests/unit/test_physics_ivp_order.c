@@ -400,7 +400,9 @@ static void assert_native_impulse_projection(const float scale[3], double expect
 
 TEST(physics_ivp_order, native_core_impulse_projects_before_rounding_the_world_impulse)
 {
-    if (sizeof(ivp_real_t) == sizeof(float)) TEST_SKIP("Double-precision IVP required");
+#ifndef IVP_REAL_DOUBLE
+    TEST_SKIP("Double-precision IVP required");
+#endif
     assert_native_impulse_projection((float[3]){1, 1, 1}, 8.95268112799e-6, 0.00000001);
     assert_native_impulse_projection((float[3]){2, 3, 2}, -333.4402771, 0.00005);
 }
@@ -481,7 +483,9 @@ static nmo_object_id_t fixture_rotated_shifted_ball(engine_fixture_t *f, float c
 
 TEST(physics_ivp_order, wide_world_queries_match_native_impulses_on_rotated_shifted_bodies)
 {
-    if (sizeof(ivp_real_t) == sizeof(float)) TEST_SKIP("Double-precision IVP required");
+#ifndef IVP_REAL_DOUBLE
+    TEST_SKIP("Double-precision IVP required");
+#endif
     const struct {
         float c, s, z;
         double point[3];

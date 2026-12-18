@@ -47,8 +47,11 @@ set_property(TARGET ivp APPEND PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES
 # (Emscripten's) must not stop libnmo's build
 foreach(_nmo_ivp_target IN ITEMS ivp ivp_qhull)
     if(TARGET ${_nmo_ivp_target})
-        target_compile_options(${_nmo_ivp_target} PRIVATE
-                               $<IF:$<C_COMPILER_ID:MSVC>,/WX-,-Wno-error>)
+        if(MSVC)
+            nmo_msvc_dependency_warnings(${_nmo_ivp_target} /WX-)
+        else()
+            target_compile_options(${_nmo_ivp_target} PRIVATE -Wno-error)
+        endif()
     endif()
 endforeach()
 

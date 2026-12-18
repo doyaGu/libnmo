@@ -201,10 +201,7 @@ TEST(header1, included_metadata_only) {
 }
 
 TEST(header1, size_overflow) {
-    if (SIZE_MAX > UINT32_MAX) {
-        return;
-    }
-
+#if SIZE_MAX <= UINT32_MAX
     nmo_arena_t* arena = nmo_arena_create(NULL, 1024);
     ASSERT_NOT_NULL(arena);
 
@@ -221,6 +218,7 @@ TEST(header1, size_overflow) {
     ASSERT_EQ(result, NMO_ERR_CORRUPT);
 
     nmo_arena_destroy(arena);
+#endif
 }
 
 TEST(header1, write_failures_clear_outputs) {

@@ -187,11 +187,11 @@ static bool lookup_builtin_type(const char *name, size_t name_len, nmo_guid_t *o
     }
 
     if (str_equals_cs(name, name_len, "size_t")) {
-        if (sizeof(size_t) == 8) {
-            *out_guid = CKPGUID_UINT64;
-        } else {
-            *out_guid = CKPGUID_UINT32;
-        }
+#if SIZE_MAX == UINT64_MAX
+        *out_guid = CKPGUID_UINT64;
+#else
+        *out_guid = CKPGUID_UINT32;
+#endif
         return true;
     }
 

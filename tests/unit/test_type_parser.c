@@ -347,11 +347,8 @@ TEST(type_parser, parse_alias_size_t) {
     ASSERT_EQ(NMO_OK, res_alias);
 
     nmo_type_parse_result_t expected;
-    if (sizeof(size_t) == 8) {
-        ASSERT_EQ(NMO_OK, nmo_type_registry_parse_type_name(registry, "uint64", &expected));
-    } else {
-        ASSERT_EQ(NMO_OK, nmo_type_registry_parse_type_name(registry, "uint32", &expected));
-    }
+    const char *expected_name = sizeof(size_t) == 8 ? "uint64" : "uint32";
+    ASSERT_EQ(NMO_OK, nmo_type_registry_parse_type_name(registry, expected_name, &expected));
 
     ASSERT_EQ(result_alias.base_type_guid.d1, expected.base_type_guid.d1);
     ASSERT_EQ(result_alias.base_type_guid.d2, expected.base_type_guid.d2);

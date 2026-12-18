@@ -1313,7 +1313,7 @@ TEST(engine_world, ten_thousand_cycle_churn_holds_steady_watermark)
         ASSERT_EQ(NMO_OK, nmo_engine_object_rename(f.engine, parent, "ChurnRenamed"));
         ASSERT_EQ(parent, nmo_engine_object_named(f.engine, "ChurnRenamed", NMO_CID_3DENTITY));
 
-        uint32_t idx_slice = eng_alloc_indexes(f.engine, (uint32_t)(1u << (cycle % 5)));
+        uint32_t idx_slice = eng_alloc_indexes(f.engine, (size_t)1 << (cycle % 5));
         ASSERT_NE(UINT32_MAX, idx_slice);
         eng_free_indexes(f.engine, idx_slice);
 

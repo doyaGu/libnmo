@@ -87,7 +87,19 @@ set(NMO_SANITIZERS_ACTIVE OFF)
 
 # Compiler flags
 if(MSVC)
-    add_compile_options(/W4 /WX)
+    # MSVC diagnoses standard C flexible array members as zero-sized arrays.
+    add_compile_options(/W4 /WX /utf-8 $<$<COMPILE_LANGUAGE:C>:/wd4200>)
+    # Replace conflicting flags on bundled dependencies instead of passing
+    # both to cl.exe, which reports D9025 for each translation unit.
+    function(nmo_msvc_dependency_warnings target level)
+        get_property(options TARGET ${target} PROPERTY COMPILE_OPTIONS)
+        if(level STREQUAL "/w")
+            list(REMOVE_ITEM options /W4)
+        else()
+            list(REMOVE_ITEM options /WX)
+        endif()
+        set_property(TARGET ${target} PROPERTY COMPILE_OPTIONS ${options} ${level})
+    endfunction()
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
     if(CMAKE_BUILD_TYPE STREQUAL "Release")
         add_compile_options(/O2)
@@ -296,7 +308,11 @@ endif()
 if(NMO_ENABLE_CHECKPOINTS)
     add_library(nmo_lz4_objects OBJECT deps/lz4/lz4.c)
     set_target_properties(nmo_lz4_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    target_compile_options(nmo_lz4_objects PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/WX-,-Wno-error>)
+    if(MSVC)
+        nmo_msvc_dependency_warnings(nmo_lz4_objects /WX-)
+    else()
+        target_compile_options(nmo_lz4_objects PRIVATE -Wno-error)
+    endif()
     # The page tracking the checkpoint region builds on. The region
     # itself (src/region) and lz4 compile into nmo_engine.
     list(APPEND NMO_CORE_SOURCES src/platform/checkpoint_pages.c)
