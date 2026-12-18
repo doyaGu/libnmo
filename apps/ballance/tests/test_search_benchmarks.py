@@ -7,7 +7,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from ballance_benchmark_branches import corpus, pool_batch, ranges
 from ballance_benchmark_migration import migration_delta
-from ballance_benchmark_search import summarize
+from ballance_benchmark_search import require_same_route, summarize
 
 
 class MigrationTest(unittest.TestCase):
@@ -47,6 +47,14 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(summarize(self.report)['commands_sha256'], digest)
         self.report['commands'].reverse()
         self.assertNotEqual(summarize(self.report)['commands_sha256'], digest)
+
+    def test_worker_matrix_rejects_command_or_frame_drift(self):
+        first = dict(summarize(self.report), level=1, sector=1, workers=1, repeat=0)
+        later = dict(first, workers=16, repeat=1, solve_ms=1)
+        require_same_route(first, later)
+        for field, value in [('frame', 13), ('commands_sha256', 'different')]:
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+                require_same_route(first, {**later, field: value})
 
     def test_reject_incomplete_or_divergent_replays(self):
         for key, value in [
