@@ -153,31 +153,27 @@ nmo_status_t nmo_engine_checkpoint_status(const nmo_engine_t *engine, uint32_t f
     return status;
 }
 
-/* The managers' data a checkpoint keeps (eng_manager_desc_t::checkpoint_shared), retained;
-   false out of memory, with what was retained in `image` for nmo_engine_checkpoint_destroy() */
-static bool retain_shares(const nmo_engine_t *engine, nmo_engine_checkpoint_t *image) {
+/* Enumerate the live owners independently of the target image. Registration
+ * and activation can both change which managers own shared resources. */
+static size_t live_shares(const nmo_engine_t *engine, struct eng_checkpoint_share *shares) {
     size_t count = 0;
-    for (size_t i = 0; i < engine->managers.count; ++i)
-        if (NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i].active && NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i].desc->checkpoint_shared)
-            ++count;
-    if (count == 0)
-        return true;
-    image->shares = (struct eng_checkpoint_share *)nmo_alloc_zeroed_array(
-        &image->allocator, count, sizeof(*image->shares),
-        _Alignof(struct eng_checkpoint_share));
-    if (!image->shares)
-        return false;
     for (size_t i = 0; i < engine->managers.count; ++i) {
         const eng_manager_t *manager = &NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i];
-        if (!manager->active || !manager->desc->checkpoint_shared)
+        const eng_manager_desc_t *desc = manager->desc;
+        if (!manager->active || !desc->checkpoint_shared)
             continue;
-        void *data = manager->desc->checkpoint_shared(engine, eng_manager_resolve(engine, manager->state));
-        if (!manager->desc->retain_shared(data))
-            return false;
-        image->shares[image->share_count++] =
-            (struct eng_checkpoint_share){manager->desc, manager->desc->release_shared, data};
+        if (shares) {
+            shares[count] = (struct eng_checkpoint_share){
+                .identity = manager->sdk_desc ? (const void *)manager->sdk_desc : (const void *)desc,
+                .retain_shared = desc->retain_shared,
+                .release_shared = desc->release_shared,
+                .shared_stats = desc->shared_stats,
+                .data = desc->checkpoint_shared(engine, eng_manager_resolve(engine, manager->state)),
+            };
+        }
+        ++count;
     }
-    return true;
+    return count;
 }
 
 static void release_shares(struct eng_checkpoint_share *shares, size_t count) {
@@ -185,10 +181,10 @@ static void release_shares(struct eng_checkpoint_share *shares, size_t count) {
         shares[i].release_shared(shares[i].data);
 }
 
-/* Retain the image's shares again for a restore; false (nothing retained) out of memory */
-static bool reretain_shares(const nmo_engine_checkpoint_t *image) {
+/* On failure unwind only the references acquired by this call. */
+static bool retain_shares(const nmo_engine_checkpoint_t *image) {
     for (size_t i = 0; i < image->share_count; ++i) {
-        if (!image->shares[i].desc->retain_shared(image->shares[i].data)) {
+        if (!image->shares[i].retain_shared(image->shares[i].data)) {
             release_shares(image->shares, i);
             return false;
         }
@@ -196,9 +192,9 @@ static bool reretain_shares(const nmo_engine_checkpoint_t *image) {
     return true;
 }
 
-static const void *share_of(const nmo_engine_checkpoint_t *image, const eng_manager_desc_t *desc) {
+static const void *share_of(const nmo_engine_checkpoint_t *image, const void *identity) {
     for (size_t i = 0; image && i < image->share_count; ++i)
-        if (image->shares[i].desc == desc)
+        if (image->shares[i].identity == identity)
             return image->shares[i].data;
     return NULL;
 }
@@ -341,9 +337,20 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
         }
     }
     release_bindings(engine->host_allocator, &bindings);
-    if (!retain_shares(engine, image)) {
-        nmo_engine_checkpoint_destroy(image);
-        return NMO_ERR_NOMEM;
+    size_t count = live_shares(engine, NULL);
+    if (count) {
+        image->shares = nmo_alloc_zeroed_array(&image->allocator, count, sizeof(*image->shares),
+                                                _Alignof(struct eng_checkpoint_share));
+        if (!image->shares) {
+            nmo_engine_checkpoint_destroy(image);
+            return NMO_ERR_NOMEM;
+        }
+        image->share_count = live_shares(engine, image->shares);
+        if (!retain_shares(image)) {
+            image->share_count = 0;
+            nmo_engine_checkpoint_destroy(image);
+            return NMO_ERR_NOMEM;
+        }
     }
     if (!eng_module_cache_retain(engine->module_cache)) {
         nmo_engine_checkpoint_destroy(image);
@@ -406,9 +413,9 @@ nmo_engine_checkpoint_stats_t nmo_engine_checkpoint_stats(const nmo_engine_check
         for (size_t i = 0; i < image->provider_count; ++i)
             stats.physics_bytes += providers[i].ops->bytes(providers[i].image, &stats);
         for (size_t i = 0; i < image->share_count; ++i)
-            if (image->shares[i].desc->shared_stats)
-                image->shares[i].desc->shared_stats(image->shares[i].data,
-                                                    share_of(image->root, image->shares[i].desc), &stats);
+            if (image->shares[i].shared_stats)
+                image->shares[i].shared_stats(image->shares[i].data,
+                                              share_of(image->root, image->shares[i].identity), &stats);
         stats.handle_bytes = image->handle_bytes;
 #ifdef NMO_COW_ENABLED
         if (image->origin) stats.handle_bytes += 64 + image->origin_size;
@@ -1092,7 +1099,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
         child->provider_count > 1 || !nmo_region_image_belongs(child->engine, e->runtime_region))
         return NULL;
     for (size_t i = 0; i < child->share_count; ++i)
-        if (child->shares[i].data != share_of(root, child->shares[i].desc)) return NULL;
+        if (child->shares[i].data != share_of(root, child->shares[i].identity)) return NULL;
     *status = NMO_ENGINE_TRANSFER_REGION_SIZE;
     if (child->basis) root = child->basis;
     if (nmo_region_image_size(child->engine) != nmo_region_image_size(root->engine)) return NULL;
@@ -1410,9 +1417,10 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
     }
     struct eng_checkpoint_share inline_previous[ENG_CHECKPOINT_INLINE_CAP];
     struct eng_checkpoint_share *previous = inline_previous;
-    if (image->share_count > ENG_CHECKPOINT_INLINE_CAP) {
+    size_t previous_count = live_shares(engine, NULL);
+    if (previous_count > ENG_CHECKPOINT_INLINE_CAP) {
         previous = (struct eng_checkpoint_share *)eng_storage_calloc(
-            engine->host_allocator, image->share_count, sizeof(*previous));
+            engine->host_allocator, previous_count, sizeof(*previous));
         if (!previous) {
             release_bindings(engine->host_allocator, &bindings);
             return NMO_ERR_NOMEM;
@@ -1430,7 +1438,7 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
             return NMO_ERR_NOMEM;
         }
     }
-    if (!reretain_shares(image)) {
+    if (!retain_shares(image)) {
         if (tokens != inline_tokens)
             eng_storage_free(engine->host_allocator, tokens);
         if (previous != inline_previous)
@@ -1447,12 +1455,8 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
         release_bindings(engine->host_allocator, &bindings);
         return NMO_ERR_NOMEM;
     }
-    for (size_t i = 0; i < image->share_count; ++i) {
-        const eng_manager_desc_t *desc = image->shares[i].desc;
-        previous[i] = (struct eng_checkpoint_share){
-            desc, desc->release_shared,
-            desc->checkpoint_shared(engine, eng_manager_state(engine, desc))};
-    }
+    if (previous_count)
+        live_shares(engine, previous);
     nmo_engine_module_cache_t *previous_modules = engine->module_cache;
     measured = measured && nmo_platform_monotonic_ns(&prepared);
     const eng_checkpoint_provider_image_t *providers = image_providers(image);
@@ -1504,7 +1508,7 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
     host->restored_topology = image->topology_epoch;
     engine->vm_host->verification_size = 0;
     engine->vm_host->region_generation = nmo_memory_region_restore_generation(region);
-    release_shares(previous, image->share_count);
+    release_shares(previous, previous_count);
     if (tokens != inline_tokens)
         eng_storage_free(engine->host_allocator, tokens);
     if (previous != inline_previous)

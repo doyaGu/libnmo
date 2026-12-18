@@ -589,11 +589,81 @@ TEST(engine_export_manager, registration_is_not_a_checkpoint_boundary)
     ASSERT_EQ(NMO_ERR_INVALID_STATE, init_restore_status);
     ASSERT_TRUE(registered);
 }
+
+static int manager_refs;
+
+static void init_reference(nmo_engine_t *e, void *state)
+{
+    (void)e;
+    (void)state;
+    ++manager_refs;
+}
+
+static void destroy_reference(nmo_engine_t *e, void *state)
+{
+    (void)e;
+    (void)state;
+    --manager_refs;
+}
+
+static void *manager_reference(const nmo_engine_t *e, const void *state)
+{
+    (void)e;
+    (void)state;
+    return &manager_refs;
+}
+
+static bool retain_reference(void *data)
+{
+    ++*(int *)data;
+    return true;
+}
+
+static void release_reference(void *data)
+{
+    --*(int *)data;
+}
+
+TEST(engine_export_manager, restore_across_shared_manager_registration)
+{
+    static const nmo_engine_manager_desc_t desc = {
+        .name = "Reference", .state_size = sizeof(int), .init = init_reference,
+        .destroy = destroy_reference, .checkpoint_shared = manager_reference,
+        .retain_shared = retain_reference, .release_shared = release_reference
+    };
+    static const nmo_engine_manager_desc_t other = {.name = "Other", .state_size = sizeof(int)};
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    nmo_engine_t *e = f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+    nmo_engine_checkpoint_t *a = NULL, *b = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(e, 0, &a));
+    ASSERT_EQ(NMO_OK, nmo_engine_register_manager(e, &desc, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(e, 0, &b));
+    ASSERT_EQ(2, manager_refs);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, a));
+    ASSERT_EQ(1, manager_refs);
+    /* Reuse the rolled-back adapter's storage before reading the newer image. */
+    ASSERT_EQ(NMO_OK, nmo_engine_register_manager(e, &other, NULL, NULL));
+    (void)nmo_engine_checkpoint_stats(b);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, b));
+    ASSERT_NOT_NULL(nmo_engine_manager_state(e, &desc));
+    ASSERT_EQ(2, manager_refs);
+    nmo_engine_checkpoint_destroy(b);
+    nmo_engine_checkpoint_destroy(a);
+    ASSERT_EQ(1, manager_refs);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    fixture_end(&f);
+    ASSERT_EQ(0, manager_refs);
+}
 #endif
 
 TEST_MAIN_BEGIN()
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_export_manager, registration_is_not_a_checkpoint_boundary);
+    REGISTER_TEST(engine_export_manager, restore_across_shared_manager_registration);
 #endif
     REGISTER_TEST(engine_export_manager, manager_save_data_behaviormanager_custom_sdk_and_no_save_hooks);
     REGISTER_TEST(engine_export_manager, review_regressions_begin_mgr_chunk_level_scene_dedup_and_objarray_ic);

@@ -93,8 +93,12 @@ struct nmo_engine_checkpoint {
     size_t provider_count;
     /* The managers' shared data (checkpoint_shared), retained */
     struct eng_checkpoint_share {
-        const eng_manager_desc_t *desc;
+        /* The SDK adapter lives in the rollback region. Keep the static
+         * descriptor identity and callbacks independently of its storage. */
+        const void *identity;
+        bool (*retain_shared)(void *data);
         void (*release_shared)(void *data);
+        void (*shared_stats)(const void *data, const void *root, nmo_engine_checkpoint_stats_t *stats);
         void *data;
     } *shares;
     size_t share_count;
