@@ -80,23 +80,33 @@ static bool describe_fast(const eng_op_lookup_t *b, eng_op_fast_desc_t *desc)
     bool boolean = nmo_guid_equals(b->t1->guid, CKPGUID_BOOL);
     if (!fp && !boolean && !nmo_guid_equals(b->t1->guid, CKPGUID_INT)) return false;
     eng_op_fast_desc_t d = {.order = ENG_OP_ORDER_LR, .floating = fp, .boolean = boolean};
-    if (nmo_builtin_is_scalar_extremum(fn, &floating)) {
-        if (fp != floating) return false;
-        d.op = nmo_guid_equals(b->guid, NMO_OP_GUID_MIN) ? ENG_SC_MIN : ENG_SC_MAX;
-        d.order = fp ? ENG_OP_ORDER_RL_RELOAD_R : ENG_OP_ORDER_RL_SNAP_R;
-    } else if (nmo_builtin_is_int_order(fn) || nmo_builtin_is_float_order(fn)) {
-        if (nmo_guid_equals(b->guid, NMO_OP_GUID_LESS)) d.op = ENG_SC_LT;
-        else if (nmo_guid_equals(b->guid, NMO_OP_GUID_LESS_EQ)) d.op = ENG_SC_LE;
-        else if (nmo_guid_equals(b->guid, NMO_OP_GUID_GREATER)) d.op = ENG_SC_GT;
-        else if (nmo_guid_equals(b->guid, NMO_OP_GUID_GREATER_EQ)) d.op = ENG_SC_GE;
+    kind = nmo_builtin_scalar_order_kind(fn, &floating);
+    if (!nmo_guid_is_null(kind)) {
+        if (boolean || fp != floating || !nmo_guid_equals(kind, b->guid)) return false;
+        if (nmo_guid_equals(kind, NMO_OP_GUID_MIN) || nmo_guid_equals(kind, NMO_OP_GUID_MAX)) {
+            if (!nmo_guid_equals(b->tr->guid, b->t1->guid)) return false;
+            d.op = nmo_guid_equals(kind, NMO_OP_GUID_MIN) ? ENG_SC_MIN : ENG_SC_MAX;
+            d.order = fp ? ENG_OP_ORDER_RL_RELOAD_R : ENG_OP_ORDER_RL_SNAP_R;
+        } else if (nmo_guid_equals(kind, NMO_OP_GUID_LESS)) d.op = ENG_SC_LT;
+        else if (nmo_guid_equals(kind, NMO_OP_GUID_LESS_EQ)) d.op = ENG_SC_LE;
+        else if (nmo_guid_equals(kind, NMO_OP_GUID_GREATER)) d.op = ENG_SC_GT;
+        else if (nmo_guid_equals(kind, NMO_OP_GUID_GREATER_EQ)) d.op = ENG_SC_GE;
         else return false;
-    } else if (fn == nmo_builtin_bool_and || fn == nmo_builtin_bool_or) {
-        d.op = fn == nmo_builtin_bool_and ? ENG_SC_AND : ENG_SC_OR;
-        d.order = d.op == ENG_SC_AND ? ENG_OP_ORDER_BOOL_AND_SC : ENG_OP_ORDER_BOOL_OR_SC;
-    } else if (fn == nmo_builtin_bool_xor) d.op = ENG_SC_XOR;
-    else if (fn == nmo_builtin_bool_equal || fn == nmo_builtin_dword_equal) d.op = ENG_SC_EQ_BITS;
-    else if (fn == nmo_builtin_bool_not_equal || fn == nmo_builtin_dword_not_equal) d.op = ENG_SC_NE_BITS;
+    } else if (boolean && fn == nmo_builtin_bool_and && nmo_guid_equals(b->guid, NMO_OP_GUID_AND)) {
+        d.op = ENG_SC_AND;
+        d.order = ENG_OP_ORDER_BOOL_AND_SC;
+    } else if (boolean && fn == nmo_builtin_bool_or && nmo_guid_equals(b->guid, NMO_OP_GUID_OR)) {
+        d.op = ENG_SC_OR;
+        d.order = ENG_OP_ORDER_BOOL_OR_SC;
+    } else if (boolean && fn == nmo_builtin_bool_xor && nmo_guid_equals(b->guid, NMO_OP_GUID_XOR))
+        d.op = ENG_SC_XOR;
+    else if (fn == (boolean ? nmo_builtin_bool_equal : nmo_builtin_dword_equal) &&
+             nmo_guid_equals(b->guid, NMO_OP_GUID_EQUAL)) d.op = ENG_SC_EQ_BITS;
+    else if (fn == (boolean ? nmo_builtin_bool_not_equal : nmo_builtin_dword_not_equal) &&
+             nmo_guid_equals(b->guid, NMO_OP_GUID_NOT_EQUAL)) d.op = ENG_SC_NE_BITS;
     else return false;
+    if (d.op != ENG_SC_MIN && d.op != ENG_SC_MAX && !nmo_guid_equals(b->tr->guid, CKPGUID_BOOL))
+        return false;
     *desc = d;
     return true;
 }

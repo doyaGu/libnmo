@@ -550,6 +550,62 @@ static void check_same_extremum(nmo_guid_t guid, bool floating)
     fixture_end(&f);
 }
 
+TEST(engine_operations, custom_min_alias_keeps_its_registered_function)
+{
+    const nmo_guid_t alias = NMO_GUID(0x70423876, 0x99da1a2f);
+    const nmo_guid_t minimum = NMO_OP_GUID_MIN;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t left = local_int(&f, "Left", 2);
+        nmo_object_id_t right = local_int(&f, "Right", 7);
+        /* Model a plugin-authored graph before installing its runtime binding. */
+        nmo_object_id_t op = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, minimum,
+                                                       left, right, 0, &op));
+        nmo_parameteroperation_state_t *state = fixture_state(&f, op);
+        ASSERT_NOT_NULL(state);
+        state->operation_guid = alias;
+        nmo_object_id_t out = nmo_parameteroperation_out_id(state);
+        ASSERT_TRUE(out && identity_of(&f, out, CKPGUID_INT, f.script_in));
+        nmo_engine_options_t options = nmo_engine_options_default();
+        if (i) options.exec_flags |= NMO_ENGINE_EXEC_DISABLE_VM;
+        fixture_commit(&f, &options);
+        nmo_engine_t *e = f.engine;
+        const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(e->types, CKPGUID_INT);
+        const nmo_operation_tree_cell_t *cell = NULL;
+        ASSERT_EQ(NMO_OK, nmo_operation_registry_find_typed(e->operations_registry, &minimum,
+                                                           type, type, type, e->types, &cell));
+        ASSERT_NOT_NULL(cell);
+        nmo_operation_desc_t desc = cell->desc;
+        nmo_operation_registry_t *stock = e->operations_registry;
+        nmo_allocator_t heap = nmo_allocator_default();
+        nmo_arena_t *arena = nmo_arena_create(&heap, 4096);
+        ASSERT_NOT_NULL(arena);
+        nmo_operation_registry_t *registry = nmo_operation_registry_create(arena);
+        ASSERT_NOT_NULL(registry);
+        ASSERT_EQ(NMO_OK, nmo_operation_registry_register(registry, &desc, e->types));
+        desc.operation_guid = alias;
+        desc.name = "Custom minimum";
+        ASSERT_EQ(NMO_OK, nmo_operation_registry_register(registry, &desc, e->types));
+        ASSERT_EQ(NMO_OK, nmo_operation_registry_finalize(registry, e->types));
+        e->operations_registry = registry;
+        eng_param_t value = {.type = CKPGUID_INT, .type_desc = type};
+        eng_op_fast_desc_t fast;
+        ASSERT_TRUE(eng_op_classify(e, minimum, &value, &value, &value, &fast));
+        ASSERT_EQ(ENG_SC_MIN, fast.op);
+        ASSERT_FALSE(eng_op_classify(e, alias, &value, &value, &value, &fast));
+        run_frame(&f, 16);
+        int32_t result = 0;
+        read_value(&f, out, &result, sizeof(result));
+        ASSERT_EQ(2, result);
+        e->operations_registry = stock;
+        fixture_end(&f);
+        nmo_operation_registry_destroy(registry);
+        nmo_arena_destroy(arena);
+    }
+}
+
 TEST(engine_operations, same_extrema_sample_right_at_the_registered_time)
 {
     check_same_extremum(NMO_OP_GUID_MIN, false);
@@ -1233,6 +1289,7 @@ TEST(engine_operations, vm_recursive_input_uses_running_guard)
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_operations, custom_min_alias_keeps_its_registered_function);
     REGISTER_TEST(engine_operations, vm_recursive_input_uses_running_guard);
     REGISTER_TEST(engine_operations, vm_float_word_equality_includes_nan_payload_and_zero_sign);
     REGISTER_TEST(engine_operations, vm_order_feedback_short_circuit_and_repeated_demand);

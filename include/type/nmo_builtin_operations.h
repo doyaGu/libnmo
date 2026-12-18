@@ -48,6 +48,8 @@ NMO_API nmo_operation_fn nmo_bound_trigonometry(nmo_operation_fn fn);
 NMO_API nmo_operation_fn nmo_bound_inverse(nmo_operation_fn fn);
 NMO_API bool nmo_builtin_is_scalar_division(nmo_operation_fn fn, bool *floating);
 NMO_API bool nmo_builtin_is_scalar_extremum(nmo_operation_fn fn, bool *floating);
+/** Return the canonical comparison or extremum GUID for this scalar implementation. */
+NMO_API nmo_guid_t nmo_builtin_scalar_order_kind(nmo_operation_fn fn, bool *floating);
 
 #define NMO_OP_ROW_BINARY(OP, NAME, DESC, TYPE, PRIO, FN) \
     { \

@@ -528,6 +528,17 @@ bool nmo_builtin_is_scalar_extremum(nmo_operation_fn fn, bool *floating) {
     return *floating || fn == op_min_int || fn == op_max_int;
 }
 
+nmo_guid_t nmo_builtin_scalar_order_kind(nmo_operation_fn fn, bool *floating) {
+    *floating = nmo_builtin_is_float_order(fn) || fn == op_min_float || fn == op_max_float;
+    if (fn == op_min_int || fn == op_min_float) return NMO_OP_GUID_MIN;
+    if (fn == op_max_int || fn == op_max_float) return NMO_OP_GUID_MAX;
+    if (fn == op_less_int || fn == op_less_float) return NMO_OP_GUID_LESS;
+    if (fn == op_less_equal_int || fn == op_less_equal_float) return NMO_OP_GUID_LESS_EQ;
+    if (fn == op_greater_int || fn == op_greater_float) return NMO_OP_GUID_GREATER;
+    if (fn == op_greater_equal_int || fn == op_greater_equal_float) return NMO_OP_GUID_GREATER_EQ;
+    return NMO_GUID_NULL;
+}
+
 /* ============================================================================
  * Registration Functions
  * ============================================================================ */
