@@ -872,7 +872,29 @@ static void free_entities2d(nmo_engine_t *engine, void *manager_state)
     nmo_array_dispose(&entities->sprite_texts);
 }
 
+#ifdef NMO_COW_ENABLED
+static void visit_rectangles(const nmo_engine_t *engine, const void *state, eng_transfer_visitor_t *v)
+{
+    (void)state;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world,
+                          &(nmo_world_query_desc_t){.class_id = NMO_CID_2DENTITY, .derived = true}, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; ++i) {
+            nmo_world_row_t row = nmo_world_iter_row(&it, i);
+            const nmo_2dentity_state_t *entity = nmo_world_row_get(&row, NMO_CID_2DENTITY);
+            if (!entity) continue;
+            ENG_TRANSFER(v, entity->rect);
+            ENG_TRANSFER(v, entity->homogeneous_rect);
+        }
+    }
+}
+#endif
+
 const eng_manager_desc_t eng_entities2d_desc = {
+#ifdef NMO_COW_ENABLED
+    .visit_transfer = visit_rectangles,
+#endif
     .name = "2d entities",
     .state_size = sizeof(eng_entities2d_t),
     .slot = ENG_MANAGER_SLOT_ENTITIES2D,
