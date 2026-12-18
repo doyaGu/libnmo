@@ -558,12 +558,23 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
     size_t needed = p->body_count + 1u;
 #if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
     if (p->world && p->body_count < NMO_IVP_BODY_SLOTS) {
-        if (!p->body_slots[p->body_count].owner) body = &p->body_slots[p->body_count];
+        /* Public enumeration compacts on removal. Keep the remaining
+         * proxies stable and reuse the hole, not a heap binding. */
+        size_t index = p->body_count;
+        if (p->body_slots[index].owner) {
+            index = 0;
+            while (index < p->body_count && p->body_slots[index].owner) ++index;
+        }
+        if (!p->body_slots[index].owner) body = &p->body_slots[index];
         needed = NMO_IVP_BODY_SLOTS;
     }
 #endif
     if (!nmo_reserve_items(p->allocator, (void **)&p->bodies, p->body_count, &p->body_capacity,
                            needed, sizeof(*p->bodies))) return NMO_ERR_NOMEM;
+#if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
+    if (p->world && !p->body_count)
+        memset(p->bodies, 0, needed * sizeof(*p->bodies));
+#endif
     if (!body) body = nmo_alloc_zeroed_array(p->allocator, 1, bytes, IVP_STORAGE_ALIGNMENT);
     if (!body) return NMO_ERR_NOMEM;
     body->owner = p;
@@ -691,6 +702,7 @@ static void destroy_object(void *user_data, void *handle)
         if (p->bodies[i] == body) {
             memmove(&p->bodies[i], &p->bodies[i + 1], (p->body_count - i - 1u) * sizeof(*p->bodies));
             p->body_count--;
+            p->bodies[p->body_count] = NULL;
 #ifdef NMO_IVP_HANDLE_WORLD
             if (p->world) nmo_ivp_world_reindex(p, i);
 #endif

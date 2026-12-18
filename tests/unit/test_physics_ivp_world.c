@@ -272,7 +272,10 @@ static ivp_body_t *append_sphere(nmo_physics_ivp_t *p, nmo_object_id_t id)
 {
     if (!nmo_reserve_items(p->allocator, (void **)&p->bodies, p->body_count,
                            &p->body_capacity, NMO_IVP_BODY_SLOTS, sizeof(*p->bodies))) return NULL;
-    ivp_body_t *b = &p->body_slots[p->body_count];
+    size_t index = 0;
+    while (index < NMO_IVP_BODY_SLOTS && p->body_slots[index].owner) ++index;
+    if (index == NMO_IVP_BODY_SLOTS) return NULL;
+    ivp_body_t *b = &p->body_slots[index];
     b->owner = p;
     b->entity = id;
     b->world_scale[0] = b->world_scale[1] = b->world_scale[2] = 1;
@@ -286,17 +289,30 @@ static ivp_body_t *append_sphere(nmo_physics_ivp_t *p, nmo_object_id_t id)
     return b;
 }
 
-TEST(ivp_world, append_bindings_after_publisher_exit)
+static void check_body_order(size_t initial, bool replace)
 {
     nmo_physics_ivp_t *a = new_adapter(), *b = new_adapter();
     ASSERT_NOT_NULL(a);
     ASSERT_NOT_NULL(b);
-    ASSERT_NOT_NULL(append_sphere(a, 7));
-    ASSERT_NOT_NULL(append_sphere(b, 7));
+    for (size_t i = 0; i < initial; ++i) {
+        ASSERT_NOT_NULL(append_sphere(a, (nmo_object_id_t)(7 + i)));
+        ASSERT_NOT_NULL(append_sphere(b, (nmo_object_id_t)(7 + i)));
+    }
     const nmo_engine_transfer_codec_t *codec = nmo_physics_ivp_transfer_codec();
     nmo_ivp_image_t *base = nmo_ivp_capture(a), *root = nmo_ivp_capture(b);
     ASSERT_NOT_NULL(base);
     ASSERT_NOT_NULL(root);
+    if (replace) {
+        ivp_body_h_t old = a->bodies[0]->handle;
+        ASSERT_EQ(IVP_OK, ivp_world_destroy_body(a->world, old));
+        ivp_world_clear_events(a->world);
+        a->by_slot[old.slot] = UINT32_MAX;
+        memset(a->bodies[0], 0, sizeof(*a->bodies[0]));
+        --a->body_count;
+        memmove(a->bodies, a->bodies + 1, a->body_count * sizeof(*a->bodies));
+        a->bodies[a->body_count] = NULL;
+        nmo_ivp_world_reindex(a, 0);
+    }
     ivp_body_t *body = append_sphere(a, 23);
     ASSERT_NOT_NULL(body);
     uint32_t key = codec->constraint_key(a, body);
@@ -326,6 +342,12 @@ TEST(ivp_world, append_bindings_after_publisher_exit)
             ASSERT_TRUE(local == codec->constraint_at(b, packet, key));
             ASSERT_TRUE(local->owner == b);
             ASSERT_EQ(23u, local->entity);
+            ASSERT_TRUE(local == b->bodies[b->body_count - 1]);
+            if (initial > 1) {
+                ASSERT_EQ(8u, b->bodies[0]->entity);
+                ASSERT_TRUE(b->bodies[0] == &b->body_slots[1]);
+                ASSERT_TRUE(local == &b->body_slots[0]);
+            }
             ASSERT_EQ(IVP_OK, ivp_world_step_psi(b->world));
             ASSERT_EQ(expected, ivp_world_state_hash(b->world));
             ASSERT_TRUE(nmo_ivp_restore(b, root));
@@ -336,6 +358,21 @@ TEST(ivp_world, append_bindings_after_publisher_exit)
     }
     nmo_ivp_image_destroy(root);
     drop_adapter(b);
+}
+
+TEST(ivp_world, append_bindings_after_publisher_exit)
+{
+    check_body_order(1, false);
+}
+
+TEST(ivp_world, replace_body_generation_after_publisher_exit)
+{
+    check_body_order(1, true);
+}
+
+TEST(ivp_world, retain_creation_order_when_reusing_a_compacted_proxy)
+{
+    check_body_order(3, true);
 }
 
 static bool prepare_joint_slots(nmo_physics_ivp_t *p)
@@ -414,6 +451,8 @@ TEST(ivp_world, transfer_rebinds_permuted_joint_slots_after_sender_exit)
 TEST_MAIN_BEGIN()
 #ifdef NMO_COW_ENABLED
     REGISTER_TEST(ivp_world, append_bindings_after_publisher_exit);
+    REGISTER_TEST(ivp_world, replace_body_generation_after_publisher_exit);
+    REGISTER_TEST(ivp_world, retain_creation_order_when_reusing_a_compacted_proxy);
     REGISTER_TEST(ivp_world, transfer_rebinds_permuted_joint_slots_after_sender_exit);
 #endif
     REGISTER_TEST(ivp_world, restore_motion_into_peer_bindings_after_sender_exit);

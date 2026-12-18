@@ -119,7 +119,7 @@ struct nmo_ivp_image {
     joint_root_t *bindings; /* only kept by a local full root */
     size_t joint_count, joint_slots;
     binding_root_t *adapter;
-    size_t suffix; /* number of replaced or appended bindings */
+    bool remap; /* body order or generation changed */
     bool bindings_only;
 #endif
     ivp_memory_image_info_t info;
@@ -240,12 +240,18 @@ static size_t changed_bytes(const void *a, const void *b, size_t size)
     return count;
 }
 
-/* The ordered suffix, counts and distinct proxies are disjoint subsets
- * of the exported adapter. Equality of exact difference counts proves
- * no other byte changed, without relying on allocator header offsets. */
+static size_t body_index(const nmo_physics_ivp_t *p, const ivp_body_t *b)
+{
+    uintptr_t offset = (uintptr_t)b - (uintptr_t)p->body_slots;
+    if (offset >= sizeof(p->body_slots) || offset % sizeof(*b)) return NMO_IVP_BODY_SLOTS;
+    return offset / sizeof(*b);
+}
+
+/* The ordered arrays, counts and distinct proxies are disjoint subsets
+ * of the exported adapter. Exact difference counts exclude unrelated writes. */
 static bool only_binding_changes(const nmo_physics_ivp_t *p, const nmo_ivp_image_t *root,
                                const unsigned char *live, const nmo_region_patch_t *patch,
-                                 size_t *suffix)
+                                 bool *remap)
 {
     size_t n = changed_bytes(&p->joint_count, &root->joint_count, sizeof(size_t));
     for (size_t i = 0; i < p->joint_slots; ++i) {
@@ -259,32 +265,7 @@ static bool only_binding_changes(const nmo_physics_ivp_t *p, const nmo_ivp_image
         n += changed_bytes(&root->bindings[i].local, &p->joints[i], sizeof(ivp_joint_t *));
         n += changed_bytes(&root->bindings[i].value, root->bindings[i].local, sizeof(ivp_joint_t));
     }
-    size_t replaced = 0;
-    if (root->map && p->body_count > root->map->count) {
-        const binding_root_t *r = root->adapter;
-        if (!r || p->body_count > NMO_IVP_BODY_SLOTS || p->slot_count != p->body_count ||
-            p->shape_count < r->shapes || p->shape_count > NMO_IVP_BODY_SLOTS ||
-            p->bodies != r->order || p->by_slot != r->indices || p->shapes != r->cache)
-            return false;
-        size_t first = 0;
-        while (first < r->bodies && p->bodies[first] == r->items[first] &&
-               ivp_body_h_eq(p->bodies[first]->handle, root->map->bodies[first].handle)) ++first;
-        for (size_t i = first; i < p->body_count; ++i) {
-            const ivp_body_t *b = &p->body_slots[i];
-            if (p->bodies[i] != b || b->owner != p || b->handle.slot != i || p->by_slot[i] != i ||
-                (i < r->bodies ? r->items[i] != b : r->bank[i].owner != NULL)) return false;
-        }
-        replaced = p->body_count - first;
-        n += changed_bytes(&p->body_count, &r->bodies, sizeof(size_t)) +
-             changed_bytes(&p->slot_count, &r->slots, sizeof(size_t)) +
-             changed_bytes(&p->shape_count, &r->shapes, sizeof(size_t)) +
-             changed_bytes(p->body_slots + first, r->bank + first, replaced * sizeof(*r->bank)) +
-             changed_bytes(p->bodies + first, r->items + first, replaced * sizeof(*r->items)) +
-             changed_bytes(p->by_slot + first, r->by_slot + first, replaced * sizeof(*r->by_slot));
-        if (p->shape_count > r->shapes)
-            n += changed_bytes(p->shapes + r->shapes, r->names + r->shapes,
-                               (p->shape_count - r->shapes) * sizeof(*r->names));
-    }
+    size_t changed = 0;
     /* The encoder has already proved equality outside the listed lines.
      * Compare only those lines, including a possibly short final line. */
     const size_t line = NMO_REGION_PATCH_LINE;
@@ -296,12 +277,43 @@ static bool only_binding_changes(const nmo_physics_ivp_t *p, const nmo_ivp_image
             if (offset >= root->size) return false;
             size_t left = root->size - offset;
             size_t diff = changed_bytes(root->bytes + offset, live + offset, left < line ? left : line);
-            if (diff > n) return false;
-            n -= diff;
+            changed += diff;
         }
     }
-    if (!n) *suffix = replaced;
-    return !n;
+    if (changed == n) return true;
+    const binding_root_t *r = root->adapter;
+    if (!r || !root->map || changed < n || p->body_count > NMO_IVP_BODY_SLOTS ||
+        p->slot_count > NMO_IVP_BODY_SLOTS || r->slots > NMO_IVP_BODY_SLOTS ||
+        p->shape_count < r->shapes || p->shape_count > NMO_IVP_BODY_SLOTS ||
+        p->bodies != r->order || p->by_slot != r->indices || p->shapes != r->cache)
+        return false;
+    bool used[NMO_IVP_BODY_SLOTS] = {false};
+    for (size_t i = 0; i < p->body_count; ++i) {
+        const ivp_body_t *b = p->bodies[i];
+        size_t id = body_index(p, b);
+        if (id == NMO_IVP_BODY_SLOTS || used[id] || b->owner != p ||
+            (ivp_body_h_is_valid(b->handle) && nmo_ivp_world_lookup(p, b->handle) != b)) return false;
+        used[id] = true;
+    }
+    for (size_t i = 0; i < NMO_IVP_BODY_SLOTS; ++i)
+        if (!used[i] && p->body_slots[i].owner) return false;
+    for (size_t i = 0; i < r->bodies; ++i)
+        if (body_index(p, r->items[i]) == NMO_IVP_BODY_SLOTS) return false;
+    /* Compaction clears the retired tail. No stale pointer is published. */
+    for (size_t i = p->body_count; i < r->bodies; ++i)
+        if (p->bodies[i]) return false;
+    size_t order = p->body_count > r->bodies ? p->body_count : r->bodies;
+    n += changed_bytes(&p->body_count, &r->bodies, sizeof(size_t)) +
+         changed_bytes(&p->slot_count, &r->slots, sizeof(size_t)) +
+         changed_bytes(&p->shape_count, &r->shapes, sizeof(size_t)) +
+         changed_bytes(p->body_slots, r->bank, sizeof(r->bank)) +
+         changed_bytes(p->bodies, r->items, order * sizeof(*r->items)) +
+         changed_bytes(p->by_slot, r->by_slot, p->slot_count * sizeof(*r->by_slot));
+    if (p->shape_count > r->shapes)
+        n += changed_bytes(p->shapes + r->shapes, r->names + r->shapes,
+                           (p->shape_count - r->shapes) * sizeof(*r->names));
+    *remap = n == changed;
+    return *remap;
 }
 #endif
 
@@ -372,7 +384,7 @@ static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_
     } else if (root && image->patch.count &&
                root->joint_slots == p->joint_slots && root->size == image->size) {
         image->bindings_only = only_binding_changes(p, root, export_buf, &image->patch,
-                                                     &image->suffix) && !image->suffix;
+                                                     &image->remap) && !image->remap;
     }
 #endif
 #endif
@@ -620,7 +632,8 @@ typedef struct shape_ref {
 } shape_ref_t;
 
 typedef struct topology {
-    size_t first, old_count, old_slots, old_shapes, shapes, bytes;
+    size_t slots, old_count, old_slots, old_shapes, shapes, bytes;
+    uint8_t bank[NMO_IVP_BODY_SLOTS], prior[NMO_IVP_BODY_SLOTS];
     motion_body_t *before;
     shape_ref_t refs[];
 } topology_t;
@@ -628,7 +641,7 @@ typedef struct topology {
 static void release_topology(topology_t *t, size_t count)
 {
     if (!t) return;
-    for (size_t i = 0; i < count - t->first + t->shapes - t->old_shapes; ++i)
+    for (size_t i = 0; i < count + t->shapes - t->old_shapes; ++i)
         if (t->refs[i].geometry) nmo_ivp_geometry_release(t->refs[i].geometry);
     free(t->before);
     free(t);
@@ -638,22 +651,24 @@ static topology_t *capture_topology(const nmo_physics_ivp_t *p, const nmo_ivp_im
 {
     const binding_root_t *r = image->root->adapter;
     size_t bytes = sizeof(topology_t) +
-        (image->suffix + p->shape_count - r->shapes) * sizeof(shape_ref_t);
+        (p->body_count + p->shape_count - r->shapes) * sizeof(shape_ref_t);
     topology_t *t = calloc(1, bytes);
     if (!t) return NULL;
     t->before = malloc(r->bodies * sizeof(*t->before));
     if (!t->before) { free(t); return NULL; }
     memcpy(t->before, image->root->map->bodies, r->bodies * sizeof(*t->before));
     t->bytes = bytes + r->bodies * sizeof(*t->before);
-    t->first = p->body_count - image->suffix;
+    t->slots = p->slot_count;
+    for (size_t i = 0; i < r->bodies; ++i) t->prior[i] = (uint8_t)body_index(p, r->items[i]);
+    for (size_t i = 0; i < p->body_count; ++i) t->bank[i] = (uint8_t)body_index(p, p->bodies[i]);
     t->old_count = r->bodies;
     t->old_slots = r->slots;
     t->old_shapes = r->shapes;
     t->shapes = p->shape_count;
-    for (size_t i = 0; i < image->suffix + t->shapes - t->old_shapes; ++i) {
+    for (size_t i = 0; i < p->body_count + t->shapes - t->old_shapes; ++i) {
         shape_ref_t *ref = &t->refs[i];
-        nmo_ivp_shape_t *s = i < image->suffix ? p->bodies[t->first + i]->shape :
-            p->shapes[t->old_shapes + i - image->suffix];
+        nmo_ivp_shape_t *s = i < p->body_count ? p->bodies[i]->shape :
+            p->shapes[t->old_shapes + i - p->body_count];
         if (!s) continue; /* native sphere */
         while (ref->index < t->shapes && p->shapes[ref->index] != s) ++ref->index;
         if (ref->index == t->shapes || !s->name || strlen(s->name) >= sizeof(ref->name) ||
@@ -670,17 +685,17 @@ static topology_t *capture_topology(const nmo_physics_ivp_t *p, const nmo_ivp_im
 static bool prepare_topology(nmo_physics_ivp_t *p, const topology_t *t, size_t count,
                              nmo_ivp_shape_t **pending)
 {
-    if (p->slot_count != t->old_slots || p->body_capacity < count || p->slot_capacity < count ||
+    if (p->slot_count != t->old_slots || p->body_capacity < count || p->slot_capacity < t->slots ||
         p->shape_count != t->old_shapes || p->shape_capacity < t->shapes) return false;
     for (size_t j = t->old_shapes; j < t->shapes; ++j) {
-        const shape_ref_t *r = &t->refs[count - t->first + j - t->old_shapes];
+        const shape_ref_t *r = &t->refs[count + j - t->old_shapes];
         pending[j] = nmo_ivp_geometry_local(p, r->geometry, r->name);
         if (!pending[j]) return false;
     }
-    for (size_t i = t->first; i < count; ++i) {
-        if (i < t->old_count ? p->bodies[i] != &p->body_slots[i] : p->body_slots[i].owner != NULL)
-            return false;
-        const shape_ref_t *r = &t->refs[i - t->first];
+    for (size_t i = 0; i < t->old_count; ++i)
+        if (p->bodies[i] != &p->body_slots[t->prior[i]]) return false;
+    for (size_t i = 0; i < count; ++i) {
+        const shape_ref_t *r = &t->refs[i];
         if (!r->geometry) continue;
         nmo_ivp_shape_t *s = r->index < t->old_shapes ? p->shapes[r->index] : pending[r->index];
         if (s->shared != r->geometry || strcmp(s->name, r->name) ||
@@ -696,22 +711,30 @@ static void install_topology(nmo_physics_ivp_t *p, const topology_t *t, const mo
         size_t j = p->shape_count++;
         p->shapes[j] = pending[j];
     }
-    for (size_t i = t->first; i < map->count; ++i) {
-        const shape_ref_t *r = &t->refs[i - t->first];
+    /* Shapes in the old and new order are pinned by the local cache.
+     * Rebuild both indexes from the ordered handles, including holes. */
+    for (size_t i = 0; i < p->body_count; ++i) {
+        nmo_ivp_release_shape(p->bodies[i]->shape);
+        memset(p->bodies[i], 0, sizeof(*p->bodies[i]));
+        p->bodies[i] = NULL;
+    }
+    p->slot_count = t->slots;
+    for (size_t i = 0; i < p->slot_count; ++i) p->by_slot[i] = UINT32_MAX;
+    for (size_t i = 0; i < map->count; ++i) {
+        const shape_ref_t *r = &t->refs[i];
         const motion_body_t *saved = &map->bodies[i];
-        ivp_body_t *b = &p->body_slots[i];
+        ivp_body_t *b = &p->body_slots[t->bank[i]];
         nmo_ivp_shape_t *s = r->geometry ? p->shapes[r->index] : NULL;
         if (s) ++s->references;
-        nmo_ivp_release_shape(b->shape);
         b->shape = s;
         b->owner = p;
         b->entity = saved->entity;
         b->handle = saved->handle;
         memcpy(b->world_scale, saved->scale, sizeof(b->world_scale));
         p->bodies[i] = b;
-        p->by_slot[i] = (uint32_t)i;
     }
-    p->body_count = p->slot_count = map->count;
+    p->body_count = map->count;
+    nmo_ivp_world_reindex(p, 0);
 }
 #endif
 
@@ -1035,17 +1058,17 @@ static void *capture_transfer(void *provider, const void *base, const void *chil
     const nmo_ivp_image_t *root = base, *image = child;
     /* Only previously reserved proxy slots can be rebound. */
     if (!root || !image || image->root != root || image->size != root->size ||
-        (image->patch.count && !image->bindings_only && !image->suffix)) return NULL;
+        (image->patch.count && !image->bindings_only && !image->remap)) return NULL;
     nmo_ivp_motion_t *m = capture_motion(provider, lineage, image);
     if (!m) return NULL;
-    if (image->suffix) {
+    if (image->remap) {
         m->topology = capture_topology(provider, image);
         if (!m->topology) {
             nmo_ivp_motion_destroy(m);
             return NULL;
         }
     }
-    if ((image->bindings_only || image->suffix) && root->joint_slots) {
+    if ((image->bindings_only || image->remap) && root->joint_slots) {
         m->slots = root->joint_slots;
         m->root_count = root->joint_count;
         m->expected = calloc(m->slots, sizeof(*m->expected));
@@ -1091,7 +1114,7 @@ static uint32_t constraint_key(void *provider, const void *handle)
     uintptr_t offset = (uintptr_t)handle - (uintptr_t)p->body_slots;
     if (offset < sizeof(p->body_slots) && !(offset % sizeof(ivp_body_t))) {
         size_t i = offset / sizeof(ivp_body_t);
-        if (i < p->body_count && p->bodies[i] == handle) return BODY_BINDING | (uint32_t)i;
+        if (p->body_slots[i].owner == p) return BODY_BINDING | (uint32_t)i;
     }
     for (size_t i = 0; i < p->joint_count && i < BODY_BINDING - 1; ++i)
         if (p->joints[i] == handle) return (uint32_t)i + 1;
@@ -1104,9 +1127,11 @@ static void *constraint_at(void *provider, const void *packet, uint32_t key)
     const nmo_ivp_motion_t *m = packet;
     if (key & BODY_BINDING) {
         size_t i = key & ~BODY_BINDING;
-        if (i >= NMO_IVP_BODY_SLOTS || i >= m->body_count) return NULL;
-        if (m->topology && i >= m->topology->first) return &p->body_slots[i];
-        return i < p->body_count ? p->bodies[i] : NULL;
+        if (i >= NMO_IVP_BODY_SLOTS) return NULL;
+        if (!m->topology) return p->body_slots[i].owner == p ? &p->body_slots[i] : NULL;
+        for (size_t j = 0; j < m->body_count; ++j)
+            if (m->topology->bank[j] == i) return &p->body_slots[i];
+        return NULL;
     }
     if (!key || key > m->joint_count || key > p->joint_slots) return NULL;
     if (m->order && m->slots != p->joint_slots) return NULL;
