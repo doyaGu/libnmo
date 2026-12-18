@@ -350,7 +350,7 @@ bool eng_paged_reserve(nmo_engine_t *engine, eng_paged_table_t *tbl, size_t coun
         tbl->page_cap = cap;
     }
     while (tbl->page_count < needed) {
-        void *page = nmo_alloc_zeroed_array(a, 1u << page_shift, elem_size, 16);
+        void *page = nmo_alloc_zeroed_array(a, (size_t)1 << page_shift, elem_size, 16);
         if (!page) return false;
         tbl->pages[tbl->page_count++] = page;
     }
@@ -377,7 +377,7 @@ void *eng_paged_cow_clone_page(nmo_engine_t *engine, eng_paged_table_t *tbl, uin
         return dst;
     }
 #endif
-    void *copy = nmo_alloc_zeroed_array(engine->world_allocator, 1u << tbl->page_shift,
+    void *copy = nmo_alloc_zeroed_array(engine->world_allocator, (size_t)1 << tbl->page_shift,
                                         tbl->elem_size, 16);
     if (!copy) {
         engine->failed = true;

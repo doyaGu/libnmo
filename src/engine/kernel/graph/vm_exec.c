@@ -1425,7 +1425,7 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
                    so a skipped round needs no allocation or world edits. */
                 eng_param_h source = {(uint32_t)(ins >> 32)};
                 unsigned arm = eng_param_load_u32_fast(e, source) ? 0 : 1;
-                if (!((ins >> 8) & (1u << arm)) || delayed >= g->delayed_capacity) return false;
+                if (!((ins >> 8) & (UINT64_C(1) << arm)) || delayed >= g->delayed_capacity) return false;
                 uint32_t index = c->branch[arm];
                 const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &e->links)[index];
                 if (*eng_index(e, g->first_delayed + delayed) != (int32_t)index ||

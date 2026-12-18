@@ -26,6 +26,11 @@ static inline eng_param_h eng_vm_key_slot(uint64_t ins)
     return (eng_param_h){(uint32_t)(ins >> 8) & 0xffffffu};
 }
 
+#ifdef _MSC_VER
+/* The scalar views intentionally share a 16-byte vector register. */
+#pragma warning(push)
+#pragma warning(disable: 4324)
+#endif
 typedef union eng_vm_reg {
     uint32_t u32;
     int32_t i32;
@@ -33,6 +38,10 @@ typedef union eng_vm_reg {
     uint64_t u64;
     _Alignas(16) float v4[4];
 } eng_vm_reg_t;
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+_Static_assert(sizeof(eng_vm_reg_t) == 16 && _Alignof(eng_vm_reg_t) == 16, "VM register layout");
 
 typedef struct eng_vm_reg_stack {
     eng_vm_reg_t *data;
