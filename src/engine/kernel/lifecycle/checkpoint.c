@@ -310,7 +310,15 @@ static bool root_compatible(const nmo_engine_t *engine, const eng_checkpoint_bin
 typedef struct checkpoint_projection {
     const nmo_engine_checkpoint_provider_t *ops;
     void *(*project)(void *provider, const void *root);
+#ifdef NMO_COW_ENABLED
+    nmo_engine_transfer_status_t *status;
+#endif
 } checkpoint_projection_t;
+
+static uint64_t live_topology(const nmo_engine_t *engine) {
+    return engine->vm_host->region_generation == nmo_memory_region_restore_generation(engine->runtime_region)
+        ? engine->vm_host->topology_epoch : 0;
+}
 
 static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_checkpoint_t *root,
                             nmo_engine_checkpoint_t **out, const checkpoint_projection_t *project) {
@@ -325,6 +333,20 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
         release_bindings(engine->host_allocator, &bindings);
         return NMO_ERR_INVALID_STATE;
     }
+    const uint64_t topology = live_topology(engine);
+#ifdef NMO_COW_ENABLED
+    /* Reject only proven incompatibilities, after ownership and root checks.
+     * Leave dirty views intact for the caller's local capture. The saved
+     * image path still validates all invariants after projection. */
+    if (project && (!topology || topology != root->topology_epoch ||
+                    nmo_memory_region_used(engine->runtime_region) != nmo_region_image_size(root->engine))) {
+        if (project->status)
+            *project->status = !topology || topology != root->topology_epoch
+                ? NMO_ENGINE_TRANSFER_TOPOLOGY : NMO_ENGINE_TRANSFER_REGION_SIZE;
+        release_bindings(engine->host_allocator, &bindings);
+        return NMO_ERR_INVALID_STATE;
+    }
+#endif
     size_t init_bytes = 0;
     nmo_allocator_t boot = nmo_allocator_heap_counting(&init_bytes);
     nmo_engine_checkpoint_t *image = (nmo_engine_checkpoint_t *)nmo_alloc_zeroed_array(
@@ -340,8 +362,7 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
     if (root)
         ++root->refs;
     image->flags = flags;
-    if (engine->vm_host->region_generation == nmo_memory_region_restore_generation(engine->runtime_region))
-        image->topology_epoch = engine->vm_host->topology_epoch;
+    image->topology_epoch = topology;
     image->type_version = engine->types->registry_version;
     image->operation_version = engine->operations_registry->registry_version;
     if (bindings.count > 1) {
@@ -1098,8 +1119,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_publish(nmo_engine_t *engine,
     if (status) *status = NMO_ENGINE_TRANSFER_BOUNDARY;
     nmo_engine_checkpoint_t *image;
     if (undo) *undo = NULL;
-    checkpoint_projection_t projection = {0};
-    if (codec) projection = (checkpoint_projection_t){codec->ops, codec->project};
+    checkpoint_projection_t projection = {codec ? codec->ops : NULL, codec ? codec->project : NULL, status};
     if (!root || !stats || !lineage || !bytes ||
         capture(engine, root->flags, root, &image, &projection) != NMO_OK) return NULL;
     nmo_engine_transfer_t *t = nmo_engine_transfer_capture_saved_ex(

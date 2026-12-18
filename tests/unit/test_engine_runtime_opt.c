@@ -630,6 +630,63 @@ TEST(engine_runtime_opt, eng_map_flat_table_churn_backward_shift_and_rollback)
 #include "../../src/engine/services/particles/particles_internal.h"
 #include "engine/nmo_engine_render.h"
 
+TEST(engine_runtime_opt, reject_incompatible_projection_before_filtering_dirty_slots)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_block(&f, GUID_NOP, "Nop");
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    nmo_engine_t *e = f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    uint32_t slot = (uint32_t)e->params.count;
+    ASSERT_TRUE(eng_param_reserve(e, slot + 1));
+    ASSERT_TRUE(NMO_ARRAY_RESERVE(eng_param_t, &e->params, slot + 1, e->world_allocator));
+    eng_param_t *param = NMO_ARRAY_DATA(eng_param_t, &e->params) + slot;
+    *param = (eng_param_t){.kind = ENG_PARAM_OUTPUT, .type = CKPGUID_INT};
+    ++e->params.count;
+    eng_param_bind(e, slot);
+    ASSERT_EQ(NMO_OK, eng_param_write(e, param, &slot, sizeof(slot)));
+    nmo_engine_checkpoint_t *root = NULL, *fallback = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
+    nmo_engine_transfer_begin(e);
+    ASSERT_NOT_NULL(e->param_delta);
+    /* Projection would filter the noncanonical slot out of the delta. */
+    ((unsigned char *)eng_param_slot_mut(e, slot))[13] = 0x35;
+    ASSERT_EQ(1u, e->param_delta->count);
+    const size_t before = nmo_memory_region_used(e->runtime_region);
+    unsigned char *extra = nmo_alloc(nmo_memory_region_get_allocator(e->runtime_region), 65536, 16);
+    ASSERT_NOT_NULL(extra);
+    extra[0] = 37;
+    ASSERT_TRUE(nmo_memory_region_used(e->runtime_region) > before);
+    for (int i = 0; i < 2; ++i) {
+        if (i) eng_bump_vm_epoch(e);
+        nmo_engine_checkpoint_t *undo = root;
+        nmo_engine_transfer_status_t status;
+        nmo_engine_checkpoint_stats_t stats;
+        size_t bytes = 0;
+        ASSERT_NULL(nmo_engine_transfer_publish(e, root, 1, NULL, &bytes, &status, &stats, &undo));
+        ASSERT_EQ(i ? NMO_ENGINE_TRANSFER_TOPOLOGY : NMO_ENGINE_TRANSFER_REGION_SIZE, status);
+        ASSERT_NULL(undo);
+        ASSERT_NOT_NULL(e->param_delta);
+        ASSERT_EQ(1u, e->param_delta->count);
+        ASSERT_EQ(37u, extra[0]);
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(e, root, &fallback));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    ASSERT_EQ(before, nmo_memory_region_used(e->runtime_region));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, fallback));
+    ASSERT_EQ(37u, extra[0]);
+    ASSERT_EQ(0x35, ((const unsigned char *)eng_param_slot_ro(e, slot))[13]);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    nmo_engine_checkpoint_destroy(fallback);
+    nmo_engine_checkpoint_destroy(root);
+    fixture_end(&f);
+}
+
 TEST(engine_runtime_opt, dormant_mesh_and_emitter_activate_after_transfer)
 {
     engine_fixture_t f;
@@ -1401,6 +1458,7 @@ TEST(engine_runtime_opt, uniform_fill_repairs_a_changed_vertex_without_a_new_col
 
 TEST_MAIN_BEGIN()
 #ifdef NMO_COW_ENABLED
+    REGISTER_TEST(engine_runtime_opt, reject_incompatible_projection_before_filtering_dirty_slots);
     REGISTER_TEST(engine_runtime_opt, dormant_mesh_and_emitter_activate_after_transfer);
     REGISTER_TEST(engine_runtime_opt, sparse_param_groups_survive_parent_release_and_reject_unmapped_writes);
     REGISTER_TEST(engine_runtime_opt, published_graph_pages_share_detach_and_materialize_before_undo);
