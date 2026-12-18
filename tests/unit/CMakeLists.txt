@@ -249,6 +249,9 @@ nmo_add_unit_suite(test_suite_core_format
         test_stb_adapter
         test_mesh_normals
 )
+# UBSan can recover from a bad JPEG shift and still return a valid image.
+set_tests_properties(test_stb_adapter test_chunk_encoded_bitmap PROPERTIES
+    FAIL_REGULAR_EXPRESSION "runtime error:")
 if(NMO_HAS_SYSTEM_ZLIB)
     target_sources(test_suite_core_format PRIVATE $<TARGET_OBJECTS:nmo_miniz_objects>)
 endif()

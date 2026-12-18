@@ -123,6 +123,45 @@ TEST(stb_adapter, write_png_signature) {
     nmo_arena_destroy(arena);
 }
 
+TEST(stb_adapter, jpeg_flushes_high_bits_and_stuffs_ff_bytes) {
+    /* A constant block has no AC terms. Pin the entropy bytes and EOI for
+     * both sampling modes, including the stuffed zero after a literal FF. */
+    static const uint8_t black[16 * 16 * 3] = {0};
+    static const uint8_t subsampled[] = {0xfc, 0xaa, 0xa2, 0x8a, 0x28, 0x03, 0xff, 0xd9};
+    static const uint8_t full[] = {
+        0xff, 0x00, 0x3f, 0xfa, 0x00, 0x28, 0x00, 0xa0, 0x02, 0x80, 0x3f, 0xff, 0xd9
+    };
+    static const struct {
+        int quality;
+        const uint8_t *tail;
+        size_t size;
+    } cases[] = {
+        {90, subsampled, sizeof(subsampled)},
+        {100, full, sizeof(full)}
+    };
+
+    nmo_arena_t *arena = nmo_arena_create(NULL, 256 * 1024);
+    ASSERT_NOT_NULL(arena);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        size_t size = 0;
+        const uint8_t *jpeg = nmo_stbi_write_to_memory(
+            arena, NMO_BITMAP_FORMAT_JPG, 16, 16, 3, black, cases[i].quality, &size);
+        ASSERT_NOT_NULL(jpeg);
+        ASSERT_TRUE(size >= cases[i].size);
+        ASSERT_EQ(0, memcmp(jpeg + (size - cases[i].size), cases[i].tail, cases[i].size));
+
+        int width, height, channels;
+        const uint8_t *decoded = nmo_stbi_load_from_memory(
+            arena, jpeg, (int)size, &width, &height, &channels, 3);
+        ASSERT_NOT_NULL(decoded);
+        ASSERT_EQ(16, width);
+        ASSERT_EQ(16, height);
+        ASSERT_EQ(3, channels);
+        ASSERT_EQ(0, memcmp(black, decoded, sizeof(black)));
+    }
+    nmo_arena_destroy(arena);
+}
+
 TEST(stb_adapter, roundtrip_png) {
     nmo_arena_t *arena_encode = nmo_arena_create(NULL, 512 * 1024);
     nmo_arena_t *arena_decode = nmo_arena_create(NULL, 512 * 1024);
@@ -200,5 +239,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(stb_adapter, load_embedded_bitmap);
     REGISTER_TEST(stb_adapter, refuses_image_larger_than_its_data);
     REGISTER_TEST(stb_adapter, write_png_signature);
+    REGISTER_TEST(stb_adapter, jpeg_flushes_high_bits_and_stuffs_ff_bytes);
     REGISTER_TEST(stb_adapter, roundtrip_png);
 TEST_MAIN_END()
