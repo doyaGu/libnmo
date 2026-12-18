@@ -106,6 +106,30 @@ TEST(memory_region, patch_handles_empty_images_and_rejects_corrupt_payloads) {
     free(buffer.data);
 }
 
+TEST(memory_region, sparse_tile_preserves_absolute_line_bits_after_a_clean_prefix) {
+    enum { LINE = NMO_REGION_PATCH_LINE, TILE = 64 * LINE };
+    unsigned char base[2 * TILE + 1] = {0}, target[2 * TILE + 1] = {0};
+    /* Exercise each byte lane, including the last byte of a full tile.
+     * Two identical differences must not cancel in the group reduction. */
+    for (size_t i = 0; i < TILE; ++i) {
+        unsigned char *changed = target + 1 + TILE;
+        changed[i] = 0x80;
+        size_t other = i + LINE < TILE ? i + LINE : i;
+        changed[other] = 0x80;
+        nmo_region_patch_t patch = {0};
+        ASSERT_TRUE(nmo_region_patch_encode_with_scratch(
+            &patch, base + 1, 2 * TILE, target + 1, 2 * TILE, NULL, 0, 0,
+            NMO_PATCH_DIRECTORY, NULL, NULL));
+        ASSERT_EQ(1u, patch.count);
+        ASSERT_EQ(1u, patch.tiles[0].index);
+        ASSERT_EQ((UINT64_C(1) << (i / LINE)) | (UINT64_C(1) << (other / LINE)),
+                  patch.tiles[0].lines);
+        nmo_region_patch_free(&patch);
+        changed[i] = 0;
+        changed[other] = 0;
+    }
+}
+
 TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compression_fallback) {
     enum { LIMIT = 40 * 1024 };
     unsigned char base[LIMIT + 1] = {0}, target[sizeof(base)], rebuilt[sizeof(base)];
@@ -767,6 +791,7 @@ REGISTER_TEST(memory_region, first_child_and_sparse_dirty_groups_restore_every_b
 REGISTER_TEST(memory_region, tracking_a_small_root_releases_the_previous_overlay);
 REGISTER_TEST(memory_region, shorter_child_can_regrow_after_switching_tracked_roots);
 REGISTER_TEST(memory_region, patch_handles_empty_images_and_rejects_corrupt_payloads);
+REGISTER_TEST(memory_region, sparse_tile_preserves_absolute_line_bits_after_a_clean_prefix);
 REGISTER_TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compression_fallback);
 REGISTER_TEST(memory_region, physics_word_matches_survive_partial_tails_and_window_wrap);
 REGISTER_TEST(memory_region, large_physics_patch_retries_compression_without_losing_lines);
