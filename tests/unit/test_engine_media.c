@@ -143,6 +143,39 @@ TEST(engine_media, particle_system_exits_off_once_its_particles_died)
     fixture_end(&f);
 }
 
+TEST(engine_media, tiny_delay_and_ping_pong_steps_make_progress)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t ps = fixture_block(&f, GUID_POINT_PARTICLES, "Particles");
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    nmo_engine_block_t b = {f.engine, eng_map_get(&f.engine->node_map, ps)};
+    ASSERT_TRUE(nmo_engine_block_prepare_particles(&b));
+    nmo_engine_particle_batch_t batch = {
+        .limit = 3, .delay = 1e-8f,
+        .settings = {.number = 5, .emission = 1, .life = 100.0f,
+                     .evolutions = NMO_ENGINE_PARTICLE_EVOLVE_TEXTURE,
+                     .frame_count = 4, .start_frame = 3, .frame_speed = 10,
+                     .frame_loop = NMO_ENGINE_PARTICLE_FRAMES_PING_PONG}
+    };
+    float elapsed = 16;
+    ASSERT_TRUE(nmo_engine_block_step_particle_batch(&b, NMO_ENGINE_PARTICLE_POINT,
+                                                     &batch, 21, true, &elapsed));
+    ASSERT_TRUE(elapsed >= 0 && elapsed < batch.delay);
+    const eng_particles_t *systems = eng_particles_state(f.engine);
+    eng_emitter_t *e = systems->emitters.data;
+    ASSERT_EQ(3u, e->particles.count);
+    eng_particle_t *p = e->particles.data;
+    ASSERT_EQ(1, p->frame);
+    ASSERT_FLOAT_EQ(-10, p->dframe_time, 0);
+    ASSERT_FLOAT_EQ(1, p->frame_time, 0);
+    eng_particle_evolve(f.engine, e, &batch.settings, 20, false);
+    ASSERT_EQ(1, p->frame);
+    ASSERT_FLOAT_EQ(10, p->dframe_time, 0);
+    fixture_end(&f);
+}
+
 TEST(engine_media, wave_particles_stay_where_they_were_emitted)
 {
     engine_fixture_t f;
@@ -2864,6 +2897,7 @@ REGISTER_TEST(engine_media, local_value_can_shrink_to_its_own_slice);
 #endif
 REGISTER_TEST(engine_media, particle_system_exits_off_once_its_particles_died);
 REGISTER_TEST(engine_media, wave_particles_stay_where_they_were_emitted);
+REGISTER_TEST(engine_media, tiny_delay_and_ping_pong_steps_make_progress);
 REGISTER_TEST(engine_media, gravity_and_global_wind_push_the_particles);
 REGISTER_TEST(engine_media, a_mutation_box_brings_size_and_color_to_its_own);
 REGISTER_TEST(engine_media, an_infinite_plane_deflector_sends_the_particles_back);

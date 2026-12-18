@@ -1,6 +1,7 @@
 /** @file manager.c Emitter lifetime, seeded random streams and frame scheduling. */
 
 #include "particles_internal.h"
+#include <math.h>
 
 /* In region worlds reserve a bounded prefix of dormant emitters. The
  * emitter count alone publishes a slot. Its arrays already belong to
@@ -271,7 +272,20 @@ static bool step_particles(nmo_engine_block_t *block, eng_emitter_t *emitter, nm
         delay += variance * eng_particle_rand(emitter);
         if (delay > 0.0f) {
             while (*emission_time >= delay) {
+                float before = *emission_time;
                 *emission_time -= delay;
+                if (!(*emission_time < before)) {
+                    /* Below the accumulator's precision, subtraction can no
+                     * longer consume a tick. Fill only the remaining slots,
+                     * stopping on zero emission or allocation failure. */
+                    *emission_time = isfinite(before) ? fmodf(before, delay) : 0.0f;
+                    size_t count;
+                    do {
+                        count = emitter->particles.count;
+                        eng_particle_spawn(engine, emitter, settings, shape, emission->limit);
+                    } while (emitter->particles.count > count);
+                    break;
+                }
                 eng_particle_spawn(engine, emitter, settings, shape, emission->limit);
             }
         } else {

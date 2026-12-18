@@ -261,9 +261,13 @@ static size_t evolve_general(eng_particle_t *particles, size_t count, const nmo_
         if (animate && next.dframe_time != 0.0f) {
             next.frame_time += dt;
             float step = fabsf(next.dframe_time);
-            int dir = next.dframe_time < 0.0f ? -1 : 1;
             while (next.frame_time > step) {
-                next.frame += dir;
+                float remaining = next.frame_time - step;
+                if (remaining == next.frame_time) {
+                    next.frame_time = isfinite(remaining) ? fmodf(remaining, step) : 0.0f;
+                    break;
+                }
+                next.frame += next.dframe_time < 0.0f ? -1 : 1;
                 if (next.frame >= in->frame_count) {
                     next.frame = in->frame_loop == NMO_ENGINE_PARTICLE_FRAMES_LOOP ? 0 : in->frame_count - (in->frame_loop == NMO_ENGINE_PARTICLE_FRAMES_PING_PONG ? 2 : 1);
                     if (in->frame_loop == NMO_ENGINE_PARTICLE_FRAMES_PING_PONG) {
@@ -275,7 +279,7 @@ static size_t evolve_general(eng_particle_t *particles, size_t count, const nmo_
                         next.dframe_time = -next.dframe_time;
                     }
                 }
-                next.frame_time -= step;
+                next.frame_time = remaining;
             }
         }
         next.life -= dt;
