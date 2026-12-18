@@ -19,8 +19,14 @@
 
 size_t nmo_platform_aligned_heap_bytes(const void *ptr, size_t requested, size_t alignment)
 {
+#if defined(__MINGW32__) && __MSVCRT_VERSION__ < 0x900
+    /* Older MSVCRT has no size query for _aligned_malloc allocations. */
+    (void)alignment;
+    return ptr ? requested : 0;
+#else
     (void)requested;
     return ptr ? _aligned_msize((void *)ptr, alignment < sizeof(void *) ? sizeof(void *) : alignment, 0) : 0;
+#endif
 }
 
 size_t nmo_platform_heap_bytes(const void *ptr, size_t requested)
