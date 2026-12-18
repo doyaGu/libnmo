@@ -1034,7 +1034,10 @@ call_child:
         if (OP == VM_CALL_SUBGRAPH) {
             eng_vm_plan_t *sub = host->vm_cache[child].plan;
             if (sub && !sub->running && eng_vm_valid(e, &sub->proto)) {
-                if (!(sub->active & ~sub->sleepers) && defer_graph(e, child, sub)) {
+                /* Both shortcuts require every active child to be eligible.
+                   Keep the subscription record cold for runnable graphs. */
+                if (!(sub->active & ~sub->sleepers) &&
+                    defer_graph(e, child, sub)) {
                     ++host->graphs;
                     if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
                     if (!node_at(e, child)->output_count) goto dispatch_next;
