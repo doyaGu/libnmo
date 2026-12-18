@@ -896,8 +896,13 @@ TEST(engine_media, playing_sounds_get_a_velocity_from_their_moves)
 #ifdef NMO_HAS_CHECKPOINTS
     f.region_capacity = 4u * 1024u * 1024u;
 #endif
-    nmo_object_id_t idle = create_sound(&f, 1000);
+    /* Walk beyond the first group of inactive voices and leave a suffix
+       after the active row. Neither hook may update a neighboring voice. */
+    nmo_object_id_t idle[10];
+    for (unsigned i = 0; i < 9; ++i) idle[i] = create_sound(&f, 1000);
     nmo_object_id_t sound = create_sound(&f, 1000);
+    idle[9] = create_sound(&f, 1000);
+    for (unsigned i = 0; i < 10; ++i) ASSERT_TRUE(idle[i] != 0);
     ASSERT_TRUE(sound != 0);
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
@@ -945,7 +950,12 @@ TEST(engine_media, playing_sounds_get_a_velocity_from_their_moves)
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
         ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, sound));
         ASSERT_FLOAT_EQ(60.0f, eng_sound(f.engine, sound)->position, 0.0f);
-        ASSERT_FLOAT_EQ(0.0f, eng_sound(f.engine, idle)->position, 0.0f);
+        for (unsigned i = 0; i < 10; ++i) {
+            const eng_sound_t *quiet = eng_sound(f.engine, idle[i]);
+            ASSERT_NOT_NULL(quiet);
+            ASSERT_FALSE(quiet->playing);
+            ASSERT_FLOAT_EQ(0.0f, quiet->position, 0.0f);
+        }
 #ifdef NMO_HAS_CHECKPOINTS
         if (!branch) ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, paused));
 #else
