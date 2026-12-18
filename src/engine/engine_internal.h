@@ -338,6 +338,7 @@ static inline void eng_bump_vm_epoch(nmo_engine_t *engine)
 {
     if (engine && engine->vm_host) {
         eng_vm_host_t *host = engine->vm_host;
+        host->restored_topology = 0;
         host->topology_epoch = host->binding_epoch = ++host->vm_epoch;
     }
 }

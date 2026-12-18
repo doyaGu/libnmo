@@ -189,6 +189,7 @@ typedef struct eng_vm_host {
     uint64_t vm_epoch, reentries, region_generation;
     /* Epoch of the last change that invalidated graph bindings, including restore. */
     uint64_t binding_epoch, topology_epoch, keyboard_epoch;
+    uint64_t restored_topology; /* checked checkpoint identity, never a VM cache key */
     size_t watched_count;
     eng_vm_reader_t **watched;
     eng_vm_slot_t *vm_cache;

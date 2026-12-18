@@ -316,8 +316,9 @@ typedef struct checkpoint_projection {
 } checkpoint_projection_t;
 
 static uint64_t live_topology(const nmo_engine_t *engine) {
-    return engine->vm_host->region_generation == nmo_memory_region_restore_generation(engine->runtime_region)
-        ? engine->vm_host->topology_epoch : 0;
+    const eng_vm_host_t *host = engine->vm_host;
+    if (host->region_generation != nmo_memory_region_restore_generation(engine->runtime_region)) return 0;
+    return host->restored_topology ? host->restored_topology : host->topology_epoch;
 }
 
 static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_checkpoint_t *root,
@@ -536,13 +537,13 @@ bool nmo_engine_checkpoint_matches(nmo_engine_t *engine, const nmo_engine_checkp
 #include "object/builtin/nmo_object_schemas.h"
 /* Fields are named by traversal order, never by the sender's address.
  * Match the complete layout before accepting the selected changes. */
-enum { TRANSFER_FIELDS = 2048, TRANSFER_LIMIT = 262144 };
+enum { TRANSFER_FIELDS = 3072, TRANSFER_LIMIT = 524288 };
 typedef struct transfer_record {
     uint32_t ordinal;
     uint32_t value; /* baseline byte offset, or provider key for bindings */
     /* In-process only. Each extent is at most 512 bytes, and a
      * nonempty slice begins strictly before the end of its extent. */
-    uint32_t binding : 1, extent : 10, offset : 9, size : 10;
+    uint32_t binding : 1, extent : 10, offset : 9, size : 10, occupied : 1;
 } transfer_record_t;
 
 typedef struct transfer_page {
@@ -641,7 +642,7 @@ static void visit_field(eng_transfer_visitor_t *visitor, const void *data, size_
     s->fields[s->count] = (nmo_region_field_t){(unsigned char *)data + start, n, base};
     /* Resolve the origin while the range index entry is still hot. */
     uint32_t origin = s->indexed ? s->indexed[id - 1].origin + start : 0;
-    s->records[s->count++] = (transfer_record_t){id, origin, s->binding, extent, start, (uint32_t)n};
+    s->records[s->count++] = (transfer_record_t){id, origin, s->binding, extent, start, (uint32_t)n, 0};
     s->bytes += n;
 }
 
@@ -1155,7 +1156,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     const nmo_engine_checkpoint_t *root = child->root;
     *status = NMO_ENGINE_TRANSFER_TOPOLOGY;
     if (!root->topology_epoch || child->topology_epoch != root->topology_epoch ||
-        child->topology_epoch != e->vm_host->topology_epoch) return NULL;
+        child->topology_epoch != live_topology(e)) return NULL;
     *status = NMO_ENGINE_TRANSFER_RESOURCES;
     if (child->module_cache != root->module_cache || child->share_count != root->share_count ||
         child->provider_count > 1 || !nmo_region_image_belongs(child->engine, e->runtime_region))
@@ -1245,9 +1246,10 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
                 !codec->constraint_at || codec->ops != child->inline_provider.ops) goto fail;
             void *before;
             memcpy(&before, fields[i].before, sizeof(before));
-            void *handle = *(void **)fields[i].data;
-            /* In-place proxy replacement requires a separately declared binding. */
-            if (before && handle) goto fail;
+            /* Old and new proxies may both be occupied after compaction.
+             * Only the occupancy bit crosses the boundary. The codec validates
+             * the complete prior binding map before installing replacements. */
+            t->records[i].occupied = before != NULL;
             memset(data + pos, 0, fields[i].size);
             if (!t->origin) memset(data + s.bytes + pos, 0, fields[i].size);
             t->records[i].value = UINT32_MAX;
@@ -1341,7 +1343,7 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
         uint32_t key = t->records[i].binding ? t->records[i].value : 0;
         if (key) {
             if (!t->dynamics || root->inline_provider.ops != t->codec->ops ||
-                (*(void **)fields[i].data != NULL) != (key == UINT32_MAX)) return false;
+                (*(void **)fields[i].data != NULL) != t->records[i].occupied) return false;
         } else if (!s.samples[i] &&
             memcmp(fields[i].before ? fields[i].before : fields[i].data,
                    t->origin ? t->origin + t->records[i].value : data + t->bytes + pos,
@@ -1538,6 +1540,9 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
        any structural edit also invalidates the immutable program. */
     if (same_topology) host->binding_epoch = ++host->vm_epoch;
     else eng_bump_vm_epoch(engine);
+    /* A failed speculative edit must not permanently invalidate projections
+     * of the restored topology. VM cache epochs remain monotonic. */
+    host->restored_topology = image->topology_epoch;
     engine->vm_host->verification_size = 0;
     engine->vm_host->region_generation = nmo_memory_region_restore_generation(region);
     release_shares(previous, image->share_count);
