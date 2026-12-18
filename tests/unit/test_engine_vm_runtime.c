@@ -7,13 +7,13 @@
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
 
 typedef struct search_log {
-    unsigned calls, redirects;
+    unsigned originals, replacements, redirects;
 } search_log_t;
 
 static int search_test_original(nmo_engine_block_t *block)
 {
     search_log_t *log = nmo_engine_block_user_data(block);
-    log->calls++;
+    log->originals++;
     nmo_engine_block_activate_input(block, 0, false);
     return NMO_ENGINE_BR_OK;
 }
@@ -28,7 +28,11 @@ static int search_test_flow(nmo_engine_block_t *block)
 
 static int search_replacement(nmo_engine_block_t *block)
 {
-    return search_test_original(block);
+    /* Distinct observable effects keep the linker from folding both callbacks. */
+    search_log_t *log = nmo_engine_block_user_data(block);
+    log->replacements++;
+    nmo_engine_block_activate_input(block, 0, false);
+    return NMO_ENGINE_BR_OK;
 }
 
 static int search_load_rebind(nmo_engine_block_t *block, uint32_t message)
@@ -64,12 +68,13 @@ static void check_search_leaf(bool replace_at_load)
     ASSERT_EQ(1u, nmo_engine_block_executions(f.engine));
     if (!replace_at_load) {
         ASSERT_EQ(1u, log.redirects);
-        ASSERT_EQ(0u, log.calls);
+        ASSERT_EQ(0u, log.replacements);
         ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, id, NULL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
     }
     ASSERT_EQ(replace_at_load ? 0u : 1u, log.redirects);
-    ASSERT_EQ(1u, log.calls);
+    ASSERT_EQ(0u, log.originals);
+    ASSERT_EQ(1u, log.replacements);
     fixture_end(&f);
 }
 
