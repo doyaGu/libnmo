@@ -15,6 +15,8 @@ typedef struct eng_audio {
     bool sound_provider_active;
     uint32_t instance_keys;
     nmo_array_t /* nmo_engine_voice_t */ voices;
+    char *voice_names;
+    size_t voice_names_capacity;
     float *voice_tones;  /* indexed by voices, allocated when requested */
     size_t voice_tones_capacity;
 } eng_audio_t;

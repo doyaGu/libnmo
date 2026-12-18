@@ -1,5 +1,6 @@
 #include "engine_fixture.h"
 #include "engine/sdk/nmo_engine_midi.h"
+#include "engine/sdk/nmo_engine_sound.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/kernel/entity3d/transform.h"
 #include "../../src/engine/io/audio/audio_internal.h"
@@ -844,6 +845,14 @@ TEST(engine_media, voices_follow_the_sound_settings_and_instances)
     ASSERT_NOT_NULL(tones);
     ASSERT_FLOAT_EQ(0.75f, tones[0], 0.0f);
     ASSERT_FLOAT_EQ(1.0f, tones[1], 0.0f); /* instance kept its tone from creation */
+    size_t capacity = eng_audio_state(f.engine)->instances.capacity;
+    for (size_t i = 0; i < capacity; ++i) {
+        uint32_t key = 0;
+        ASSERT_TRUE(nmo_engine_play_sound_instance(f.engine, sound, 0, NULL, &key));
+        ASSERT_TRUE(key != 0);
+    }
+    ASSERT_TRUE(eng_audio_state(f.engine)->instances.capacity > capacity);
+    ASSERT_STR_EQ("hit.wav", voices[1].file);
     fixture_end(&f);
 }
 

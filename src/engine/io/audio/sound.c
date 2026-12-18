@@ -177,6 +177,7 @@ static void free_sounds(nmo_engine_t *engine, void *manager_state)
     free_sound_instances(engine, audio);
     nmo_array_dispose(&audio->instances);
     nmo_array_dispose(&audio->voices);
+    eng_storage_free(engine->world_allocator, audio->voice_names);
     eng_storage_free(engine->world_allocator, audio->voice_tones);
     eng_wave_cache_release(audio->waves);
 }
@@ -761,6 +762,24 @@ const nmo_engine_voice_t *nmo_engine_voices_with_tones(nmo_engine_t *engine, siz
         if (!place->background) {
             eng_place_voice(engine, voice, place->attached, place->position, place->direction);
         }
+    }
+    /* A host can play more instances or replace a source before its next
+     * query. Keep all returned names independent of the live sound rows. */
+    nmo_engine_voice_t *voices = audio->voices.data;
+    size_t bytes = 0;
+    for (size_t i = 0; i < audio->voices.count; ++i) {
+        size_t length = strlen(voices[i].file) + 1;
+        if (length > SIZE_MAX - bytes) return NULL;
+        bytes += length;
+    }
+    if (bytes && !eng_storage_reserve(engine->world_allocator, (void **)&audio->voice_names,
+                                      &audio->voice_names_capacity, bytes, 1)) return NULL;
+    char *name = audio->voice_names;
+    for (size_t i = 0; i < audio->voices.count; ++i) {
+        size_t length = strlen(voices[i].file) + 1;
+        memcpy(name, voices[i].file, length);
+        voices[i].file = name;
+        name += length;
     }
     *out_count = audio->voices.count;
     if (out_tones != NULL && *out_count != 0) *out_tones = audio->voice_tones;
