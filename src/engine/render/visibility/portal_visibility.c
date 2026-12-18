@@ -280,11 +280,14 @@ nmo_status_t nmo_engine_portal_write_output(nmo_engine_block_t *block, int pos,
     if (param == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    if (!eng_param_resize(engine, param, count * sizeof(nmo_object_id_t))) {
+    if (count > UINT32_MAX / sizeof(*ids)) return NMO_ERR_INVALID_ARGUMENT;
+    if (!eng_param_resize(engine, param, count * sizeof(*ids))) {
         return NMO_ERR_NOMEM;
     }
     if (count != 0) {
-        memcpy(eng_param_bytes_mut(engine, param), ids, eng_param_value(engine, param)->size);
+        void *dst = eng_param_bytes_mut(engine, param);
+        if (!dst) return NMO_ERR_NOMEM;
+        memcpy(dst, ids, count * sizeof(*ids));
     }
     if (notify) {
         return eng_param_copy(engine, param, param, false);

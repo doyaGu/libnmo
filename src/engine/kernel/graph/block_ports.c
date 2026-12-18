@@ -566,7 +566,14 @@ static bool retype_parameter(nmo_engine_t *engine, eng_param_t *param,
             nmo_world_storage_abort_name(engine->world, &staged);
             return false;
         }
-        if (param->value.size != 0) memset(eng_param_bytes_mut(engine, param), 0, eng_param_value(engine, param)->size);
+        if (param->value.size != 0) {
+            void *dst = eng_param_bytes_mut(engine, param);
+            if (!dst) {
+                nmo_world_storage_abort_name(engine->world, &staged);
+                return false;
+            }
+            memset(dst, 0, param->value.size);
+        }
     }
     if (name != NULL) {
         nmo_world_storage_commit_name(engine->world, &staged);
@@ -915,8 +922,10 @@ nmo_status_t nmo_engine_block_write_string_slice(nmo_engine_block_t *block, int 
         !eng_param_resize(block->engine, dest, length + 1u)) {
         return NMO_ERR_NOMEM;
     }
-    if (length != 0) memmove(eng_param_bytes_mut(block->engine, dest), text, length);
-    eng_param_bytes_mut(block->engine, dest)[length] = '\0';
+    uint8_t *dst = eng_param_bytes_mut(block->engine, dest);
+    if (!dst) return NMO_ERR_NOMEM;
+    if (length != 0) memmove(dst, text, length);
+    dst[length] = '\0';
     return eng_param_write(block->engine, dest, NULL, 0);
 }
 
@@ -930,6 +939,7 @@ void nmo_engine_block_reverse_input_string(nmo_engine_block_t *block, int input)
         return;
     }
     char *text = (char *)eng_param_bytes_mut(block->engine, source);
+    if (!text) return;
     size_t length = strlen(text);
     for (size_t i = 0; i < length / 2u; i++) {
         char value = text[i];

@@ -146,6 +146,7 @@ void eng_retire_parameter_type(const nmo_type_descriptor_t *type, void *user_dat
 static void call_parameter_hook(nmo_engine_t *engine, nmo_engine_param_delete_fn callback,
                                   nmo_object_id_t id, uint8_t *data, size_t size, void *user_data)
 {
+    if (size && !data) return;
     eng_enter_callback_scope(engine);
     nmo_type_registry_enter_callback(engine->types);
     callback(engine, id, data, size, user_data);
@@ -848,7 +849,9 @@ nmo_status_t eng_publish_word(nmo_engine_t *engine, eng_param_t *out, uint32_t r
     size_t needed = out->type_desc->size;
     if (needed < sizeof(result)) needed = sizeof(result);
     if (eng_param_value(engine, out)->size < needed && !eng_param_resize(engine, out, needed)) return NMO_ERR_NOMEM;
-    memcpy(eng_param_bytes_mut(engine, out), &result, sizeof(result));
+    void *dst = eng_param_bytes_mut(engine, out);
+    if (!dst) return NMO_ERR_NOMEM;
+    memcpy(dst, &result, sizeof(result));
     return eng_param_data_changed(engine, out);
 }
 
@@ -1080,10 +1083,10 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     const bool publish_ckbool =
         fn == nmo_builtin_bool_not || fn == nmo_builtin_dword_equal || fn == nmo_builtin_dword_not_equal;
     bool bool_result = false;
-    nmo_status_t status = (t1 != NULL && data1 == NULL) || (t2 != NULL && data2 == NULL)
+    void *result = publish_ckbool ? (void *)&bool_result : eng_param_bytes_mut(engine, out);
+    nmo_status_t status = (t1 && !data1) || (t2 && !data2) || (!result && out->value.size)
                               ? NMO_ERR_NOMEM
-                              : fn(data1, t1, data2, t2, publish_ckbool ? (void *)&bool_result : eng_param_bytes_mut(engine, out),
-                                   out->type_desc, cell->desc.user_data);
+                              : fn(data1, t1, data2, t2, result, out->type_desc, cell->desc.user_data);
     nmo_free(engine->host_allocator, zeros1);
     nmo_free(engine->host_allocator, zeros2);
     if (status != NMO_OK) return status;
@@ -1115,8 +1118,10 @@ bool eng_set_myself(nmo_engine_t *engine, eng_param_t *param, nmo_object_id_t ow
         type = nmo_type_registry_find_by_guid(engine->types, CKPGUID_BEOBJECT);
     }
     if (!eng_param_resize(engine, param, sizeof(owner))) return false;
+    void *dst = eng_param_bytes_mut(engine, param);
+    if (!dst) return false;
     param->type = type != NULL ? type->guid : CKPGUID_BEOBJECT;
     param->type_desc = type;
-    memcpy(eng_param_bytes_mut(engine, param), &owner, sizeof(owner));
+    memcpy(dst, &owner, sizeof(owner));
     return true;
 }

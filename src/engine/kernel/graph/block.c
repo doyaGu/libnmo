@@ -310,14 +310,22 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
     }
     int32_t target_source =
         target_value ? (int32_t)(target_value - NMO_ARRAY_DATA(eng_param_t, &engine->params)) : -1;
+    void *values[3];
+    for (size_t i = 0; i < argc; ++i) {
+        values[i] = eng_param_bytes_mut(engine, storage[i]);
+        if (!values[i]) return NMO_ERR_NOMEM;
+    }
+    void *target_data = target_value ? eng_param_bytes_mut(engine, target_value) : NULL;
+    if (target_value && !target_data) return NMO_ERR_NOMEM;
     for (size_t i = 0; i < argc; ++i)
-        memcpy(eng_param_bytes_mut(engine, storage[i]), args[i].value, args[i].size);
-    if (target_value)
-        memcpy(eng_param_bytes_mut(engine, target_value), &target_id, sizeof(target_id));
+        memcpy(values[i], args[i].value, args[i].size);
+    if (target_data) memcpy(target_data, &target_id, sizeof(target_id));
     eng_set_io_active(engine, in, true);
     int result = eng_execute_behavior(engine, selected);
-    if (target_source >= 0)
-        memcpy(eng_param_bytes_mut(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[target_source]), &previous, sizeof(previous));
+    if (target_source >= 0) {
+        target_data = eng_param_bytes_mut(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[target_source]);
+        if (target_data) memcpy(target_data, &previous, sizeof(previous));
+    }
     node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[selected];
     bool completed = result == NMO_ENGINE_BR_OK && eng_io_active(engine, out) &&
                      !eng_io_active(engine, in) && !(eng_node_flags(engine, node) & activity) &&
@@ -327,6 +335,7 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
     node->flags &= ~activity;
     eng_set_node_active(engine, selected, false);
     eng_set_node_wait_msg(engine, selected, false);
+    if (target_source >= 0 && !target_data) return NMO_ERR_NOMEM;
     return completed ? NMO_OK : NMO_ERR_VALIDATION_FAILED;
 }
 
@@ -1046,7 +1055,11 @@ nmo_status_t nmo_engine_block_set_local_bytes(nmo_engine_block_t *block, int pos
         return NMO_ERR_NOT_FOUND;
     if ((data == NULL && size != 0) || offset > eng_param_value(block->engine, param)->size || size > eng_param_value(block->engine, param)->size - offset)
         return NMO_ERR_INVALID_ARGUMENT;
-    if (size != 0) memmove(eng_param_bytes_mut(block->engine, param) + offset, data, size);
+    if (size != 0) {
+        uint8_t *dst = eng_param_bytes_mut(block->engine, param);
+        if (!dst) return NMO_ERR_NOMEM;
+        memmove(dst + offset, data, size);
+    }
     return NMO_OK;
 }
 

@@ -143,6 +143,13 @@ TEST(graph_snapshot, parameter_slots_and_tags_detach_independently)
     ASSERT_TRUE(!engine.param_slots.pages && !engine.param_tags.pages);
     ASSERT_TRUE(eng_param_snapshot_fork(&engine, parent));
     eng_param_snapshot_release(parent);
+    nmo_type_descriptor_t word_type = {.size = 4};
+    eng_param_t output = {.slot_plus_one = 2, .value.size = 4, .type_desc = &word_type};
+    fault.fail_at = fault.calls + 1;
+    ASSERT_EQ(NMO_ERR_NOMEM, eng_publish_word(&engine, &output, 42));
+    ASSERT_TRUE(engine.failed);
+    ASSERT_EQ(17u, eng_param_load_u32_fast(&engine, h));
+    engine.failed = false;
     fault.fail_at = fault.calls + 2;
     eng_param_t param = {.slot_plus_one = 2, .value.size = 4};
     ASSERT_FALSE(eng_param_resize(&engine, &param, 8));

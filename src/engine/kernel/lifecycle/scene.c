@@ -152,8 +152,9 @@ static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *sa
         !eng_destroyed(engine, saved->id) &&
         eng_map_get(&engine->param_map, saved->id) == index) {
         eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
-        if (eng_param_resize(engine, param, type->size)) {
-            memcpy(eng_param_bytes_mut(engine, param), bytes, type->size);
+        void *dst = eng_param_resize(engine, param, type->size) ? eng_param_bytes_mut(engine, param) : NULL;
+        if (dst) {
+            memcpy(dst, bytes, type->size);
             param->type = saved->type;
             param->type_desc = type;
         }
@@ -188,9 +189,13 @@ static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
         } else if (entry->custom != NULL) {
             apply_custom_local(engine, entry, local);
         } else if (entry->has_value && eng_param_resize(engine, param, entry->size)) {
+            if (entry->size) {
+                void *dst = eng_param_bytes_mut(engine, param);
+                if (!dst) return;
+                memcpy(dst, entry->data, entry->size);
+            }
             param->type = entry->type;
             param->type_desc = nmo_type_registry_find_by_guid(engine->types, entry->type);
-            if (entry->size != 0) memcpy(eng_param_bytes_mut(engine, param), entry->data, entry->size);
         }
     }
     eng_block_callback(engine, node, NMO_ENGINE_MSG_READSTATE);
