@@ -19,7 +19,7 @@ TEST(cli_behavior_run, pool_recovers_after_engine_step_failure)
     char args[1024];
     snprintf(args, sizeof(args), "behavior run --pool 1 --control --strict --unknown pass "
              "--start all --observe Owner \"%s\" < \"%s\"", scene, commands);
-    run_result_t result = run_cli(args);
+    run_result_t result = run_cli_stdout(args);
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
     unsigned id = 0;
     for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
@@ -64,7 +64,7 @@ TEST(cli_behavior_run, pool_transfers_quiescent_world_in_both_directions)
     char args[2048];
     snprintf(args, sizeof(args), "behavior run --pool 3 --pool-cache 1 --control --observe Owner "
              "--start all \"%s\" < \"%s\"", scene, input);
-    run_result_t result = run_cli(args);
+    run_result_t result = run_cli_stdout(args);
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
     uint32_t id = 0;
     for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
@@ -138,7 +138,7 @@ TEST(cli_behavior_run, pool_migrates_jobs_and_pins_released_sources)
     char args[1024];
     snprintf(args, sizeof(args), "behavior run --pool 4 --pool-cache 1 --control --observe Owner "
              "--start all \"%s\" < \"%s\"", scene, input);
-    run_result_t result = run_cli(args);
+    run_result_t result = run_cli_stdout(args);
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
     uint32_t id = 0;
     for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
@@ -235,7 +235,7 @@ TEST(cli_behavior_run, pool_rebase_keeps_old_roots_while_reachable)
     char args[1024];
     snprintf(args, sizeof(args), "behavior run --pool 4 --pool-cache 1 --control --observe Owner "
              "--start all \"%s\" < \"%s\"", scene, input);
-    run_result_t result = run_cli(args);
+    run_result_t result = run_cli_stdout(args);
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
     static const unsigned frames[27] = {[5] = 2, [11] = 3, [13] = 3, [17] = 6, [24] = 7};
     static const unsigned roots[27] = {[4] = 2,  [10] = 2, [12] = 2, [15] = 1,
@@ -290,7 +290,7 @@ TEST(cli_behavior_run, pool_rolls_back_zero_frame_input_before_reusing_a_node)
     char args[1024];
     snprintf(args, sizeof(args), "behavior run --control --pool 1 --observe Owner "
              "\"%s\" < \"%s\"", scene, input);
-    run_result_t result = run_cli(args);
+    run_result_t result = run_cli_stdout(args);
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
     uint32_t id = 0;
     for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
@@ -333,7 +333,7 @@ TEST(cli_behavior_run, pool_lookahead_is_speculative_and_uses_legacy_probe_field
                  "behavior run --control --pool %u --observe Owner --steer-object Owner "
                  "\"%s\" < \"%s\"",
                  widths[w], scene, input);
-        run_result_t result = run_cli(args);
+        run_result_t result = run_cli_stdout(args);
         ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
         uint32_t id = 0;
         for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
@@ -380,7 +380,7 @@ TEST(cli_behavior_run, checkpoint_control_rejects_malformed_requests) {
         "{\"id\":8,\"op\":\"advance\",\"node\":1,\"commands\":[\"step 1 0\",\"step -1 0\"]}\n"
         "{\"id\":9,\"op\":\"restore\",\"node\":1}\n"
         "{\"id\":10,\"op\":\"close\"}\n");
-    run_result_t result = run_cli(args);
+    run_result_t result = run_cli_stdout(args);
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
     uint32_t id = 0;
     for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {

@@ -49,13 +49,14 @@ void write_run_fixture(const char *path, run_fixture_kind_t kind,
     fixture_end(&f);
 }
 
-run_result_t run_cli(const char *args)
+static run_result_t capture_cli(const char *args, bool merge_stderr)
 {
     run_result_t result = {{0}, -1};
-    char command[2048];
+    char command[4096];
     /* the path unquoted, like the other CLI tests: cmd.exe strips the quotes of a command
        that starts with one */
-    snprintf(command, sizeof(command), "%s %s 2>&1", NMO_CLI_PATH, args);
+    int n = snprintf(command, sizeof(command), "%s %s%s", NMO_CLI_PATH, args, merge_stderr ? " 2>&1" : "");
+    if (n < 0 || (size_t)n >= sizeof(command)) return result;
     FILE *pipe = RUN_POPEN(command, "r");
     if (pipe == NULL) {
         return result;
@@ -74,6 +75,17 @@ run_result_t run_cli(const char *args)
     }
 #endif
     return result;
+}
+
+run_result_t run_cli(const char *args)
+{
+    return capture_cli(args, true);
+}
+
+/* Control replies use stdout exclusively. Leave diagnostics visible to CTest. */
+run_result_t run_cli_stdout(const char *args)
+{
+    return capture_cli(args, false);
 }
 
 TEST(cli_behavior_run, strict_reports_failures_in_json_even_when_quiet)

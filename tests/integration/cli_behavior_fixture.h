@@ -16,6 +16,7 @@ typedef struct run_result {
 void write_run_fixture(const char *path, run_fixture_kind_t kind, nmo_object_id_t *out_behavior);
 void write_text_file(const char *path, const char *text);
 run_result_t run_cli(const char *args);
+run_result_t run_cli_stdout(const char *args);
 
 #ifdef NMO_HAS_CHECKPOINT_PROBE
 void register_cli_behavior_checkpoint_tests(void);

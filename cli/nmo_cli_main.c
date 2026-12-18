@@ -14,10 +14,23 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef NMO_CLI_IVP_MESSAGES
+#include <ivp/base/ivp_message.h>
+
+static void ivp_diagnostic(const char *text, void *userdata) {
+    (void)userdata;
+    fputs(text, stderr);
+}
+#endif
+
 int main(int argc, char **argv) {
     /* Paths are printed as UTF-8, which a Windows console shows right only in its UTF-8 code page */
     nmo_platform_use_utf8_console();
     nmo_platform_ignore_sigpipe();
+#ifdef NMO_CLI_IVP_MESSAGES
+    /* Keep process-wide IVP statistics out of stdout's JSON control stream. */
+    ivp_set_message_output(ivp_diagnostic, NULL);
+#endif
 
     /* Handle no arguments */
     if (argc < 2) {
