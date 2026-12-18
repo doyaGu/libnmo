@@ -1288,7 +1288,40 @@ TEST(engine_operations, vm_recursive_input_uses_running_guard)
     }
 }
 
+TEST(engine_operations, vm_bounds_repeated_short_circuit_inputs)
+{
+    engine_fixture_t pair[2];
+    nmo_engine_vm_frame_t frame[2];
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        uint32_t zero = 0;
+        nmo_object_id_t p = local_value(f, CKPGUID_BOOL, "Off", &zero, sizeof(zero));
+        for (unsigned depth = 0; depth < 12; ++depth) {
+            p = operation(f, NMO_OP_GUID_AND, p, p, CKPGUID_BOOL);
+            ASSERT_TRUE(p != 0);
+        }
+        ASSERT_TRUE(identity_of(f, p, CKPGUID_BOOL, f->script_in) != 0);
+        nmo_engine_options_t opts = nmo_engine_options_default();
+        opts.exec_flags = NMO_ENGINE_EXEC_VERIFY_VM | (i ? NMO_ENGINE_EXEC_DISABLE_VM : 0);
+        fixture_commit(f, &opts);
+        run_frame(f, 16);
+        ASSERT_TRUE(nmo_engine_vm_frame(f->engine, &frame[i]));
+    }
+    nmo_engine_t *e = pair[0].engine;
+    eng_vm_plan_t *plan = eng_vm_compile(e, (uint32_t)eng_map_get(&e->node_map, pair[0].script_id));
+    ASSERT_NOT_NULL(plan);
+    ASSERT_TRUE(plan->proto.exit_pc < 32);
+    ASSERT_FALSE(plan->proto.children[0].inlined);
+    ASSERT_TRUE(frame[0].size > 0);
+    ASSERT_EQ(frame[1].size, frame[0].size);
+    ASSERT_EQ(0, memcmp(frame[0].bytes, frame[1].bytes, frame[0].size));
+    fixture_end(&pair[1]);
+    fixture_end(&pair[0]);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_operations, vm_bounds_repeated_short_circuit_inputs);
     REGISTER_TEST(engine_operations, custom_min_alias_keeps_its_registered_function);
     REGISTER_TEST(engine_operations, vm_recursive_input_uses_running_guard);
     REGISTER_TEST(engine_operations, vm_float_word_equality_includes_nan_payload_and_zero_sign);

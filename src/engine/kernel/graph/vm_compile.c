@@ -19,8 +19,14 @@ typedef struct eng_vm_ir {
     size_t formula_capacity;
     uint32_t formula_count, calc_node;
     uint32_t path[32];
+    unsigned child_expressions, graph_expressions;
     bool failed;
 } eng_vm_ir_t;
+
+/* Each expression emits a bounded sequence of loads, one operation and
+ * its publication. Count visits, including speculative work rolled back
+ * on fallback. A depth limit alone does not bound a diamond's expansion. */
+enum { MAX_CHILD_EXPRESSIONS = 128, MAX_GRAPH_EXPRESSIONS = 8192 };
 
 static eng_vm_proto_key_t current_key(const nmo_engine_t *e)
 {
@@ -65,7 +71,7 @@ void eng_vm_destroy(nmo_engine_t *e)
 static uint32_t emit(eng_vm_ir_t *ir, eng_ir_inst_t inst)
 {
     eng_ir_inst_t *slot;
-    if (ir->instructions.count >= INT32_MAX ||
+    if (ir->failed || ir->instructions.count >= INT32_MAX ||
         !NMO_ARRAY_PUSH(&ir->instructions, ir->engine->host_allocator, slot)) {
         ir->failed = true;
         return UINT32_MAX;
@@ -136,7 +142,11 @@ static bool expression(eng_vm_ir_t *ir, nmo_guid_t guid, eng_param_t *a, eng_par
 {
     nmo_engine_t *e = ir->engine;
     eng_op_fast_desc_t d;
-    if (!hot(out) || depth >= 32 || !eng_op_classify(e, guid, a, b, out, &d)) return false;
+    if (ir->failed || ir->child_expressions >= MAX_CHILD_EXPRESSIONS ||
+        ir->graph_expressions >= MAX_GRAPH_EXPRESSIONS || !hot(out) || depth >= 32 ||
+        !eng_op_classify(e, guid, a, b, out, &d)) return false;
+    ++ir->child_expressions;
+    ++ir->graph_expressions;
     eng_param_t *left = eng_param_real_source(e, a), *right = eng_param_real_source(e, b);
     if (!hot(left) || !hot(right) || left->value.size != 4 || right->value.size != 4)
         return false;
@@ -172,7 +182,7 @@ static bool expression(eng_vm_ir_t *ir, nmo_guid_t guid, eng_param_t *a, eng_par
 
 static bool sample(eng_vm_ir_t *ir, eng_param_t *p, uint8_t reg, bool boolean, unsigned depth)
 {
-    if (!hot(p) || depth >= 32) return false;
+    if (ir->failed || !hot(p) || depth >= 32) return false;
     if (ir->proto->reg_count <= reg) ir->proto->reg_count = (uint32_t)reg + 1u;
     if (p->operation >= 0) {
         nmo_engine_t *e = ir->engine;
@@ -753,7 +763,9 @@ static bool vm_ir_build(eng_vm_ir_t *ir, uint32_t graph)
         const eng_node_t *n = &nodes[c->node.idx];
         c->pc = (uint32_t)ir->instructions.count;
         p->reg_count = 1;
+        ir->child_expressions = 0;
         c->inlined = inline_child(ir, n, (uint16_t)j);
+        if (ir->failed) return false;
         if (!c->inlined) {
             p->reg_count = 1;
             ir->instructions.count = c->pc;
