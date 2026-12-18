@@ -215,12 +215,12 @@ bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
     size_t capacity = physics->constraints.capacity;
     eng_physics_constraint_t *record = NULL;
 #ifdef NMO_COW_ENABLED
-    /* A retired constraint still has an observable index. Reserve a small
-     * first slab so short-lived constraints can append without relocating
-     * the indexed prefix during a branch. Fall back to ordinary growth. */
+    /* Retired indices remain observable. Keep the first 1024 bindings
+     * (96 KiB on LP64) at stable offsets across repeated detach/attach
+     * cycles. This is a reservation, never a limit on the live world. */
     if (!capacity && slot && !*slot && engine->runtime_region) {
         (void)NMO_ARRAY_RESERVE(eng_physics_constraint_t, &physics->constraints,
-                                512, physics->allocator);
+                                1024, physics->allocator);
     }
 #endif
     if (slot != NULL && *slot == 0 && NMO_ARRAY_PUSH(&physics->constraints, physics->allocator, record)) {

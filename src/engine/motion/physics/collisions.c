@@ -614,6 +614,9 @@ static void release_physical_object(nmo_engine_t *engine, eng_physics_t *physics
     eng_physics_object_t object = *record;
     physics->objects.count--;
     memmove(record, record + 1, (physics->objects.count - index) * sizeof(*record));
+    /* The transfer visitor also covers dormant capacity. A retired proxy
+     * must not survive in the last row after the live prefix moves. */
+    NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[physics->objects.count].handle = NULL;
     if (index < 128) rebuild_body_index(physics);
     if (provider != NULL && object.listening && provider->listen != NULL) {
         provider->listen(provider->user_data, object.handle, false);
