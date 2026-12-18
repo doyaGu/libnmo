@@ -3,6 +3,7 @@
 #include "../../engine_internal.h"
 #include "engine/nmo_engine_diagnostics.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 bool nmo_engine_vm_frame(const nmo_engine_t *e, nmo_engine_vm_frame_t *out)
@@ -37,6 +38,47 @@ static bool append_bits(nmo_engine_t *e, size_t *pos, const eng_paged_table_t *t
         if (!append(e, pos, &word, sizeof(word))) return false;
     }
     return true;
+}
+
+static int attribute_order(const void *left, const void *right)
+{
+    const eng_attribute_t *a = *(const eng_attribute_t *const *)left;
+    const eng_attribute_t *b = *(const eng_attribute_t *const *)right;
+    if (a->object != b->object) return a->object < b->object ? -1 : 1;
+    return (a->type > b->type) - (a->type < b->type);
+}
+
+/* Attribute insertion order is independent of parameter slot order. Saved
+ * parameters already appear in the slot stream, owned values do not. */
+static bool append_attributes(nmo_engine_t *e, size_t *pos)
+{
+    eng_attr_iter_t it = eng_attr_iter_init(e);
+    size_t count = 0;
+    for (uint32_t i = 0; i < it.holder_count; ++i) count += it.holders[i].items.count;
+    if (!append(e, pos, &count, sizeof(count))) return false;
+    if (!count) return true;
+    const eng_attribute_t **attrs = nmo_alloc_zeroed_array(e->host_allocator, count,
+                                                           sizeof(*attrs), _Alignof(const eng_attribute_t *));
+    if (!attrs) return false;
+    for (size_t i = 0; i < count; ++i) attrs[i] = eng_attr_iter_next_all(&it);
+    qsort(attrs, count, sizeof(*attrs), attribute_order);
+    bool ok = true;
+    for (size_t i = 0; i < count && ok; ++i) {
+        const eng_attribute_t *a = attrs[i];
+        ok = append(e, pos, &a->object, sizeof(a->object)) &&
+             append(e, pos, &a->type, sizeof(a->type)) &&
+             append(e, pos, &a->parameter, sizeof(a->parameter)) &&
+             append(e, pos, &a->has_value, sizeof(a->has_value)) &&
+             append(e, pos, &a->field_count, sizeof(a->field_count)) &&
+             append(e, pos, a->fields, a->field_count * sizeof(*a->fields));
+        if (ok && a->has_value && !a->parameter) {
+            eng_value_t v = eng_param_view(e, &a->value);
+            ok = append(e, pos, &a->value.type, sizeof(a->value.type)) &&
+                 append(e, pos, &v.size, sizeof(v.size)) && append(e, pos, v.data, v.size);
+        }
+    }
+    nmo_free(e->host_allocator, attrs);
+    return ok;
 }
 
 nmo_status_t eng_vm_capture(nmo_engine_t *e)
@@ -93,6 +135,7 @@ nmo_status_t eng_vm_capture(nmo_engine_t *e)
         PUT(v.size);
         PUT_DATA(v.data, v.size);
     }
+    if (!append_attributes(e, &pos)) return NMO_ERR_NOMEM;
     for (size_t i = 0; i < eng_entity_count(e); ++i) {
         const eng_entity_t *entity = eng_entity_at(e, i);
         bool live = entity && !entity->destroyed;

@@ -218,7 +218,45 @@ TEST(engine_attributes, a_new_grid_takes_the_grid_attribute_when_registered)
     fixture_end(&f);
 }
 
+TEST(engine_attributes, verification_tracks_owned_values_in_canonical_order)
+{
+    engine_fixture_t pair[2];
+    nmo_engine_vm_frame_t frame[2];
+    eng_param_t *value = NULL;
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin_document(f);
+        nmo_object_id_t id = fixture_create(f, NMO_CID_3DENTITY, "Owner");
+        f->script_id = fixture_add_script(f, "Script", &f->script_in);
+        fixture_begin_edit(f);
+        int32_t a = (int32_t)attribute_type(f, "Health", NMO_CID_BEOBJECT);
+        int32_t b = (int32_t)attribute_type(f, "Power", NMO_CID_BEOBJECT);
+        fixture_commit(f, NULL);
+        nmo_engine_t *e = f->engine;
+        ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+        ASSERT_TRUE(nmo_engine_object_set_attribute(e, id, i ? b : a));
+        ASSERT_TRUE(nmo_engine_object_set_attribute(e, id, i ? a : b));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+        ASSERT_EQ(NMO_OK, eng_vm_capture(e));
+        ASSERT_TRUE(nmo_engine_vm_frame(e, &frame[i]));
+        if (i) value = eng_attribute_parameter(e, eng_attribute_find(e, id, a));
+    }
+    ASSERT_NOT_NULL(value);
+    ASSERT_TRUE(frame[0].size > 0);
+    ASSERT_EQ(frame[0].size, frame[1].size);
+    ASSERT_EQ(0, memcmp(frame[0].bytes, frame[1].bytes, frame[0].size));
+    float updated = 72.0f;
+    ASSERT_EQ(NMO_OK, eng_param_write(pair[1].engine, value, &updated, sizeof(updated)));
+    ASSERT_EQ(NMO_OK, eng_vm_capture(pair[1].engine));
+    ASSERT_TRUE(nmo_engine_vm_frame(pair[1].engine, &frame[1]));
+    ASSERT_EQ(frame[0].size, frame[1].size);
+    ASSERT_TRUE(memcmp(frame[0].bytes, frame[1].bytes, frame[0].size) != 0);
+    fixture_end(&pair[1]);
+    fixture_end(&pair[0]);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_attributes, verification_tracks_owned_values_in_canonical_order);
 REGISTER_TEST(engine_attributes, blocks_test_set_and_remove_attributes);
 REGISTER_TEST(engine_attributes, set_attribute_follows_the_attribute_type);
 REGISTER_TEST(engine_attributes, objects_with_attribute_iterator_walks_the_holders);
