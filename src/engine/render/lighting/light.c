@@ -349,7 +349,31 @@ static void free_lights(nmo_engine_t *engine, void *manager_state)
     }
 }
 
+#ifdef NMO_COW_ENABLED
+/* Visit the CKLight layer, including derived target lights. Its entity
+ * prefix and target relationships are separate, world-local state. */
+static void visit_lights(const nmo_engine_t *engine, const void *state, eng_transfer_visitor_t *v)
+{
+    (void)state;
+    nmo_world_iter_t it;
+    nmo_world_query_begin(engine->world,
+        &(nmo_world_query_desc_t){.class_id = NMO_CID_LIGHT, .derived = true}, &it);
+    while (nmo_world_query_next(&it)) {
+        for (uint32_t i = 0; i < it.count; ++i) {
+            const nmo_light_state_t *light = eng_light(engine, it.ids[i]);
+            if (!light) continue;
+            ENG_TRANSFER(v, light->light_data);
+            ENG_TRANSFER(v, light->flags);
+            ENG_TRANSFER(v, light->light_power);
+        }
+    }
+}
+#endif
+
 const eng_manager_desc_t eng_lights_desc = {
+#ifdef NMO_COW_ENABLED
+    .visit_transfer = visit_lights,
+#endif
     .name = "lights",
     .state_size = sizeof(eng_lights_t),
     .slot = ENG_MANAGER_SLOT_LIGHTS,

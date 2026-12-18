@@ -510,6 +510,12 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
     char *file = small ? NULL : eng_storage_strdup(engine->world_allocator, name);
     if (name && !small && !file) return 0;
     size_t capacity = audio->instances.capacity;
+#ifdef NMO_COW_ENABLED
+    /* Keep a bounded prefix of overlapping voices addressable from an
+     * early encoding root. The usual grow path remains available. */
+    if (!capacity && engine->runtime_region)
+        (void)NMO_ARRAY_RESERVE(eng_sound_instance_t, &audio->instances, 32, engine->world_allocator);
+#endif
     if (!NMO_ARRAY_PUSH(&audio->instances, engine->world_allocator, instance)) {
         eng_storage_free(engine->world_allocator, file);
         return 0;

@@ -172,7 +172,7 @@ bool nmo_engine_block_prepare_particles(nmo_engine_block_t *block)
     if (!state) return false;
 #ifdef NMO_COW_ENABLED
     if (!state->emitters.capacity && block->engine->runtime_region &&
-        NMO_ARRAY_RESERVE(eng_emitter_t, &state->emitters, 32, block->engine->world_allocator)) {
+        NMO_ARRAY_RESERVE(eng_emitter_t, &state->emitters, 64, block->engine->world_allocator)) {
         state->reserved = state->emitters.capacity;
         memset(state->emitters.data, 0, state->reserved * sizeof(*emitter));
         for (size_t i = 0; i < state->reserved; ++i) {

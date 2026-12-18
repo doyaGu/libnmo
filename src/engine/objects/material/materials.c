@@ -375,7 +375,9 @@ static void visit_material_values(const nmo_engine_t *engine, const void *state,
             nmo_world_row_t row = nmo_world_iter_row(&it, i);
             const nmo_material_state_t *m = nmo_world_row_get(&row, NMO_CID_MATERIAL);
             if (!m) continue;
-            /* Only plain color values. Texture and effect references stay local. */
+            /* CK references contain raw and resolved IDs plus a state tag.
+             * Texture storage and effect buffers remain local. */
+            ENG_TRANSFER(v, m->textures);
             ENG_TRANSFER(v, m->diffuse);
             ENG_TRANSFER(v, m->ambient);
             ENG_TRANSFER(v, m->specular);

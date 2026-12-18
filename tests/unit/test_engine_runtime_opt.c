@@ -9,6 +9,8 @@
 #include "engine/sdk/nmo_engine_attribute.h"
 #include "engine/sdk/nmo_engine_block.h"
 #include "engine/sdk/nmo_engine_collision.h"
+#include "engine/sdk/nmo_engine_light.h"
+#include "engine/sdk/nmo_engine_material.h"
 #include "engine/sdk/nmo_engine_mesh_edit.h"
 #include "engine/sdk/nmo_engine_object.h"
 #include "engine/sdk/nmo_engine_scene.h"
@@ -678,6 +680,10 @@ TEST(engine_runtime_opt, reject_incompatible_projection_before_filtering_dirty_s
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(e, root, &fallback));
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
     ASSERT_EQ(before, nmo_memory_region_used(e->runtime_region));
+    nmo_engine_transfer_t *packet = nmo_engine_transfer_publish(e, root, 1, NULL, &(size_t){0}, NULL,
+                                                               &(nmo_engine_checkpoint_stats_t){0}, NULL);
+    ASSERT_NOT_NULL(packet);
+    nmo_engine_transfer_release(packet);
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, fallback));
     ASSERT_EQ(37u, extra[0]);
     ASSERT_EQ(0x35, ((const unsigned char *)eng_param_slot_ro(e, slot))[13]);
@@ -695,7 +701,8 @@ TEST(engine_runtime_opt, dormant_mesh_and_emitter_activate_after_transfer)
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
     nmo_object_id_t a = fixture_block(&f, GUID_NOP, "First");
-    nmo_object_id_t b = fixture_block(&f, GUID_NOP, "Second");
+    nmo_object_id_t b = fixture_block(&f, GUID_NOP, "Second"), more[31];
+    for (size_t i = 0; i < 31; ++i) more[i] = fixture_block(&f, GUID_NOP, "Dormant");
     f.region_capacity = 8u * 1024u * 1024u;
     fixture_commit(&f, NULL);
     nmo_engine_t *e = f.engine;
@@ -704,8 +711,7 @@ TEST(engine_runtime_opt, dormant_mesh_and_emitter_activate_after_transfer)
     nmo_engine_block_t first = {e, eng_map_get(&e->node_map, a)};
     nmo_engine_block_t second = {e, eng_map_get(&e->node_map, b)};
     ASSERT_TRUE(first.node >= 0 && second.node >= 0);
-    eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[first.node];
-    node->owner = mesh;
+    NMO_ARRAY_DATA(eng_node_t, &e->nodes)[first.node].owner = mesh;
     ASSERT_EQ(NMO_ENGINE_BR_OK, nmo_engine_mesh_reserve_target(&first, NMO_ENGINE_MSG_LOAD));
     ASSERT_NULL(eng_mesh_handle_find(e, mesh));
     ASSERT_TRUE(nmo_engine_block_prepare_particles(&first));
@@ -714,6 +720,10 @@ TEST(engine_runtime_opt, dormant_mesh_and_emitter_activate_after_transfer)
     nmo_engine_checkpoint_t *root = NULL, *child = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
     ASSERT_TRUE(nmo_engine_block_prepare_particles(&second));
+    for (size_t i = 0; i < 31; ++i) {
+        nmo_engine_block_t extra = {e, eng_map_get(&e->node_map, more[i])};
+        ASSERT_TRUE(nmo_engine_block_prepare_particles(&extra));
+    }
     eng_mesh_handle_t *handle = eng_mesh_handle(e, mesh);
     ASSERT_NOT_NULL(handle);
     uint32_t version = handle->version;
@@ -727,9 +737,9 @@ TEST(engine_runtime_opt, dormant_mesh_and_emitter_activate_after_transfer)
         ASSERT_NULL(eng_mesh_handle_find(e, mesh));
         ASSERT_EQ(1u, systems->emitters.count);
         ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 9, packet));
-        ASSERT_EQ(2u, systems->emitters.count);
+        ASSERT_EQ(33u, systems->emitters.count);
         ASSERT_TRUE(nmo_engine_block_prepare_particles(&second));
-        ASSERT_EQ(2u, systems->emitters.count);
+        ASSERT_EQ(33u, systems->emitters.count);
         ASSERT_NOT_NULL(eng_mesh_handle_find(e, mesh));
         ASSERT_EQ(version, eng_mesh_handle_find(e, mesh)->version);
         ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
@@ -916,6 +926,8 @@ TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_loca
     fixture_begin_document(&f);
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     nmo_object_id_t material = fixture_create(&f, NMO_CID_MATERIAL, "Material");
+    nmo_object_id_t lamp = fixture_create(&f, NMO_CID_TARGETLIGHT, "Lamp");
+    nmo_object_id_t tex = fixture_create(&f, NMO_CID_TEXTURE, "Texture");
     fixture_begin_edit(&f);
     nmo_object_id_t id = fixture_block(&f, GUID_NOP, "Nop");
     fixture_link(&f, f.script_in, BLOCK_IN(&f, id, 0), 0);
@@ -934,6 +946,8 @@ TEST(engine_runtime_opt, indexed_transfer_checks_unmodeled_bytes_and_reuses_loca
     nmo_engine_checkpoint_t *root = NULL, *child = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
     const nmo_color_t color = {0.125f, 0.25f, 0.75f, 0.5f};
+    ASSERT_TRUE(nmo_engine_light_write(e, lamp, NMO_ENGINE_LIGHT_COLOR, &color, sizeof(color)));
+    ASSERT_TRUE(nmo_engine_material_set_texture(e, material, tex));
     ASSERT_TRUE(nmo_engine_material_set_colors(e, material, &color, NULL));
     ASSERT_TRUE(eng_bit_set(e, bits, 0, !initial));
     (void)nmo_engine_block_random(&block);
