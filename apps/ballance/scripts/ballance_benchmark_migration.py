@@ -74,7 +74,7 @@ def probe(client, root, commands, end, *, require_full=False):
         client.request('release', node=child['node'])
 
 
-def sweep(nmo, game, work):
+def sweep(nmo, game, work, *, prepare_early=False):
     samples = []
     for level in (1, 3, 12):
         reference = {}
@@ -83,7 +83,8 @@ def sweep(nmo, game, work):
                 nmo, game, work / f'L{level}-{start}', level, 1, 2, 2, opening_frame=start
             ) as c:
                 c.request('setup', command='ivp-state 1', observe=False)
-                root = c.request('root')['node']
+                options = {'prepare_frames': 360 - start} if prepare_early and start < 360 else {}
+                root = c.request('root', **options)['node']
                 # The neutral prefix is split across the root, never dropped.
                 prefix = [f'step {360 - start} 0'] if start < 360 else []
                 for end in (365, 400, 460, 500):
@@ -131,12 +132,16 @@ def main():
     add_nmo_argument(parser)
     parser.add_argument('--game', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--prepare-early', action='store_true',
+                        help='Prepare a neutral encoding baseline without advancing the search root')
     args = parser.parse_args()
     nmo = Nmo(args.nmo)
     with TemporaryDirectory() as tmp:
-        roots = sweep(nmo, args.game.resolve(), Path(tmp))
+        roots = sweep(nmo, args.game.resolve(), Path(tmp), prepare_early=args.prepare_early)
         long = long_edges(nmo, args.game.resolve(), Path(tmp))
     result = dict(roots=roots, long_edges=long)
+    if args.prepare_early:
+        result['prepare_early'] = True
     args.output.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     print('Root sweep', Counter(reason for row in roots for reason in row['reasons']))
     print('L12 200 frames', long['restore_ns'], 'replayed frames', long['replayed_frames'])
