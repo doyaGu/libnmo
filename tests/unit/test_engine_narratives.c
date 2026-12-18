@@ -14,6 +14,12 @@
 #include "object/builtin/nmo_scene_schemas.h"
 #include "type/nmo_operations.h"
 #include "type/nmo_param_guids.h"
+#ifdef NMO_COW_ENABLED
+#include "engine/nmo_engine_checkpoint_provider.h"
+#include "engine/sdk/nmo_engine_overlay.h"
+#include "object/nmo_object_enum_defs.h"
+#include <string.h>
+#endif
 
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
 #define GUID_ACTIVATE_GLOBAL_STATE NMO_GUID(0x373a615b, 0x769a6d53)
@@ -72,6 +78,73 @@ static void move_x(engine_fixture_t *f, nmo_object_id_t id, float x)
     world[12] = x;
     ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f->engine, id, world, true));
 }
+
+#ifdef NMO_COW_ENABLED
+TEST(engine_narratives, migrate_copied_entity_group_and_array_after_sender_exit)
+{
+    nmo_engine_transfer_t *packet = NULL;
+    nmo_object_id_t expected = 0;
+    nmo_rect_t bounds = {3.5f, -1.0f, 56.0f, 82.25f};
+    for (int pass = 0; pass < 3; ++pass) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t entity = fixture_create(&f, NMO_CID_2DENTITY, "Panel");
+        nmo_object_id_t group = fixture_create(&f, NMO_CID_GROUP, "Panels");
+        nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Locations");
+        if (pass == 1) fixture_create(&f, NMO_CID_MATERIAL, "Different ID space");
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        f.region_capacity = 8u * 1024u * 1024u;
+        fixture_commit(&f, NULL);
+        nmo_engine_t *e = f.engine;
+        ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+        ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(e, array, -1, CKARRAYTYPE_OBJECT, CKPGUID_OBJECT));
+        ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(e, array, -1, CKARRAYTYPE_PARAMETER, CKPGUID_2DVECTOR));
+        nmo_engine_checkpoint_t *root = NULL;
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
+        size_t used = nmo_memory_region_used(e->runtime_region);
+        if (!pass) {
+            nmo_engine_transfer_begin(e);
+            ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(e, &entity, 1, false, &expected));
+            ASSERT_TRUE(expected != 0);
+            ASSERT_TRUE(eng_group_add(e, group, expected));
+            ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(e, array, -1, NULL));
+            nmo_engine_cell_t object = {.type = CKARRAYTYPE_OBJECT, .value = expected};
+            ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(e, array, 0, 0, &object));
+            ASSERT_TRUE(nmo_engine_entity2d_set_rect(e, expected, bounds));
+            size_t bytes = 0;
+            nmo_engine_checkpoint_stats_t stats;
+            packet = nmo_engine_transfer_publish(e, root, 31, NULL, &bytes, NULL, &stats, NULL);
+            ASSERT_NOT_NULL(packet);
+        } else if (pass == 1) {
+            ASSERT_FALSE(nmo_engine_transfer_apply(e, root, 31, packet));
+            ASSERT_TRUE(nmo_engine_checkpoint_matches(e, root));
+            ASSERT_EQ(used, nmo_memory_region_used(e->runtime_region));
+        } else {
+            for (int i = 0; i < 2; ++i) {
+                ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 31, packet));
+                ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+                ASSERT_EQ(expected, nmo_engine_group_object(e, group, 0));
+                nmo_engine_cell_t object;
+                ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(e, array, 0, 0, &object));
+                ASSERT_EQ(expected, object.value);
+                nmo_rect_t actual;
+                ASSERT_TRUE(nmo_engine_entity2d_rect(e, expected, &actual));
+                ASSERT_EQ(0, memcmp(&bounds, &actual, sizeof(actual)));
+                ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+                ASSERT_TRUE(nmo_engine_checkpoint_matches(e, root));
+                ASSERT_EQ(used, nmo_memory_region_used(e->runtime_region));
+                ASSERT_EQ(0, nmo_engine_group_count(e, group));
+                ASSERT_EQ(0, nmo_engine_array_row_count(e, array));
+            }
+        }
+        nmo_engine_checkpoint_destroy(root);
+        fixture_end(&f);
+    }
+    nmo_engine_transfer_release(packet);
+}
+#endif
 
 TEST(engine_narratives, global_states_enter_leave_and_test)
 {
@@ -831,6 +904,9 @@ TEST(engine_narratives, launch_scene_resets_the_level_scene_and_objects_leave_it
 }
 
 TEST_MAIN_BEGIN()
+#ifdef NMO_COW_ENABLED
+    REGISTER_TEST(engine_narratives, migrate_copied_entity_group_and_array_after_sender_exit);
+#endif
     REGISTER_TEST(engine_narratives, global_states_enter_leave_and_test);
     REGISTER_TEST(engine_narratives, missing_global_state_consumes_input_without_pulsing_out);
     REGISTER_TEST(engine_narratives, set_ic_save_state_and_read_state_bring_the_object_back);

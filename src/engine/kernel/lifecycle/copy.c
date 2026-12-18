@@ -957,9 +957,9 @@ done:
     return status;
 }
 
-nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
+static nmo_status_t copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
                               const eng_dependencies_t *deps, bool activate, bool dynamic,
-                              nmo_object_id_t *out_copies)
+                              nmo_object_id_t *out_copies, const eng_copy_recipe_t *expected)
 {
     eng_bump_vm_epoch(engine);
     eng_dependencies_t defaults;
@@ -979,6 +979,24 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
     nmo_status_t status = set.status;
     size_t n = set.ids.count;
     if (status != NMO_OK || n == 0) goto done;
+#ifdef NMO_COW_ENABLED
+    /* Never run block attach, script activation or arbitrary object copiers
+     * while constructing an encoding basis. Verify the entire closure first. */
+    bool plain = engine->runtime_region && count == 1 && n <= ENG_COPY_MAX &&
+                 !engine->host_world_write_observer.write;
+    for (size_t i = 0; plain && i < n; ++i) {
+        nmo_object_id_t id = NMO_ARRAY_DATA(nmo_object_id_t, &set.ids)[i];
+        uint32_t cid = nmo_world_class(engine->world, id);
+        plain = (cid == NMO_CID_2DENTITY || cid == NMO_CID_MATERIAL) &&
+                (!expected || (expected->originals[i] == id && expected->classes[i] == cid));
+    }
+    if (expected && (!plain || n != expected->count)) {
+        status = NMO_ERR_INVALID_STATE;
+        goto done;
+    }
+#else
+    (void)expected;
+#endif
     copies = nmo_alloc_zeroed_array(allocator, n, sizeof(*copies), _Alignof(nmo_object_id_t));
     if (copies == NULL) {
         status = NMO_ERR_NOMEM;
@@ -1030,6 +1048,18 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
     status = finish_copy(engine, &set, copies, arrays, first_node, first_object, first_link, activate);
     if (status == NMO_OK) {
         for (int32_t i = 0; i < count; i++) out_copies[i] = copy_of(&set, copies, ids[i]);
+#ifdef NMO_COW_ENABLED
+        if (plain && first_node == engine->nodes.count && first_link == engine->links.count) {
+            eng_copy_recipe_t *r = &engine->last_copy;
+            *r = (eng_copy_recipe_t){.deps = *deps, .count = (uint32_t)n,
+                                     .activate = activate, .dynamic = dynamic};
+            for (size_t i = 0; i < n; ++i) {
+                r->originals[i] = NMO_ARRAY_DATA(nmo_object_id_t, &set.ids)[i];
+                r->copies[i] = copies[i];
+                r->classes[i] = nmo_world_class(engine->world, copies[i]);
+            }
+        }
+#endif
     }
 done:
     if (arrays != NULL) {
@@ -1041,6 +1071,23 @@ done:
     release_copy_set(&set);
     return status;
 }
+
+nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
+                              const eng_dependencies_t *deps, bool activate, bool dynamic,
+                              nmo_object_id_t *out_copies)
+{
+    return copy_objects(engine, ids, count, deps, activate, dynamic, out_copies, NULL);
+}
+
+#ifdef NMO_COW_ENABLED
+bool eng_rebuild_copy(nmo_engine_t *engine, const eng_copy_recipe_t *r)
+{
+    nmo_object_id_t id = 0;
+    return r->count && r->count <= ENG_COPY_MAX &&
+           copy_objects(engine, r->originals, 1, &r->deps, r->activate, r->dynamic, &id, r) == NMO_OK &&
+           id == r->copies[0] && !memcmp(&engine->last_copy, r, sizeof(*r));
+}
+#endif
 
 static void collect_deletions(copy_set_t *set, const nmo_object_id_t *ids, int32_t count,
                               const eng_dependencies_t *deps)

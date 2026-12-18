@@ -115,6 +115,9 @@ struct nmo_engine {
     } scene_transition;
     nmo_array_t /* eng_ic_t */ saved_states;
     eng_dynamic_t dynamic;
+#ifdef NMO_COW_ENABLED
+    eng_copy_recipe_t last_copy;
+#endif
 
     bool started;
     bool playing;

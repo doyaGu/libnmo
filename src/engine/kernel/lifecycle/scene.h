@@ -102,6 +102,21 @@ struct eng_dependencies {
     uint32_t classes[ENG_DEPENDENCY_CLASSES];
 };
 
+/* A bounded, pointer-free request for a script-free copy. Only retained
+ * for checkpoint worlds. Results and closure order are verified locally. */
+enum { ENG_COPY_MAX = 8 };
+typedef struct eng_copy_recipe {
+    eng_dependencies_t deps;
+    nmo_object_id_t originals[ENG_COPY_MAX], copies[ENG_COPY_MAX];
+    uint32_t classes[ENG_COPY_MAX];
+    uint32_t count;
+    uint32_t activate, dynamic;
+} eng_copy_recipe_t;
+
+#ifdef NMO_COW_ENABLED
+bool eng_rebuild_copy(nmo_engine_t *engine, const eng_copy_recipe_t *recipe);
+#endif
+
 /* An object copy as the managers see it (kernel/lifecycle/copy.c): the originals and
    their copies in the same order, and the dependency options of the copy */
 struct eng_copy {

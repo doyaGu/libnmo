@@ -6,99 +6,11 @@
 #include "platform/nmo_platform.h"
 #include <stdlib.h>
 
-enum { ENG_CHECKPOINT_INLINE_CAP = 8 };
-
-typedef struct eng_checkpoint_provider_image {
-    const eng_manager_desc_t *desc;
-    const nmo_engine_checkpoint_provider_t *ops;
-    void *image;
-} eng_checkpoint_provider_image_t;
-
-typedef struct eng_checkpoint_binding_entry {
-    const eng_manager_desc_t *desc;
-    const nmo_engine_checkpoint_provider_t *ops;
-    void *provider;
-} eng_checkpoint_binding_entry_t;
-
-typedef struct eng_checkpoint_bindings {
-    eng_checkpoint_binding_entry_t inline_entries[ENG_CHECKPOINT_INLINE_CAP];
-    eng_checkpoint_binding_entry_t *entries;
-    size_t count;
-    size_t capacity;
-    bool unsupported;
-    bool quiescent;
-    bool ready;
-} eng_checkpoint_bindings_t;
+#include "checkpoint_internal.h"
 
 #ifdef NMO_COW_ENABLED
-/* Only pointer-free columns with fixed page geometry can be attached.
- * Inline values remain typed: custom parameter slots may hold pointers. */
-enum { TRANSFER_COLUMNS = ENG_GRAPH_COLUMNS + 1 };
-
-static void transfer_columns(nmo_engine_t *e, eng_paged_table_t **tables)
-{
-    eng_graph_columns(&e->hot, tables);
-    tables[ENG_GRAPH_COLUMNS] = &e->param_tags;
-}
-
-static size_t column_bytes(size_t column)
-{
-    return column == ENG_GRAPH_COLUMNS ? ENG_HOT_PAGE_SIZE : ENG_GRAPH_PAGE_BYTES;
-}
-
-/* This index belongs to one full local root. It is never sent to a worker. */
-typedef struct transfer_slot {
-    const void *data;
-    uint32_t extent, origin;
-    bool binding, sample;
-    uint8_t column;
-    bool local;
-    uint32_t page;
-} transfer_slot_t;
-
-typedef struct transfer_range {
-    uintptr_t start;
-    uint32_t ordinal, extent;
-} transfer_range_t;
-
-static void index_transfer_root(nmo_engine_t *engine, nmo_engine_checkpoint_t *image);
+#include "checkpoint_copy.h"
 #endif
-
-struct nmo_engine_checkpoint {
-#ifdef NMO_COW_ENABLED
-    transfer_slot_t *slots;
-    transfer_range_t *ranges;
-    unsigned char *origin;
-    size_t origin_size;
-    uint32_t range_count, sample_count;
-    uint32_t sample_slots[8];
-    uint32_t column_first[TRANSFER_COLUMNS];
-    uint32_t param_count;
-    uint8_t *param_widths;
-    uint64_t page_materializations;
-    bool projected;
-    uint32_t slot_count;
-    uint64_t layout;
-#endif
-    size_t refs;
-    size_t handle_bytes;
-    nmo_allocator_t allocator;
-    nmo_engine_checkpoint_t *root;
-    uint32_t flags, type_version, operation_version;
-    uint64_t topology_epoch; /* identity only, never imported into the host */
-    eng_checkpoint_provider_image_t inline_provider;
-    eng_checkpoint_provider_image_t *heap_providers;
-    size_t provider_count;
-    /* The managers' shared data (checkpoint_shared), retained */
-    struct eng_checkpoint_share {
-        const eng_manager_desc_t *desc;
-        void (*release_shared)(void *data);
-        void *data;
-    } *shares;
-    size_t share_count;
-    nmo_engine_module_cache_t *module_cache;
-    nmo_region_image_t *engine;
-};
 
 static const eng_checkpoint_provider_image_t *image_providers(const nmo_engine_checkpoint_t *image) {
     return image->provider_count <= 1 ? &image->inline_provider : image->heap_providers;
@@ -339,8 +251,11 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
     /* Reject only proven incompatibilities, after ownership and root checks.
      * Leave dirty views intact for the caller's local capture. The saved
      * image path still validates all invariants after projection. */
-    if (project && (!topology || topology != root->topology_epoch ||
-                    nmo_memory_region_used(engine->runtime_region) != nmo_region_image_size(root->engine))) {
+    const nmo_engine_checkpoint_t *basis = root;
+    if (project && topology && topology != root->topology_epoch)
+        basis = copy_basis(engine, root, NULL);
+    if (project && (!topology || !basis ||
+                    nmo_memory_region_used(engine->runtime_region) != nmo_region_image_size(basis->engine))) {
         if (project->status)
             *project->status = !topology || topology != root->topology_epoch
                 ? NMO_ENGINE_TRANSFER_TOPOLOGY : NMO_ENGINE_TRANSFER_REGION_SIZE;
@@ -385,17 +300,18 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
 #ifdef NMO_COW_ENABLED
     /* Unregistered slots and noncanonical padding must be checked by
      * the ordinary region proof, never exposed to a different worker. */
+    if (project && basis != root) image->basis = basis;
     if (engine->param_delta &&
-        (!project || !root->ranges || !root->origin ||
-         !eng_param_delta_filter(engine, engine->param_delta, root->param_widths, root->param_count)))
+        (!project || !basis->ranges || !basis->origin ||
+         !eng_param_delta_filter(engine, engine->param_delta, basis->param_widths, basis->param_count)))
         eng_param_delta_close(engine, true);
-    if (project && root->ranges && root->origin) {
+    if (project && basis->ranges && basis->origin) {
         /* The region retains its local page addresses. Owned pages stay
          * outside both the region delta and the rollback directory. */
         eng_param_delta_t *delta = engine->param_delta;
         engine->param_delta = NULL;
         eng_page_view_t *views = eng_page_view_suspend(engine);
-        image->engine = nmo_region_project_changes(engine->runtime_region, root->engine);
+        image->engine = nmo_region_project_changes(engine->runtime_region, basis->engine);
         eng_page_view_install(engine, views);
         engine->param_delta = delta;
         image->projected = true;
@@ -461,7 +377,11 @@ nmo_status_t nmo_engine_checkpoint_capture_sector_root(nmo_engine_t *engine, uin
                                                        nmo_engine_checkpoint_t **out) {
     nmo_status_t status = capture_tracked_root(engine, flags, out);
 #ifdef NMO_COW_ENABLED
-    if (status == NMO_OK) index_transfer_root(engine, *out);
+    if (status == NMO_OK) {
+        index_transfer_root(engine, *out);
+        (*out)->copy_cache = nmo_alloc_zeroed_array(&(*out)->allocator, 1, sizeof(struct copy_cache),
+                                                    _Alignof(struct copy_cache));
+    }
 #endif
     return status;
 }
@@ -562,6 +482,7 @@ struct nmo_engine_transfer {
     size_t page_count;
     uint32_t param_count;
     eng_param_batch_t *params;
+    copy_request_t *copy;
     transfer_record_t records[];
 };
 
@@ -739,7 +660,8 @@ static void visit_execution(nmo_engine_t *e, eng_transfer_visitor_t *v)
                 ENG_TRANSFER(v, cell->value);
                 if (!cell->data) continue;
                 nmo_guid_t type = array->columns[j % array->column_count].param_type;
-                if ((cell->size == 16 * sizeof(float) && nmo_guid_equals(type, CKPGUID_MATRIX)) ||
+                if ((cell->size == 2 * sizeof(float) && nmo_guid_equals(type, CKPGUID_2DVECTOR)) ||
+                    (cell->size == 16 * sizeof(float) && nmo_guid_equals(type, CKPGUID_MATRIX)) ||
                     (cell->size == sizeof(uint32_t) && (nmo_guid_equals(type, CKPGUID_BOOL) ||
                      nmo_guid_equals(type, CKPGUID_3DENTITY) || nmo_guid_equals(type, CKPGUID_GROUP))))
                     v->visit(v, cell->data, cell->size);
@@ -1086,6 +1008,7 @@ void nmo_engine_transfer_release(nmo_engine_transfer_t *t) {
     eng_param_batch_release(t->params);
     if (t->dynamics) t->codec->release(t->dynamics);
     nmo_allocator_t heap = nmo_allocator_default();
+    nmo_free(&heap, t->copy);
     nmo_free(&heap, t->pages);
     nmo_free(&heap, t);
 }
@@ -1155,7 +1078,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
         return NULL;
     const nmo_engine_checkpoint_t *root = child->root;
     *status = NMO_ENGINE_TRANSFER_TOPOLOGY;
-    if (!root->topology_epoch || child->topology_epoch != root->topology_epoch ||
+    if (!root->topology_epoch || (!child->basis && child->topology_epoch != root->topology_epoch) ||
         child->topology_epoch != live_topology(e)) return NULL;
     *status = NMO_ENGINE_TRANSFER_RESOURCES;
     if (child->module_cache != root->module_cache || child->share_count != root->share_count ||
@@ -1164,6 +1087,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     for (size_t i = 0; i < child->share_count; ++i)
         if (child->shares[i].data != share_of(root, child->shares[i].desc)) return NULL;
     *status = NMO_ENGINE_TRANSFER_REGION_SIZE;
+    if (child->basis) root = child->basis;
     if (nmo_region_image_size(child->engine) != nmo_region_image_size(root->engine)) return NULL;
     *status = NMO_ENGINE_TRANSFER_SCHEMA;
     /* Only the header needs clearing. visit_field initializes each selected
@@ -1201,6 +1125,12 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     nmo_engine_transfer_t *t = nmo_alloc(&heap, total, _Alignof(nmo_engine_transfer_t));
     if (!t) return NULL;
     *t = (nmo_engine_transfer_t){0};
+    if (child->basis) {
+        t->copy = nmo_alloc(&heap, sizeof(*t->copy), _Alignof(copy_request_t));
+        if (!t->copy) goto fail;
+        *t->copy = child->root->copy_cache->request;
+        total += sizeof(*t->copy);
+    }
     if (root->origin) {
         if (!eng_shared_page_retain(root->origin)) goto fail;
         t->origin = root->origin;
@@ -1268,6 +1198,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
             checkpoint_status(e, child->flags, true, &b) != NMO_OK) goto fail;
         size_t cost = 0;
         t->codec = codec;
+        root = child->root;
         bool ok = root_compatible(e, &b, root);
         for (size_t i = 0; ok && i < s.count; ++i) {
             if (!s.records[i].binding) continue;
@@ -1330,6 +1261,27 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
         nmo_memory_region_used(e->runtime_region) != nmo_region_image_size(root->engine) ||
         root->type_version != t->types || root->operation_version != t->operations ||
         root->provider_count != (size_t)(t->dynamics != NULL)) return false;
+    const nmo_engine_checkpoint_t *basis = root;
+    if (t->copy) {
+        basis = copy_basis(e, root, t->copy);
+        if (!basis || nmo_memory_region_prepare(e->runtime_region, basis->engine) != NMO_OK)
+            return false;
+        nmo_memory_region_commit(e->runtime_region, basis->engine, root->engine);
+        eng_bump_vm_epoch(e);
+        e->vm_host->region_generation = nmo_memory_region_restore_generation(e->runtime_region);
+    }
+    bool ok = apply_fields(e, root, basis, lineage, t);
+    if (!ok && basis != root) {
+        nmo_memory_region_commit(e->runtime_region, root->engine, NULL);
+        reset_basis_epoch(e, root->topology_epoch);
+    }
+    return ok;
+}
+
+static bool apply_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t *owner,
+                         const nmo_engine_checkpoint_t *root, uint64_t lineage,
+                         const nmo_engine_transfer_t *t)
+{
     transfer_schema_t s;
     memset(&s, 0, offsetof(transfer_schema_t, samples));
     s.root = root->engine;
@@ -1342,7 +1294,7 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
     for (size_t i = 0; i < s.count; ++i) {
         uint32_t key = t->records[i].binding ? t->records[i].value : 0;
         if (key) {
-            if (!t->dynamics || root->inline_provider.ops != t->codec->ops ||
+            if (!t->dynamics || owner->inline_provider.ops != t->codec->ops ||
                 (*(void **)fields[i].data != NULL) != t->records[i].occupied) return false;
         } else if (!s.samples[i] &&
             memcmp(fields[i].before ? fields[i].before : fields[i].data,
@@ -1355,8 +1307,8 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
         data = nmo_region_unpack_values(e->runtime_region, data, t->packed, t->raw);
         if (!data) return false;
     }
-    if (checkpoint_status(e, root->flags, false, &b) != NMO_OK) return false;
-    bool ok = root_compatible(e, &b, root);
+    if (checkpoint_status(e, owner->flags, false, &b) != NMO_OK) return false;
+    bool ok = root_compatible(e, &b, owner);
     eng_page_view_t *views = NULL;
     if (ok && t->page_count) {
         eng_paged_table_t *columns[TRANSFER_COLUMNS];
@@ -1576,6 +1528,10 @@ void nmo_engine_checkpoint_destroy(nmo_engine_checkpoint_t *image) {
             providers[i].ops->destroy(providers[i].image);
     }
 #ifdef NMO_COW_ENABLED
+    if (image->copy_cache) {
+        nmo_engine_checkpoint_destroy(image->copy_cache->index);
+        nmo_free(&image->allocator, image->copy_cache);
+    }
     if (image->origin) eng_shared_page_release(image->origin);
     nmo_free(&image->allocator, image->param_widths);
     nmo_free(&image->allocator, image->ranges);
