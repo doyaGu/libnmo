@@ -2299,6 +2299,31 @@ TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks)
     fixture_end(&f);
 }
 
+TEST(engine_media, local_value_can_shrink_to_its_own_slice)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t orbit = fixture_block(&f, NMO_GUID(0x07610f4d, 0x69747b9d), "Keyboard Orbit");
+    ASSERT_TRUE(orbit != 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    nmo_engine_block_t b = {f.engine, eng_map_get(&f.engine->node_map, orbit)};
+    unsigned char payload[64];
+    for (size_t k = 0; k < sizeof(payload); ++k) payload[k] = (unsigned char)k;
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&b, 1, payload, sizeof(payload)));
+    const unsigned char *borrow = nmo_engine_block_local_data(&b, 1, NULL, NULL);
+    ASSERT_NOT_NULL(borrow);
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&b, 1, borrow + 8, 32));
+    borrow = nmo_engine_block_local_data(&b, 1, NULL, NULL);
+    ASSERT_NOT_NULL(borrow);
+    ASSERT_EQ(0, memcmp(borrow, payload + 8, 32));
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&b, 1, borrow + 8, 12));
+    borrow = nmo_engine_block_local_data(&b, 1, NULL, NULL);
+    ASSERT_NOT_NULL(borrow);
+    ASSERT_EQ(0, memcmp(borrow, payload + 16, 12));
+    fixture_end(&f);
+}
+
 TEST(engine_media, builtin_callback_bodies_update_existing_ports_and_orbit_locals)
 {
     engine_fixture_t f;
@@ -2826,6 +2851,7 @@ REGISTER_TEST(engine_media, checked_sound_controls_reject_missing_targets_and_up
 REGISTER_TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks);
 REGISTER_TEST(engine_media, wave_player_ends_after_the_sound_length);
 REGISTER_TEST(engine_media, voices_follow_the_sound_settings_and_instances);
+REGISTER_TEST(engine_media, local_value_can_shrink_to_its_own_slice);
     REGISTER_TEST(engine_media, playing_sounds_get_a_velocity_from_their_moves);
     REGISTER_TEST(engine_media, get_sound_spectrum_finds_the_tone_band);
     REGISTER_TEST(engine_media, midi_blocks_read_the_input_port);

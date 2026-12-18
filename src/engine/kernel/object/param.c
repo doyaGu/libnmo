@@ -571,14 +571,30 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
         memcpy(dst, &word, sizeof(word));
         return eng_param_data_changed(engine, param);
     }
-    if (!eng_param_resize(engine, param, size)) {
-        return NMO_ERR_NOMEM;
+    /* A local may be replaced by a slice of its own overflow payload.
+     * Resize can free that allocation even when the new value is inline. */
+    uint8_t word[16];
+    void *saved = NULL;
+    if (data && size && size != param->value.size) {
+        const void *old = eng_param_payload(engine, param);
+        uintptr_t offset = (uintptr_t)data - (uintptr_t)old;
+        if (old && offset < param->value.size) {
+            if (size > param->value.size - offset) return NMO_ERR_INVALID_ARGUMENT;
+            if (size > sizeof(word)) {
+                saved = nmo_alloc(engine->host_allocator, size, 0);
+                if (!saved) return NMO_ERR_NOMEM;
+            }
+            data = memcpy(saved ? saved : word, data, size);
+        }
     }
-    if (size > 0 && data != NULL) {
+    bool ok = eng_param_resize(engine, param, size);
+    if (ok && size && data) {
         void *dst = eng_param_bytes_mut(engine, param);
-        if (!dst) return NMO_ERR_NOMEM;
-        memmove(dst, data, size);
+        if (dst) memmove(dst, data, size);
+        else ok = false;
     }
+    if (saved) nmo_free(engine->host_allocator, saved);
+    if (!ok) return NMO_ERR_NOMEM;
     return eng_param_data_changed(engine, param);
 }
 
