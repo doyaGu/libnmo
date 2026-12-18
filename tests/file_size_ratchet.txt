@@ -47,7 +47,6 @@ tests/unit/test_load_options.c 1714
 tests/unit/test_objanim_controllers.c 2080
 tests/unit/test_object_state_layout.c 1836
 tests/unit/test_physics_ivp.c 2066
-tests/unit/test_project_manifest_json.c 1571
 tests/unit/test_runtime_kernel.c 5423
 tests/unit/test_script_edit_transaction.c 2155
 tests/unit/test_semantic_validator.c 3002

@@ -13,17 +13,6 @@ General data-structure smoke tests (no test framework, standalone `main`):
 - **Arena reserve** -- 10 000 x 64-byte allocations with and without `nmo_arena_reserve`.
 - **Object index lookup** -- 10 000 class-id lookups on 1 000 objects, linear scan vs. `nmo_object_index`.
 
-### test_type_system_bench.c
-
-Type-registry throughput (currently disabled -- needs API update):
-
-- Registration throughput (500 types, target < 0.5 ms each)
-- GUID lookup latency (10 000 lookups, target < 0.05 ms each)
-- Name lookup latency (10 000 lookups, target < 0.1 ms each)
-- Enum and flags registration (100 each, target < 1.0 ms each)
-- Memory usage per type descriptor (target < 2 KB)
-- Unregistration throughput (500 types)
-
 ### test_load_save_mmap_baseline.c
 
 End-to-end file I/O benchmarks on real NMO/CMO samples:

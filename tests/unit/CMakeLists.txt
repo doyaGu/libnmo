@@ -316,7 +316,6 @@ nmo_add_unit_suite(test_suite_document
     UNITS
         test_id_sanitizer
         test_shadow_storage
-        test_repository
         test_object_repository
         test_object_query
         test_ref_query

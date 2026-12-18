@@ -164,7 +164,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
     endforeach()
 endif()
 
-# Batch oracle tool (not a CTest target — run manually)
+# Batch oracle tool (skips cleanly when local BBSamples corpus is absent)
 add_executable(batch_interface_oracle batch_interface_oracle.c)
 target_link_libraries(batch_interface_oracle PRIVATE nmo)
 target_include_directories(batch_interface_oracle PRIVATE ${PROJECT_SOURCE_DIR}/src)

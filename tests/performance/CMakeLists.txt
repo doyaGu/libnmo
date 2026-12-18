@@ -14,6 +14,3 @@ add_performance_test(test_object_query_perf)
 add_performance_test(test_load_save_mmap_baseline)
 add_performance_test(test_load_save_phase_stats)
 add_performance_test(test_world_sizing)
-
-# Temporarily disabled - needs API update for type_system.h v2
-# add_performance_test(test_type_system_bench)

@@ -679,6 +679,28 @@ TEST(object_repository, duplicate_name_and_file_id_bulk_remove_and_rename) {
     nmo_object_repository_destroy(repo);
 }
 
+TEST(object_repository, growth_resizes_storage_and_keeps_all_ids_findable) {
+    nmo_allocator_t allocator = nmo_allocator_default();
+    nmo_object_repository_t *repo = nmo_object_repository_create(&allocator);
+    ASSERT_NOT_NULL(repo);
+
+    for (uint32_t i = 0u; i < 100u; i++) {
+        nmo_object_t *obj = create_test_object(&allocator, 1000u + i, NULL, 1u);
+        ASSERT_NOT_NULL(obj);
+        ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &obj));
+        ASSERT_NULL(obj);
+    }
+
+    ASSERT_EQ(100u, nmo_object_repository_get_count(repo));
+    for (uint32_t i = 0u; i < 100u; i++) {
+        nmo_object_t *found = nmo_object_repository_find_by_id(repo, 1000u + i);
+        ASSERT_NOT_NULL(found);
+        ASSERT_EQ(1000u + i, found->id);
+    }
+
+    nmo_object_repository_destroy(repo);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(object_repository, create_destroy);
     REGISTER_TEST(object_repository, auto_assign_ids);
@@ -700,4 +722,5 @@ TEST_MAIN_BEGIN()
                   lookup_instance_generation_invalidated_on_remove_take_clear_and_same_id_reinsert);
     REGISTER_TEST(object_repository, borrowed_query_arrays_reflect_subsequent_queries_and_mutations);
     REGISTER_TEST(object_repository, duplicate_name_and_file_id_bulk_remove_and_rename);
+    REGISTER_TEST(object_repository, growth_resizes_storage_and_keeps_all_ids_findable);
 TEST_MAIN_END()

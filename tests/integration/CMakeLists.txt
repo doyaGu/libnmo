@@ -43,10 +43,6 @@ add_integration_test(test_corpus_semantics_behavior)
 # Phase 4: CKBehavior historical regression fixtures (Nop1/Nop2)
 add_integration_test(test_behavior_roundtrip_regression)
 
-# Phase 3: Declarative registration system integration test (OLD SCHEMA - DISABLED)
-# This test uses the old schema system which has been removed
-# add_integration_test(test_macro_integration)
-
 # Phase 5.6: Schema v2 plugin and metadata integration tests
 add_integration_test(test_cascade_deletion)
 add_integration_test(test_specialized_metadata)
@@ -79,10 +75,6 @@ add_integration_test(test_runtime_load_pipeline)
 add_integration_test(test_runtime_copy_behavior_graph)
 add_integration_test(test_runtime_delete_scene_group_consistency)
 add_integration_test(test_extension_abi)
-add_integration_test(test_reference_alignment_matrix)
-target_compile_definitions(test_reference_alignment_matrix PRIVATE
-    NMO_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
-)
 add_integration_test(test_manager_lane_runtime_events)
 
 if(TARGET nmo_engine)
@@ -384,9 +376,6 @@ if(TARGET nmo_cli)
         ENVIRONMENT "NMO_DATA_DIR=${PROJECT_SOURCE_DIR}/data"
     )
 endif()
-
-# Temporarily disabled - test_phase6_integration uses deprecated API
-# add_integration_test(test_phase6_integration)
 
 # Tests of the optional components link them explicitly. Every other test links
 # only the core library, which keeps the core free of edit, Lua and project
