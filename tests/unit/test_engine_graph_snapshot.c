@@ -1,5 +1,6 @@
 #include "fail_once_allocator.h"
-#include "test_framework.h"
+#include "engine_fixture.h"
+#include "engine/nmo_engine_checkpoint_provider.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/kernel/graph/graph_snapshot.h"
 #include "platform/nmo_threads.h"
@@ -170,7 +171,59 @@ TEST(graph_snapshot, parameter_slots_and_tags_detach_independently)
     destroy_params(&engine);
 }
 
+TEST(graph_snapshot, large_transfer_survives_dictionary_replacement)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t id = fixture_block(&f, NMO_GUID(0x302561c4, 0x0d282980), "Nop");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, id, 0), 0);
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    nmo_engine_t *e = f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    /* The scratch queue is declared as a capacity-sized field stream.
+     * Its logical length stays zero throughout these sibling captures. */
+    enum { WORDS = 65536 };
+    ASSERT_TRUE(NMO_ARRAY_RESERVE(int32_t, &e->scratch_io, WORDS, e->world_allocator));
+    int32_t *words = NMO_ARRAY_DATA(int32_t, &e->scratch_io);
+    memset(words, 0, e->scratch_io.capacity * sizeof(*words));
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
+    nmo_engine_transfer_t *images[3];
+    for (int j = 0; j < 3; ++j) {
+        nmo_engine_transfer_begin(e);
+        for (int i = 0; i < WORDS; ++i)
+            words[i] = (i % 61 + 1) * (j == 2 ? 0x01010101 : 1);
+        words[129] = j + 3;
+        nmo_engine_checkpoint_stats_t stats;
+        size_t bytes = 0;
+        images[j] = nmo_engine_transfer_publish(e, root, 23, NULL, &bytes, NULL, &stats, NULL);
+        ASSERT_NOT_NULL(images[j]);
+        ASSERT_TRUE(bytes > 0);
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    }
+    nmo_engine_transfer_release(images[0]);
+    for (int j = 2; j >= 1; --j) {
+        ASSERT_FALSE(nmo_engine_transfer_apply(e, root, 24, images[j]));
+        ASSERT_TRUE(nmo_engine_checkpoint_matches(e, root));
+        ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 23, images[j]));
+        nmo_engine_transfer_release(images[j]);
+        for (int i = 0; i < WORDS; ++i) {
+            int value = i == 129 ? j + 3 : (i % 61 + 1) * (j == 2 ? 0x01010101 : 1);
+            ASSERT_EQ(value, words[i]);
+        }
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    nmo_engine_checkpoint_destroy(root);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(graph_snapshot, large_transfer_survives_dictionary_replacement);
     REGISTER_TEST(graph_snapshot, parameter_slots_and_tags_detach_independently);
     REGISTER_TEST(graph_snapshot, worker_writes_detach_only_touched_pages);
 TEST_MAIN_END()

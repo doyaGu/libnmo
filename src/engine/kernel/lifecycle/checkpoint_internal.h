@@ -67,6 +67,7 @@ static void index_transfer_root(nmo_engine_t *engine, nmo_engine_checkpoint_t *i
 struct nmo_engine_checkpoint {
 #ifdef NMO_COW_ENABLED
     struct copy_cache *copy_cache;
+    struct field_dictionary *dictionary;
     const nmo_engine_checkpoint_t *basis;
     transfer_slot_t *slots;
     transfer_range_t *ranges;

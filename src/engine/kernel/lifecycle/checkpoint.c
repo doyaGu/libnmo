@@ -471,34 +471,7 @@ bool nmo_engine_checkpoint_matches(nmo_engine_t *engine, const nmo_engine_checkp
 #include "object/builtin/nmo_object_schemas.h"
 /* Fields are named by traversal order, never by the sender's address.
  * Match the complete layout before accepting the selected changes. */
-enum { TRANSFER_FIELDS = 3072, TRANSFER_LIMIT = 524288 };
-typedef struct transfer_record {
-    uint32_t ordinal;
-    uint32_t value; /* baseline byte offset, or provider key for bindings */
-    /* In-process only. Each extent is at most 512 bytes, and a
-     * nonempty slice begins strictly before the end of its extent. */
-    uint32_t binding : 1, extent : 10, offset : 9, size : 10, occupied : 1;
-} transfer_record_t;
-
-typedef struct transfer_page {
-    void *data;
-    uint32_t ordinal, origin;
-} transfer_page_t;
-
-struct nmo_engine_transfer {
-    uint64_t lineage, layout;
-    uint32_t types, operations;
-    size_t bytes, count, packed, raw;
-    const nmo_engine_transfer_codec_t *codec;
-    void *dynamics;
-    unsigned char *origin;
-    transfer_page_t *pages;
-    size_t page_count;
-    uint32_t param_count;
-    eng_param_batch_t *params;
-    copy_request_t *copy;
-    transfer_record_t records[];
-};
+#include "checkpoint_fields.h"
 
 typedef struct transfer_schema {
     eng_transfer_visitor_t visitor;
@@ -841,6 +814,10 @@ static bool index_ranges(nmo_engine_checkpoint_t *image)
     }
     image->origin = eng_shared_page_new(NULL, image->origin_size);
     if (image->origin) {
+#ifdef NMO_COMPACT_CHECKPOINTS
+        image->dictionary = nmo_alloc_zeroed_array(&image->allocator, 1, sizeof(*image->dictionary),
+                                                     _Alignof(field_dictionary_t));
+#endif
         for (uint32_t i = 0; i < image->range_count; ++i) {
             const transfer_slot_t *slot = &image->slots[image->ranges[i].ordinal - 1];
             if (!slot->binding && !slot->sample)
@@ -1017,7 +994,12 @@ static bool resolve_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t *root,
 
 void nmo_engine_transfer_release(nmo_engine_transfer_t *t) {
     if (!t) return;
-    for (size_t i = 0; i < t->page_count; ++i) eng_shared_page_release(t->pages[i].data);
+    if (t->overlay) {
+        fields_free(t->overlay);
+    } else {
+        for (size_t i = 0; i < t->page_count; ++i) eng_shared_page_release(t->pages[i].data);
+    }
+    fields_drop(t);
     if (t->origin) eng_shared_page_release(t->origin);
     eng_param_batch_release(t->params);
     if (t->dynamics) t->codec->release(t->dynamics);
@@ -1232,9 +1214,18 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     /* Keep hot snapshots directly readable. Reserve headroom for the
      * host edge and compact only large snapshots, including native pages
      * in the decision. Bindings have zero-filled payloads, never pointers. */
-    const size_t frontier = 180u * 1024u;
-    if (t->origin && pos >= 4096 &&
-        (total >= frontier || nmo_engine_checkpoint_stats(child).physics_bytes > frontier - total)) {
+    const nmo_engine_checkpoint_t *basis = child->basis ? child->basis : child->root;
+    const size_t frontier = 176u * 1024u;
+    const size_t physics = t->origin && pos >= 4096 ? nmo_engine_checkpoint_stats(child).physics_bytes : 0;
+    const bool large = t->origin && pos >= 4096 && (total >= frontier || physics > frontier - total);
+    if (large && pos >= 48 * 1024) {
+        nmo_engine_transfer_t *small = fields_pack(t, basis->dictionary, &total);
+        if (small) {
+            nmo_free(&heap, t);
+            t = small;
+        }
+    }
+    if (large && !t->anchors) {
         size_t packed;
         const void *block = nmo_region_pack_values(e->runtime_region, data, pos, &packed);
         if (block) {
@@ -1252,6 +1243,8 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
             }
         }
     }
+    if (t->anchors && (total >= frontier || physics > frontier - total))
+        fields_compact_overlay(t, basis, &total);
     *status = NMO_ENGINE_TRANSFER_OK;
     *bytes = total;
     return t;
@@ -1301,9 +1294,9 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
     return ok;
 }
 
-static bool apply_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t *owner,
-                         const nmo_engine_checkpoint_t *root, uint64_t lineage,
-                         const nmo_engine_transfer_t *t)
+static bool apply_decoded_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t *owner,
+                                 const nmo_engine_checkpoint_t *root, uint64_t lineage,
+                                 const nmo_engine_transfer_t *t)
 {
     transfer_schema_t s;
     memset(&s, 0, offsetof(transfer_schema_t, samples));
@@ -1388,6 +1381,20 @@ static bool apply_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t *owner,
     ++e->vm_host->keyboard_epoch;
     e->vm_host->verification_size = 0;
     return true;
+}
+
+static bool apply_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t *owner,
+                         const nmo_engine_checkpoint_t *root, uint64_t lineage,
+                         const nmo_engine_transfer_t *t)
+{
+    if (!t->anchors) return apply_decoded_fields(e, owner, root, lineage, t);
+    nmo_engine_transfer_t *raw = fields_unpack(t);
+    if (!raw) return false;
+    bool ok = (!t->overlay || fields_expand_overlay(raw, t, root)) &&
+              apply_decoded_fields(e, owner, root, lineage, raw);
+    if (t->overlay) fields_drop_overlay(raw);
+    fields_free(raw);
+    return ok;
 }
 #endif
 
@@ -1552,6 +1559,8 @@ void nmo_engine_checkpoint_destroy(nmo_engine_checkpoint_t *image) {
         nmo_engine_checkpoint_destroy(image->copy_cache->index);
         nmo_free(&image->allocator, image->copy_cache);
     }
+    fields_forget(image->dictionary);
+    nmo_free(&image->allocator, image->dictionary);
     if (image->origin) eng_shared_page_release(image->origin);
     nmo_free(&image->allocator, image->param_widths);
     nmo_free(&image->allocator, image->ranges);
