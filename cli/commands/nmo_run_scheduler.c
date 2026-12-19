@@ -531,11 +531,14 @@ static const char *broadcast(scheduler_t *p, bool root, const char *command, boo
     return error;
 }
 
-/* Frames a lane would replay to rebuild node from its closest cached ancestor. */
+/* A direct import and verification cost one estimated edge regardless of parent depth. */
 static uint64_t replay_cost(const logical_t *node, uint32_t lane) {
     const logical_t *top = node;
     uint64_t edges = 0, ephemeral_edges = 0;
     while (!top->root && !((top->present | top->planned) & (1u << lane)) && top->parent) {
+#ifdef NMO_COW_ENABLED
+        if (top == node && node->view.transfer) return EDGE_COST;
+#endif
         if (top != node && run_pool_atomic_load_bool(&top->view.ephemeral))
             ++ephemeral_edges;
         else
