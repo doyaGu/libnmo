@@ -23,8 +23,6 @@
 
 /* `size` bytes aligned to `alignment`, a power of two; NULL when out of memory */
 void *nmo_platform_aligned_alloc(size_t size, size_t alignment);
-/* Usable allocation sizes for checkpoint accounting. Use the matching allocator family. */
-size_t nmo_platform_aligned_heap_bytes(const void *ptr, size_t requested, size_t alignment);
 /* Free what nmo_platform_aligned_alloc() gave; NULL does nothing */
 void nmo_platform_aligned_free(void *ptr);
 

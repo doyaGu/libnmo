@@ -31,7 +31,9 @@ NMO_API unsigned char *nmo_system_font_file(const char *face, bool bold, bool it
 NMO_API void nmo_system_font_release(unsigned char *data);
 
 NMO_API bool nmo_platform_is_windows(void);
+/* Usable sizes for checkpoint accounting. Match the allocation family. */
 NMO_API size_t nmo_platform_heap_bytes(const void *ptr, size_t requested);
+NMO_API size_t nmo_platform_aligned_heap_bytes(const void *ptr, size_t requested, size_t alignment);
 NMO_API bool nmo_platform_monotonic_ns(uint64_t *out);
 NMO_API FILE *nmo_platform_fopen(const char *path, const char *mode);
 
