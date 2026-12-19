@@ -16,7 +16,7 @@ typedef struct transfer_record {
     uint32_t value; /* baseline byte offset, or provider key for bindings */
     /* In-process only. Each extent is at most 512 bytes, and a
      * nonempty slice begins strictly before the end of its extent. */
-    uint32_t binding : 1, extent : 10, offset : 9, size : 10, occupied : 2;
+    uint32_t binding : 1, extent : 10, offset : 9, size : 10, occupied : 1, direct : 1;
 } transfer_record_t;
 
 typedef struct transfer_page {
@@ -85,20 +85,25 @@ static bool fields_decode(const field_anchor_t *a, unsigned char *buf)
 }
 
 static bool fields_group(nmo_engine_transfer_t *t, field_dictionary_t *dict, size_t start, size_t end,
-                         unsigned char *data, size_t *cost)
+                         const unsigned char *data, unsigned char **next, size_t *cost)
 {
     uint32_t group = t->records[start].ordinal / FIELD_GROUP;
     field_anchor_t **slot = &dict->pages[group % FIELD_CACHE];
     field_anchor_t *a = *slot;
     unsigned char page[FIELD_BLOCK];
+    bool same[FIELD_GROUP] = {false};
     bool match = a && a->group == group && fields_decode(a, page);
     if (match) {
         /* Refresh when at least a quarter of the bytes differ. */
         size_t diff = 0;
         for (size_t i = start; i < end; ++i) {
             unsigned char *b = page + (t->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES;
-            for (size_t k = 0; k < FIELD_BYTES; ++k)
-                diff += (size_t)(data[(i - start) * FIELD_BYTES + k] != b[k]);
+            const unsigned char *src = data + (i - start) * FIELD_BYTES;
+            if (!memcmp(src, b, FIELD_BYTES)) {
+                same[i - start] = true;
+                continue;
+            }
+            for (size_t k = 0; k < FIELD_BYTES; ++k) diff += (size_t)(src[k] != b[k]);
         }
         match = diff < (end - start) * 128;
     }
@@ -125,8 +130,16 @@ static bool fields_group(nmo_engine_transfer_t *t, field_dictionary_t *dict, siz
     }
     t->anchors[t->anchor_count++] = a;
     for (size_t i = start; i < end; ++i) {
-        unsigned char *b = page + (t->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES;
-        for (size_t k = 0; k < FIELD_BYTES; ++k) data[(i - start) * FIELD_BYTES + k] ^= b[k];
+        /* Direct fields are fully covered by the retained immutable page.
+         * They contribute no bytes to the residual stream. */
+        if (!match || same[i - start]) {
+            t->records[i].direct = 1;
+            continue;
+        }
+        const unsigned char *b = page + (t->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES;
+        const unsigned char *src = data + (i - start) * FIELD_BYTES;
+        for (size_t k = 0; k < FIELD_BYTES; ++k) (*next)[k] = src[k] ^ b[k];
+        *next += FIELD_BYTES;
     }
     return true;
 }
@@ -136,6 +149,7 @@ static size_t field_end(const nmo_engine_transfer_t *t, size_t i)
     uint32_t group = t->records[i].ordinal / FIELD_GROUP;
     size_t j = i + 1;
     while (j < t->count && t->records[j].size == FIELD_BYTES &&
+           t->records[j].ordinal > t->records[j - 1].ordinal &&
            t->records[j].ordinal / FIELD_GROUP == group) ++j;
     return j;
 }
@@ -158,12 +172,18 @@ static nmo_engine_transfer_t *fields_pack(nmo_engine_transfer_t *t, field_dictio
     if (!t->anchors) { fields_free(working); return NULL; }
     size_t cost = nmo_platform_aligned_heap_bytes(t->anchors, (groups + 1) * sizeof(*t->anchors),
                                                    _Alignof(field_anchor_t *));
-    unsigned char *data = working + dirs;
-    memcpy(data, t->records + count, t->bytes);
+    unsigned char *next = working + dirs;
+    const unsigned char *data = (const unsigned char *)(t->records + count);
     for (size_t i = 0; i < count;) {
-        if (t->records[i].size != FIELD_BYTES) { data += t->records[i++].size; continue; }
+        if (t->records[i].size != FIELD_BYTES) {
+            size_t n = t->records[i++].size;
+            memcpy(next, data, n);
+            next += n;
+            data += n;
+            continue;
+        }
         size_t end = field_end(t, i);
-        if (!fields_group(t, dict, i, end, data, &cost)) goto fail;
+        if (!fields_group(t, dict, i, end, data, &next, &cost)) goto fail;
         data += (end - i) * FIELD_BYTES;
         i = end;
     }
@@ -178,13 +198,15 @@ static nmo_engine_transfer_t *fields_pack(nmo_engine_transfer_t *t, field_dictio
             prev[k] = words[k];
         }
     }
-    int n = LZ4_compress_default((const char *)working, (char *)working + raw, (int)raw, (int)raw);
+    size_t residual = (size_t)(next - working);
+    int n = LZ4_compress_default((const char *)working, (char *)working + raw,
+                                 (int)residual, (int)raw);
     if (!n || (size_t)n + cost >= raw) goto fail;
     nmo_engine_transfer_t *small = nmo_alloc(&heap, sizeof(*t) + (size_t)n, _Alignof(nmo_engine_transfer_t));
     if (!small) goto fail;
     *small = *t;
     small->packed = (size_t)n;
-    small->raw = raw;
+    small->raw = residual;
     memcpy(small->records, working + raw, (size_t)n);
     /* Publish new anchors only after committing to this representation.
      * A failed or unprofitable attempt leaves the cache untouched. */
@@ -201,6 +223,7 @@ static nmo_engine_transfer_t *fields_pack(nmo_engine_transfer_t *t, field_dictio
     fields_free(working);
     return small;
 fail:
+    for (size_t i = 0; i < count; ++i) t->records[i].direct = 0;
     fields_drop(t);
     t->anchor_count = 0;
     t->anchors = NULL;
@@ -211,10 +234,10 @@ fail:
 static nmo_engine_transfer_t *fields_unpack(const nmo_engine_transfer_t *t)
 {
     size_t count = t->count, dirs = count * sizeof(transfer_record_t);
-    if (count > TRANSFER_FIELDS || t->bytes > TRANSFER_LIMIT || t->raw != dirs + t->bytes ||
-        t->packed >= t->raw) return NULL;
+    if (count > TRANSFER_FIELDS || t->bytes > TRANSFER_LIMIT || t->raw < dirs || t->raw > dirs + t->bytes ||
+        t->packed >= dirs + t->bytes) return NULL;
     nmo_allocator_t heap = nmo_allocator_default();
-    nmo_engine_transfer_t *v = nmo_alloc(&heap, sizeof(*v) + t->raw, _Alignof(nmo_engine_transfer_t));
+    nmo_engine_transfer_t *v = nmo_alloc(&heap, sizeof(*v) + dirs + t->bytes, _Alignof(nmo_engine_transfer_t));
     if (!v) return NULL;
     *v = *t;
     v->packed = 0;
@@ -228,19 +251,33 @@ static nmo_engine_transfer_t *fields_unpack(const nmo_engine_transfer_t *t)
         memcpy(v->records + i, words, sizeof(words));
     }
     unsigned char *data = (unsigned char *)(v->records + count);
-    size_t idx = 0, pos = 0;
+    size_t idx = 0, pos = 0, used = 0, residual = t->raw - dirs;
+    const unsigned char *in = memmove(data + t->bytes - residual, data, residual);
     for (size_t i = 0; i < count;) {
-        if (v->records[i].size != FIELD_BYTES) { pos += v->records[i++].size; continue; }
+        if (v->records[i].size != FIELD_BYTES) {
+            size_t n = v->records[i++].size;
+            if (n > residual - used || n > t->bytes - pos) goto fail;
+            memmove(data + pos, in + used, n);
+            pos += n;
+            used += n;
+            continue;
+        }
         size_t end = field_end(v, i);
         unsigned char page[FIELD_BLOCK];
         if (idx >= v->anchor_count || pos + (end - i) * FIELD_BYTES > v->bytes ||
             !fields_decode(v->anchors[idx++], page)) goto fail;
         for (; i < end; ++i) {
             const unsigned char *b = page + (v->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES;
-            for (size_t k = 0; k < FIELD_BYTES; ++k) data[pos++] ^= b[k];
+            if (v->records[i].direct) memcpy(data + pos, b, FIELD_BYTES);
+            else {
+                if (FIELD_BYTES > residual - used) goto fail;
+                for (size_t k = 0; k < FIELD_BYTES; ++k) data[pos + k] = in[used + k] ^ b[k];
+                used += FIELD_BYTES;
+            }
+            pos += FIELD_BYTES;
         }
     }
-    if (idx == v->anchor_count && pos == v->bytes) return v;
+    if (idx == v->anchor_count && pos == v->bytes && used == residual) return v;
 fail:
     fields_free(v);
     return NULL;

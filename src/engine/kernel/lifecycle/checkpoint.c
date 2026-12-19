@@ -550,7 +550,7 @@ static void visit_field(eng_transfer_visitor_t *visitor, const void *data, size_
     s->fields[s->count] = (nmo_region_field_t){(unsigned char *)data + start, n, base};
     /* Resolve the origin while the range index entry is still hot. */
     uint32_t origin = s->indexed ? s->indexed[id - 1].origin + start : 0;
-    s->records[s->count++] = (transfer_record_t){id, origin, s->binding, extent, start, (uint32_t)n, 0};
+    s->records[s->count++] = (transfer_record_t){id, origin, s->binding, extent, start, (uint32_t)n, 0, 0};
     s->bytes += n;
 }
 
