@@ -48,6 +48,16 @@ static void drop_map(motion_map_t *map)
         free(map);
 }
 
+static bool retain_map(motion_map_t *map)
+{
+    size_t refs = atomic_load_explicit(&map->refs, memory_order_relaxed);
+    do {
+        if (refs == SIZE_MAX) return false;
+    } while (!atomic_compare_exchange_weak_explicit(&map->refs, &refs, refs + 1,
+                                                     memory_order_relaxed, memory_order_relaxed));
+    return true;
+}
+
 static motion_map_t *capture_map(const nmo_physics_ivp_t *p)
 {
     if (p->body_count > (SIZE_MAX - sizeof(motion_map_t)) / sizeof(motion_body_t))
@@ -628,13 +638,13 @@ ivp_world_snapshot_t *nmo_ivp_image_share_dynamics(const nmo_ivp_image_t *image)
 typedef struct shape_ref {
     struct nmo_ivp_geometry_entry *geometry;
     size_t index;
-    char name[64];
+    const char *name;
 } shape_ref_t;
 
 typedef struct topology {
     size_t slots, old_count, old_slots, old_shapes, shapes, bytes;
     uint8_t bank[NMO_IVP_BODY_SLOTS], prior[NMO_IVP_BODY_SLOTS];
-    motion_body_t *before;
+    motion_map_t *before;
     shape_ref_t refs[];
 } topology_t;
 
@@ -643,21 +653,37 @@ static void release_topology(topology_t *t, size_t count)
     if (!t) return;
     for (size_t i = 0; i < count + t->shapes - t->old_shapes; ++i)
         if (t->refs[i].geometry) nmo_ivp_geometry_release(t->refs[i].geometry);
-    free(t->before);
+    drop_map(t->before);
     free(t);
 }
 
 static topology_t *capture_topology(const nmo_physics_ivp_t *p, const nmo_ivp_image_t *image)
 {
     const binding_root_t *r = image->root->adapter;
-    size_t bytes = sizeof(topology_t) +
-        (p->body_count + p->shape_count - r->shapes) * sizeof(shape_ref_t);
+    if (p->shape_count < r->shapes) return NULL;
+    const size_t extra = p->shape_count - r->shapes;
+    if (extra > (SIZE_MAX - sizeof(topology_t)) / (sizeof(shape_ref_t) + 64) - p->body_count)
+        return NULL;
+    const size_t count = p->body_count + extra;
+    size_t bytes = sizeof(topology_t) + count * sizeof(shape_ref_t);
+    /* Store only occupied names in the packet tail. A native sphere has none. */
+    for (size_t i = 0; i < count; ++i) {
+        const nmo_ivp_shape_t *s = i < p->body_count ? p->bodies[i]->shape :
+            p->shapes[r->shapes + i - p->body_count];
+        if (!s) continue;
+        if (!s->name || strlen(s->name) >= 64) return NULL;
+        bytes += strlen(s->name) + 1;
+    }
     topology_t *t = calloc(1, bytes);
     if (!t) return NULL;
-    t->before = malloc(r->bodies * sizeof(*t->before));
-    if (!t->before) { free(t); return NULL; }
-    memcpy(t->before, image->root->map->bodies, r->bodies * sizeof(*t->before));
-    t->bytes = bytes + r->bodies * sizeof(*t->before);
+    /* Root bindings are immutable and the packet may outlive the root. */
+    if (!image->root->map || image->root->map->count != r->bodies ||
+        !retain_map(image->root->map)) {
+        free(t);
+        return NULL;
+    }
+    t->before = image->root->map;
+    t->bytes = nmo_platform_heap_bytes(t, bytes);
     t->slots = p->slot_count;
     for (size_t i = 0; i < r->bodies; ++i) t->prior[i] = (uint8_t)body_index(p, r->items[i]);
     for (size_t i = 0; i < p->body_count; ++i) t->bank[i] = (uint8_t)body_index(p, p->bodies[i]);
@@ -665,19 +691,22 @@ static topology_t *capture_topology(const nmo_physics_ivp_t *p, const nmo_ivp_im
     t->old_slots = r->slots;
     t->old_shapes = r->shapes;
     t->shapes = p->shape_count;
-    for (size_t i = 0; i < p->body_count + t->shapes - t->old_shapes; ++i) {
+    char *names = (char *)(t->refs + count);
+    for (size_t i = 0; i < count; ++i) {
         shape_ref_t *ref = &t->refs[i];
         nmo_ivp_shape_t *s = i < p->body_count ? p->bodies[i]->shape :
             p->shapes[t->old_shapes + i - p->body_count];
         if (!s) continue; /* native sphere */
         while (ref->index < t->shapes && p->shapes[ref->index] != s) ++ref->index;
-        if (ref->index == t->shapes || !s->name || strlen(s->name) >= sizeof(ref->name) ||
-            !nmo_ivp_geometry_pin(s->shared)) {
+        if (ref->index == t->shapes || !nmo_ivp_geometry_pin(s->shared)) {
             release_topology(t, p->body_count);
             return NULL;
         }
         ref->geometry = s->shared;
-        memcpy(ref->name, s->name, strlen(s->name) + 1);
+        size_t length = strlen(s->name) + 1;
+        ref->name = names;
+        memcpy(names, s->name, length);
+        names += length;
     }
     return t;
 }
@@ -789,11 +818,7 @@ static nmo_ivp_motion_t *capture_motion(nmo_physics_ivp_t *p, uint64_t root,
 #endif
     if (shared) {
         if (shared->count != p->body_count) goto fail;
-        size_t refs = atomic_load_explicit(&shared->refs, memory_order_relaxed);
-        do {
-            if (refs == SIZE_MAX) goto fail;
-        } while (!atomic_compare_exchange_weak_explicit(&shared->refs, &refs, refs + 1,
-                                                        memory_order_relaxed, memory_order_relaxed));
+        if (!retain_map(shared)) goto fail;
         m->map = shared;
     } else {
         m->map = capture_map(p);
@@ -857,7 +882,7 @@ bool nmo_ivp_motion_restore(nmo_physics_ivp_t *p, uint64_t root, const nmo_ivp_m
     const topology_t *t = m->topology;
     if (t) {
         prior = t->old_count;
-        bindings = t->before;
+        bindings = t->before->bodies;
     }
 #endif
     if (prior != p->body_count ||
