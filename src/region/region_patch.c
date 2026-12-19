@@ -130,6 +130,31 @@ static inline size_t first_candidate_line(const unsigned char *a, const unsigned
 #endif
 }
 
+#ifdef NMO_PATCH_NEON
+/* Directory captures only need the bitmap. Reduce four lines together
+ * without branching on or copying the contents of individual lines. */
+static inline uint32x4_t line_diff(const unsigned char *a, const unsigned char *b) {
+    uint8x16_t d0 = veorq_u8(vld1q_u8(a), vld1q_u8(b));
+    uint8x16_t d1 = veorq_u8(vld1q_u8(a + 16), vld1q_u8(b + 16));
+    uint8x16_t d2 = veorq_u8(vld1q_u8(a + 32), vld1q_u8(b + 32));
+    uint8x16_t d3 = veorq_u8(vld1q_u8(a + 48), vld1q_u8(b + 48));
+    return vreinterpretq_u32_u8(vorrq_u8(vorrq_u8(d0, d1), vorrq_u8(d2, d3)));
+}
+
+static inline uint64_t directory_lines(const unsigned char *a, const unsigned char *b) {
+    const uint32x4_t bits = {1, 2, 4, 8};
+    uint64_t lines = 0;
+    for (size_t i = 0; i < TILE / LINE; i += 4, a += 4 * LINE, b += 4 * LINE) {
+        uint32x4_t lo = vpmaxq_u32(line_diff(a, b), line_diff(a + LINE, b + LINE));
+        uint32x4_t hi = vpmaxq_u32(line_diff(a + 2 * LINE, b + 2 * LINE),
+                                   line_diff(a + 3 * LINE, b + 3 * LINE));
+        uint32x4_t clean = vceqzq_u32(vpmaxq_u32(lo, hi));
+        lines |= (uint64_t)vaddvq_u32(vbicq_u32(bits, clean)) << i;
+    }
+    return lines;
+}
+#endif
+
 static size_t span_at(size_t size, size_t offset, size_t limit) {
     if (offset >= size)
         return 0;
@@ -442,6 +467,15 @@ bool nmo_region_patch_encode_reusing(nmo_region_patch_t *patch, const unsigned c
         }
         size_t n = span_at(size, pos, TILE);
         bool full_shared = pos + TILE <= base_size && n == TILE;
+#ifdef NMO_PATCH_NEON
+        if (full_shared && policy == NMO_PATCH_DIRECTORY) {
+            uint64_t lines = directory_lines(base + pos, target + pos);
+            if (lines && !push_tile(&tiles, &tile_count, &tile_cap, stack_tiles, pos / TILE, lines))
+                goto done;
+            pos += TILE;
+            continue;
+        }
+#endif
         size_t first = full_shared ? first_candidate_line(base + pos, target + pos) : 0;
         if (first < TILE / LINE) {
             bool directory = policy == NMO_PATCH_DIRECTORY;
