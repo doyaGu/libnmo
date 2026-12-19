@@ -50,7 +50,15 @@ typedef struct field_anchor {
     int size;
     unsigned char data[];
 } field_anchor_t;
+/* Decoded bytes are receiver-local scratch, bounded independently of the
+ * number of published branches. A pin protects identity against reuse. */
+enum { FIELD_VIEWS = 128 };
+typedef struct field_view {
+    field_anchor_t *anchor;
+    unsigned char bytes[FIELD_BLOCK];
+} field_view_t;
 typedef struct field_dictionary {
+    field_view_t *views[FIELD_VIEWS];
     field_anchor_t *pages[FIELD_CACHE];
 } field_dictionary_t;
 
@@ -67,10 +75,25 @@ static void fields_release(field_anchor_t *a)
     if (a && atomic_fetch_sub_explicit(&a->refs, 1, memory_order_acq_rel) == 1) fields_free(a);
 }
 
-static void fields_forget(field_dictionary_t *d)
+static bool fields_pin(field_anchor_t *a)
+{
+    unsigned refs = atomic_load_explicit(&a->refs, memory_order_relaxed);
+    do {
+        if (refs == UINT_MAX) return false;
+    } while (!atomic_compare_exchange_weak_explicit(&a->refs, &refs, refs + 1,
+                                                     memory_order_relaxed, memory_order_relaxed));
+    return true;
+}
+
+static void fields_forget(field_dictionary_t *d, nmo_allocator_t *allocator)
 {
     if (!d) return;
     for (size_t i = 0; i < FIELD_CACHE; ++i) fields_release(d->pages[i]);
+    for (size_t i = 0; i < FIELD_VIEWS; ++i) {
+        if (!d->views[i]) continue;
+        fields_release(d->views[i]->anchor);
+        nmo_free(allocator, d->views[i]);
+    }
 }
 
 static void fields_drop(nmo_engine_transfer_t *t)
@@ -123,11 +146,7 @@ static bool fields_group(nmo_engine_transfer_t *t, field_dictionary_t *dict, siz
         a->size = n;
         memcpy(a->data, compressed, (size_t)n);
         *cost += nmo_platform_aligned_heap_bytes(a, sizeof(*a) + (size_t)n, _Alignof(field_anchor_t));
-    } else {
-        /* The dictionary has one writer. Other threads can only release pins. */
-        if (atomic_load_explicit(&a->refs, memory_order_relaxed) == UINT_MAX) return false;
-        atomic_fetch_add_explicit(&a->refs, 1, memory_order_relaxed);
-    }
+    } else if (!fields_pin(a)) return false;
     t->anchors[t->anchor_count++] = a;
     for (size_t i = start; i < end; ++i) {
         /* Direct fields are fully covered by the retained immutable page.
@@ -213,9 +232,7 @@ static nmo_engine_transfer_t *fields_pack(nmo_engine_transfer_t *t, field_dictio
     for (size_t i = 0; i < t->anchor_count; ++i) {
         field_anchor_t *a = t->anchors[i];
         field_anchor_t **slot = &dict->pages[a->group % FIELD_CACHE];
-        if (*slot == a || atomic_load_explicit(&a->refs, memory_order_relaxed) == UINT_MAX)
-            continue;
-        atomic_fetch_add_explicit(&a->refs, 1, memory_order_relaxed);
+        if (*slot == a || !fields_pin(a)) continue;
         fields_release(*slot);
         *slot = a;
     }
@@ -250,39 +267,72 @@ static nmo_engine_transfer_t *fields_unpack(const nmo_engine_transfer_t *t)
         for (size_t k = 0; k < 3; ++k) words[k] += cols[k][i];
         memcpy(v->records + i, words, sizeof(words));
     }
-    unsigned char *data = (unsigned char *)(v->records + count);
-    size_t idx = 0, pos = 0, used = 0, residual = t->raw - dirs;
-    const unsigned char *in = memmove(data + t->bytes - residual, data, residual);
-    for (size_t i = 0; i < count;) {
-        if (v->records[i].size != FIELD_BYTES) {
-            size_t n = v->records[i++].size;
-            if (n > residual - used || n > t->bytes - pos) goto fail;
-            memmove(data + pos, in + used, n);
-            pos += n;
-            used += n;
-            continue;
-        }
-        size_t end = field_end(v, i);
-        unsigned char page[FIELD_BLOCK];
-        if (idx >= v->anchor_count || pos + (end - i) * FIELD_BYTES > v->bytes ||
-            !fields_decode(v->anchors[idx++], page)) goto fail;
-        for (; i < end; ++i) {
-            const unsigned char *b = page + (v->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES;
-            if (v->records[i].direct) memcpy(data + pos, b, FIELD_BYTES);
-            else {
-                if (FIELD_BYTES > residual - used) goto fail;
-                for (size_t k = 0; k < FIELD_BYTES; ++k) data[pos + k] = in[used + k] ^ b[k];
-                used += FIELD_BYTES;
-            }
-            pos += FIELD_BYTES;
-        }
-    }
-    if (idx == v->anchor_count && pos == v->bytes && used == residual) return v;
+    return v;
 fail:
     fields_free(v);
     return NULL;
 }
 
+/* One slot per group in this import, never evict a page still borrowed by
+ * an earlier field. Overflow pages use the unused tail of the unpack buffer. */
+static bool fields_stage(const nmo_engine_checkpoint_t *root, nmo_engine_transfer_t *v,
+                         void **sources)
+{
+    unsigned char *data = (unsigned char *)(v->records + v->count);
+    size_t residual = v->raw - v->count * sizeof(*v->records);
+    size_t idx = 0, used = 0, tail = residual;
+    nmo_allocator_t allocator = root->allocator;
+    for (size_t i = 0; i < v->count;) {
+        if (v->records[i].size != FIELD_BYTES) {
+            size_t n = v->records[i].size;
+            if (v->records[i].direct || n > residual - used) return false;
+            sources[i++] = data + used;
+            used += n;
+            continue;
+        }
+        size_t end = field_end(v, i);
+        if (idx >= v->anchor_count) return false;
+        field_anchor_t *a = v->anchors[idx];
+        if (a->group != v->records[i].ordinal / FIELD_GROUP) return false;
+        field_view_t *view = NULL;
+        if (root->dictionary && idx < FIELD_VIEWS) {
+            field_view_t **slot = &root->dictionary->views[idx];
+            if (!*slot)
+                *slot = nmo_alloc_zeroed_array(&allocator, 1, sizeof(**slot), _Alignof(field_view_t));
+            view = *slot;
+        }
+        ++idx;
+        unsigned char scratch[FIELD_BLOCK];
+        unsigned char *page = view ? view->bytes : scratch;
+        if (!view || view->anchor != a) {
+            if (view) {
+                fields_release(view->anchor);
+                view->anchor = NULL;
+            }
+            if (!fields_decode(a, page)) return false;
+            if (view) {
+                if (!fields_pin(a)) return false;
+                view->anchor = a;
+            }
+        }
+        for (; i < end; ++i) {
+            unsigned char *b = page + (v->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES;
+            if (!v->records[i].direct) {
+                if (FIELD_BYTES > residual - used) return false;
+                sources[i] = data + used;
+                for (size_t k = 0; k < FIELD_BYTES; ++k) data[used + k] ^= b[k];
+                used += FIELD_BYTES;
+            } else if (view) {
+                sources[i] = b;
+            } else {
+                if (FIELD_BYTES > v->bytes - tail) return false;
+                sources[i] = memcpy(data + tail, b, FIELD_BYTES);
+                tail += FIELD_BYTES;
+            }
+        }
+    }
+    return idx == v->anchor_count && used == residual;
+}
 
 /* Large published images may still have many sparse graph and parameter
  * pages. Store their pointer-free bytes together, keeping the page directory

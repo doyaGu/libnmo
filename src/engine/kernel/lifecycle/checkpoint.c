@@ -1296,8 +1296,9 @@ bool nmo_engine_transfer_apply_saved_root(nmo_engine_t *e, const nmo_engine_chec
 
 static bool apply_decoded_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t *owner,
                                  const nmo_engine_checkpoint_t *root, uint64_t lineage,
-                                 const nmo_engine_transfer_t *t)
+                                 const nmo_engine_transfer_t *packet, nmo_engine_transfer_t *decoded)
 {
+    const nmo_engine_transfer_t *t = decoded ? decoded : packet;
     transfer_schema_t s;
     memset(&s, 0, offsetof(transfer_schema_t, samples));
     s.root = root->engine;
@@ -1318,6 +1319,9 @@ static bool apply_decoded_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t 
                    fields[i].size)) return false;
         pos += fields[i].size;
     }
+    /* First prove the receiving layout and baseline. Only then materialize
+     * residuals and acquire views. No writes can fail after provider commit. */
+    if (decoded && !fields_stage(root, decoded, s.resolved)) return false;
     eng_checkpoint_bindings_t b;
     if (t->packed) {
         data = nmo_region_unpack_values(e->runtime_region, data, t->packed, t->raw);
@@ -1374,7 +1378,7 @@ static bool apply_decoded_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t 
     pos = 0;
     for (size_t i = 0; i < s.count; ++i) {
         if (t->records[i].binding) *(void **)fields[i].data = s.resolved[i];
-        else memcpy(fields[i].data, data + pos, fields[i].size);
+        else memcpy(fields[i].data, decoded ? s.resolved[i] : data + pos, fields[i].size);
         pos += fields[i].size;
     }
     e->vm_host->binding_epoch = ++e->vm_host->vm_epoch;
@@ -1387,11 +1391,11 @@ static bool apply_fields(nmo_engine_t *e, const nmo_engine_checkpoint_t *owner,
                          const nmo_engine_checkpoint_t *root, uint64_t lineage,
                          const nmo_engine_transfer_t *t)
 {
-    if (!t->anchors) return apply_decoded_fields(e, owner, root, lineage, t);
+    if (!t->anchors) return apply_decoded_fields(e, owner, root, lineage, t, NULL);
     nmo_engine_transfer_t *raw = fields_unpack(t);
     if (!raw) return false;
     bool ok = (!t->overlay || fields_expand_overlay(raw, t, root)) &&
-              apply_decoded_fields(e, owner, root, lineage, raw);
+              apply_decoded_fields(e, owner, root, lineage, t, raw);
     if (t->overlay) fields_drop_overlay(raw);
     fields_free(raw);
     return ok;
@@ -1559,7 +1563,7 @@ void nmo_engine_checkpoint_destroy(nmo_engine_checkpoint_t *image) {
         nmo_engine_checkpoint_destroy(image->copy_cache->index);
         nmo_free(&image->allocator, image->copy_cache);
     }
-    fields_forget(image->dictionary);
+    fields_forget(image->dictionary, &image->allocator);
     nmo_free(&image->allocator, image->dictionary);
     if (image->origin) eng_shared_page_release(image->origin);
     nmo_free(&image->allocator, image->param_widths);
