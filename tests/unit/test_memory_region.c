@@ -274,6 +274,59 @@ TEST(memory_region, word_candidate_is_bounded_by_packed_line_bytes) {
     free(base);
 }
 
+TEST(memory_region, paged_changes_survive_sibling_reuse_and_anchor_release) {
+    enum { TILE = 4096, SIZE = 64 * TILE + 17 };
+    unsigned char *root = calloc(1, SIZE), *live = malloc(SIZE), *restored = malloc(SIZE);
+    ASSERT_NOT_NULL(root);
+    ASSERT_NOT_NULL(live);
+    ASSERT_NOT_NULL(restored);
+    uint32_t seed = 17;
+    for (size_t i = 0; i < SIZE; ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        live[i] = (unsigned char)(seed >> 24);
+    }
+    nmo_region_patch_t a = {0}, b = {0}, c = {0};
+    nmo_checkpoint_buffer_t first = {0}, second = {0};
+    ASSERT_TRUE(nmo_region_patch_encode_with_scratch(
+        &a, root, SIZE, live, SIZE, NULL, 0, 0, NMO_PATCH_SHARE_PAGES, &first, NULL));
+    ASSERT_EQ(NMO_REGION_PATCH_PAGES, a.encoding);
+    /* Drop the first tile to shift packed offsets. Change one byte per
+     * alternate tile and shorten the partial last line. */
+    memset(live, 0, TILE);
+    for (size_t i = TILE; i < SIZE - TILE; i += 2 * TILE)
+        live[i] ^= 1;
+    ASSERT_TRUE(nmo_region_patch_encode_reusing(
+        &b, root, SIZE, live, SIZE - 8, NULL, 0, 0, NMO_PATCH_SHARE_PAGES, &second, NULL,
+        &a, first.data));
+    ASSERT_TRUE(b.pages[1] == a.pages[2]);
+    ASSERT_TRUE(b.pages[0] != a.pages[1]);
+    ASSERT_TRUE(nmo_region_patch_bytes(&b) < SIZE / 4);
+    memset(second.data, 0, second.capacity);
+    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare_reusing(
+        &b, SIZE, SIZE - 8, &second, &a, first.data));
+    memset(restored, 0, SIZE);
+    nmo_region_patch_apply(&b, &second, restored, SIZE - 8);
+    ASSERT_EQ(0, memcmp(live, restored, SIZE - 8));
+    nmo_region_patch_free(&a);
+    for (size_t i = TILE; i < SIZE - TILE; i += 2 * TILE)
+        live[i + 1] ^= 2;
+    ASSERT_TRUE(nmo_region_patch_encode_reusing(
+        &c, root, SIZE, live, SIZE, NULL, 0, 0, NMO_PATCH_SHARE_PAGES, &first, NULL,
+        &b, second.data));
+    nmo_region_patch_free(&b);
+    memset(first.data, 0, first.capacity);
+    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&c, SIZE, SIZE, &first));
+    memset(restored, 0, SIZE);
+    nmo_region_patch_apply(&c, &first, restored, SIZE);
+    ASSERT_EQ(0, memcmp(live, restored, SIZE));
+    nmo_region_patch_free(&c);
+    free(second.data);
+    free(first.data);
+    free(restored);
+    free(live);
+    free(root);
+}
+
 TEST(memory_region, word_encoding_checks_every_control_and_literal_tail) {
     enum { BLOCK = 256 * 16, CAPACITY = BLOCK + 15 };
     static const size_t length[] = {0, 1, 2, 4};
@@ -799,6 +852,7 @@ REGISTER_TEST(memory_region, physics_word_matches_survive_partial_tails_and_wind
 REGISTER_TEST(memory_region, large_physics_patch_retries_compression_without_losing_lines);
 REGISTER_TEST(memory_region, large_engine_patch_retries_compression_without_losing_lines);
 REGISTER_TEST(memory_region, word_candidate_is_bounded_by_packed_line_bytes);
+REGISTER_TEST(memory_region, paged_changes_survive_sibling_reuse_and_anchor_release);
 REGISTER_TEST(memory_region, word_encoding_checks_every_control_and_literal_tail);
 REGISTER_TEST(memory_region, sparse_patch_switches_siblings_with_different_watermarks);
 REGISTER_TEST(memory_region, arbitrary_writes_rollback_after_saved_and_unsaved_transitions);

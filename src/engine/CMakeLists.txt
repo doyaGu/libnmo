@@ -246,6 +246,7 @@ else()
 endif()
 if(NMO_ENABLE_CHECKPOINTS AND NMO_COMPACT_CHECKPOINTS)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/region/region_patch.c"
+        "${PROJECT_SOURCE_DIR}/src/region/memory_region.c"
         TARGET_DIRECTORY nmo nmo_engine APPEND PROPERTY COMPILE_DEFINITIONS NMO_COMPACT_CHECKPOINTS=1)
 endif()
 

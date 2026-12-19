@@ -23,12 +23,14 @@ typedef struct nmo_region_tile {
 typedef enum nmo_region_patch_encoding {
     NMO_REGION_PATCH_RAW,
     NMO_REGION_PATCH_LZ4,
+    NMO_REGION_PATCH_PAGES,
     NMO_REGION_PATCH_WORDS
 } nmo_region_patch_encoding_t;
 
 typedef struct nmo_region_patch {
     nmo_region_tile_t *tiles;
     size_t count, raw_size, stored_size;
+    struct nmo_patch_page **pages;
     unsigned char *data;
     nmo_region_patch_encoding_t encoding;
 } nmo_region_patch_t;
@@ -37,6 +39,7 @@ typedef enum nmo_patch_policy {
     NMO_PATCH_COMPACT,
     NMO_PATCH_PREFER_WORDS,
     NMO_PATCH_PREFER_RAW,
+    NMO_PATCH_SHARE_PAGES,
     NMO_PATCH_DIRECTORY /* changed lines only, not a restorable patch */
 } nmo_patch_policy_t;
 
@@ -57,8 +60,19 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
                                           size_t page_size, nmo_patch_policy_t policy,
                                           nmo_checkpoint_buffer_t *raw_scratch,
                                           nmo_checkpoint_buffer_t *comp_scratch);
+/* The previous image and its decoded bytes are an optional owner-thread
+ * hint. Shared blocks retain their own storage independently of that image. */
+bool nmo_region_patch_encode_reusing(nmo_region_patch_t *patch, const unsigned char *base,
+                                      size_t base_size, const unsigned char *target, size_t size,
+                                      const size_t *slots, size_t tracked_bytes, size_t page_size,
+                                      nmo_patch_policy_t policy, nmo_checkpoint_buffer_t *raw_scratch,
+                                      nmo_checkpoint_buffer_t *comp_scratch,
+                                      const nmo_region_patch_t *previous, const unsigned char *decoded);
 nmo_status_t nmo_region_patch_prepare(const nmo_region_patch_t *patch, size_t base_size,
                                       size_t size, nmo_checkpoint_buffer_t *buffer);
+nmo_status_t nmo_region_patch_prepare_reusing(
+    const nmo_region_patch_t *patch, size_t base_size, size_t size, nmo_checkpoint_buffer_t *buffer,
+    const nmo_region_patch_t *previous, const unsigned char *decoded);
 void nmo_region_patch_apply(const nmo_region_patch_t *patch, const nmo_checkpoint_buffer_t *buffer,
                             unsigned char *destination, size_t size);
 /* Restore root bytes omitted by the target when destination still contains source.

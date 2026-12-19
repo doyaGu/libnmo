@@ -283,12 +283,156 @@ static bool encode_lines(nmo_region_patch_t *patch, const unsigned char *raw,
     return store_lines(patch, NMO_REGION_PATCH_LZ4, compressed, (size_t)bytes);
 }
 
+/* Each tile stores only its changed lines. Equal tiles can outlive the
+ * image that first encoded them, with no dependency on a chain of parents.
+ * Engine regions and their local checkpoint images have a single owner. */
+typedef struct nmo_patch_page {
+    struct nmo_patch_page *base;
+    uint32_t refs;
+    uint16_t size, stored;
+    unsigned char data[];
+} nmo_patch_page_t;
+
+static bool read_page(const nmo_patch_page_t *page, unsigned char *out) {
+    if (!page || !page->stored || page->stored > page->size)
+        return false;
+    if (page->stored == page->size)
+        memcpy(out, page->data, page->size);
+    else if (LZ4_decompress_safe((const char *)page->data, (char *)out, page->stored,
+                                page->size) != page->size)
+        return false;
+    return true;
+}
+
+static size_t tile_bytes(const nmo_region_tile_t *tile, size_t size) {
+    size_t n = span_at(size, (size_t)tile->index * TILE, TILE);
+    size_t bytes = lines_in(tile->lines) * LINE;
+    if (n % LINE && (tile->lines & (UINT64_C(1) << ((n - 1) / LINE))))
+        bytes -= LINE - n % LINE;
+    return bytes;
+}
+
+/* Walk two ordered directories together. The packed input for each tile
+ * can move even when the tile itself is shared. */
+typedef struct page_cursor {
+    const nmo_region_patch_t *patch;
+    const unsigned char *bytes;
+    size_t next;
+} page_cursor_t;
+
+static nmo_patch_page_t *find_page(page_cursor_t *cursor, const nmo_region_tile_t *tile,
+                                   size_t n) {
+    const nmo_region_patch_t *p = cursor->patch;
+    if (!p || !p->pages || !cursor->bytes)
+        return NULL;
+    while (cursor->next < p->count && p->tiles[cursor->next].index < tile->index) {
+        cursor->bytes += p->pages[cursor->next]->size;
+        ++cursor->next;
+    }
+    size_t i = cursor->next;
+    if (i == p->count || p->tiles[i].index != tile->index || p->tiles[i].lines != tile->lines ||
+        p->pages[i]->size != n || p->pages[i]->refs == UINT32_MAX)
+        return NULL;
+    return p->pages[i];
+}
+
+static nmo_patch_page_t *make_page(const unsigned char *raw, size_t n,
+                                   nmo_patch_page_t *prior, const unsigned char *decoded) {
+    unsigned char compressed[TILE], delta[TILE], packed[TILE], ref[TILE];
+    int len = n >= LINE ? LZ4_compress_default((const char *)raw, (char *)compressed,
+                                                (int)n, (int)n - 1) : 0;
+    const unsigned char *data = len ? compressed : raw;
+    size_t stored = len ? (size_t)len : n;
+    nmo_patch_page_t *anchor = NULL;
+    /* A delta always names an independent anchor. Repeated branch captures
+     * never lengthen the decode path or pin a chain of discarded images. */
+    if (prior && stored > 32) {
+        if (prior->base) {
+            prior = prior->base;
+            if (!read_page(prior, ref))
+                return NULL;
+            decoded = ref;
+        }
+        for (size_t k = 0; k < n; ++k)
+            delta[k] = raw[k] ^ decoded[k];
+        int small = LZ4_compress_default((const char *)delta, (char *)packed,
+                                         (int)n, (int)stored - 1);
+        if (small && prior->refs < UINT32_MAX) {
+            data = packed;
+            stored = (size_t)small;
+            anchor = prior;
+        }
+    }
+    nmo_patch_page_t *page = malloc(sizeof(*page) + stored);
+    if (!page)
+        return NULL;
+    page->refs = 1;
+    page->base = anchor;
+    if (anchor)
+        ++anchor->refs;
+    page->size = (uint16_t)n;
+    page->stored = (uint16_t)stored;
+    memcpy(page->data, data, stored);
+    return page;
+}
+
+static bool encode_pages(nmo_region_patch_t *patch, size_t size, const unsigned char *raw,
+                         const nmo_region_patch_t *previous, const unsigned char *decoded) {
+    patch->pages = calloc(patch->count, sizeof(*patch->pages));
+    if (!patch->pages)
+        return false;
+    page_cursor_t cursor = {previous, decoded, 0};
+    size_t offset = 0, changed = 0;
+    for (size_t i = 0; i < patch->count; ++i) {
+        const nmo_region_tile_t *tile = &patch->tiles[i];
+        size_t n = tile_bytes(tile, size);
+        nmo_patch_page_t *prior = find_page(&cursor, tile, n);
+        if (prior && !memcmp(raw + offset, cursor.bytes, n)) {
+            patch->pages[i] = prior;
+            ++prior->refs;
+        } else {
+            changed += n;
+        }
+        offset += n;
+    }
+    /* Small changes already fit the fast storage allowance. Avoid a
+     * second compression pass and the extra anchor decode on restore. */
+    cursor = (page_cursor_t){previous, decoded, 0};
+    for (size_t i = 0; i < patch->count; ++i) {
+        const nmo_region_tile_t *tile = &patch->tiles[i];
+        size_t n = tile_bytes(tile, size);
+        if (!patch->pages[i]) {
+            nmo_patch_page_t *prior =
+                changed > FAST_STORAGE_ALLOWANCE ? find_page(&cursor, tile, n) : NULL;
+            nmo_patch_page_t *page = make_page(raw, n, prior, cursor.bytes);
+            if (!page)
+                return false;
+            patch->pages[i] = page;
+            patch->stored_size += nmo_platform_heap_bytes(page, sizeof(*page) + page->stored);
+        }
+        raw += n;
+    }
+    patch->encoding = NMO_REGION_PATCH_PAGES;
+    return true;
+}
+
 bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsigned char *base,
                                           size_t base_size, const unsigned char *target,
                                           size_t size, const size_t *slots, size_t tracked_bytes,
                                           size_t page_size, nmo_patch_policy_t policy,
                                           nmo_checkpoint_buffer_t *raw_scratch,
                                           nmo_checkpoint_buffer_t *comp_scratch) {
+    return nmo_region_patch_encode_reusing(patch, base, base_size, target, size, slots,
+                                            tracked_bytes, page_size, policy, raw_scratch,
+                                            comp_scratch, NULL, NULL);
+}
+
+bool nmo_region_patch_encode_reusing(nmo_region_patch_t *patch, const unsigned char *base,
+                                      size_t base_size, const unsigned char *target, size_t size,
+                                      const size_t *slots, size_t tracked_bytes, size_t page_size,
+                                      nmo_patch_policy_t policy, nmo_checkpoint_buffer_t *raw_scratch,
+                                      nmo_checkpoint_buffer_t *comp_scratch,
+                                      const nmo_region_patch_t *previous, const unsigned char *decoded) {
     if (size && (size - 1) / TILE > UINT32_MAX)
         return false;
     if (tracked_bytes && (!slots || !page_size || page_size % TILE || tracked_bytes % page_size ||
@@ -382,7 +526,12 @@ bool nmo_region_patch_encode_with_scratch(nmo_region_patch_t *patch, const unsig
     memcpy(patch->tiles, tiles, tile_count * sizeof(*patch->tiles));
     patch->count = tile_count;
 
-    ok = policy == NMO_PATCH_DIRECTORY || encode_lines(patch, raw_buf->data, policy, comp_buf);
+    if (policy == NMO_PATCH_SHARE_PAGES && used >= 128 * 1024)
+        ok = encode_pages(patch, size, raw_buf->data, previous, decoded);
+    else
+        ok = policy == NMO_PATCH_DIRECTORY ||
+             encode_lines(patch, raw_buf->data,
+                          policy == NMO_PATCH_SHARE_PAGES ? NMO_PATCH_PREFER_WORDS : policy, comp_buf);
 
 done:
     if (tiles != stack_tiles)
@@ -410,6 +559,12 @@ bool nmo_region_patch_encode_fast(nmo_region_patch_t *patch, const unsigned char
 
 nmo_status_t nmo_region_patch_prepare(const nmo_region_patch_t *patch, size_t base_size,
                                       size_t size, nmo_checkpoint_buffer_t *buffer) {
+    return nmo_region_patch_prepare_reusing(patch, base_size, size, buffer, NULL, NULL);
+}
+
+nmo_status_t nmo_region_patch_prepare_reusing(
+    const nmo_region_patch_t *patch, size_t base_size, size_t size, nmo_checkpoint_buffer_t *buffer,
+    const nmo_region_patch_t *previous, const unsigned char *decoded) {
     if (patch->count && !patch->tiles)
         return NMO_ERR_VALIDATION_FAILED;
     size_t raw = 0, extension = 0;
@@ -441,7 +596,39 @@ nmo_status_t nmo_region_patch_prepare(const nmo_region_patch_t *patch, size_t ba
     }
     if (size > base_size && extension != size - base_size)
         return NMO_ERR_VALIDATION_FAILED;
-    if (raw != patch->raw_size || patch->stored_size > raw || (raw && !patch->data))
+    if (raw != patch->raw_size)
+        return NMO_ERR_VALIDATION_FAILED;
+    if (patch->encoding == NMO_REGION_PATCH_PAGES) {
+        if (!patch->pages || !raw)
+            return NMO_ERR_VALIDATION_FAILED;
+        if (!ensure_buffer(buffer, raw))
+            return NMO_ERR_NOMEM;
+        page_cursor_t cursor = {previous, decoded, 0};
+        unsigned char *out = buffer->data;
+        for (size_t i = 0; i < patch->count; ++i) {
+            const nmo_patch_page_t *page = patch->pages[i];
+            const nmo_region_tile_t *tile = &patch->tiles[i];
+            if (!page || page->size != tile_bytes(tile, size))
+                return NMO_ERR_VALIDATION_FAILED;
+            if (find_page(&cursor, tile, page->size) == page) {
+                memcpy(out, cursor.bytes, page->size);
+                out += page->size;
+                continue;
+            }
+            if (!read_page(page, out))
+                return NMO_ERR_VALIDATION_FAILED;
+            if (page->base) {
+                unsigned char base[TILE];
+                if (page->base->size != page->size || page->base->base || !read_page(page->base, base))
+                    return NMO_ERR_VALIDATION_FAILED;
+                const size_t bytes = page->size;
+                for (size_t k = 0; k < bytes; ++k) out[k] ^= base[k];
+            }
+            out += page->size;
+        }
+        return NMO_OK;
+    }
+    if (patch->stored_size > raw || (raw && !patch->data))
         return NMO_ERR_VALIDATION_FAILED;
     if (patch->encoding == NMO_REGION_PATCH_RAW)
         return patch->stored_size == raw ? NMO_OK : NMO_ERR_VALIDATION_FAILED;
@@ -519,11 +706,23 @@ void nmo_region_patch_undo(const nmo_region_patch_t *source, size_t source_size,
 }
 
 void nmo_region_patch_free(nmo_region_patch_t *patch) {
+    if (patch->pages) {
+        for (size_t i = 0; i < patch->count; ++i) {
+            nmo_patch_page_t *page = patch->pages[i];
+            if (page && !--page->refs) {
+                if (page->base && !--page->base->refs) free(page->base);
+                free(page);
+            }
+        }
+        free(patch->pages);
+    }
     free(patch->tiles);
     free(patch->data);
 }
 
 size_t nmo_region_patch_bytes(const nmo_region_patch_t *patch) {
     return nmo_platform_heap_bytes(patch->tiles, patch->count * sizeof(*patch->tiles)) +
-           nmo_platform_heap_bytes(patch->data, patch->stored_size);
+           (patch->pages ? nmo_platform_heap_bytes(patch->pages, patch->count * sizeof(*patch->pages)) +
+                               patch->stored_size
+                         : nmo_platform_heap_bytes(patch->data, patch->stored_size));
 }

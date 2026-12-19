@@ -25,7 +25,7 @@ struct nmo_memory_region {
     nmo_allocator_t allocator;
     nmo_page_overlay_t *overlay;
     const nmo_region_image_t *prepared;
-    nmo_checkpoint_buffer_t engine_buffer, encode_scratch;
+    nmo_checkpoint_buffer_t engine_buffer, encode_scratch, previous_buffer;
 };
 
 struct nmo_region_image {
@@ -190,6 +190,7 @@ void nmo_memory_region_destroy(nmo_memory_region_t *r) {
     nmo_platform_forget_overlay(&r->overlay, NULL);
     if (r->base)
         nmo_platform_release_pages(r->base, r->reserved);
+    free(r->previous_buffer.data);
     free(r->engine_buffer.data);
     free(r->encode_scratch.data);
     r->base = NULL;
@@ -245,6 +246,20 @@ nmo_region_image_t *nmo_region_derive(nmo_memory_region_t *r, const nmo_region_i
 }
 #endif
 
+/* Only prepared scratch belongs to a known image. Keep it disjoint
+ * from the next encode/decode, even on a rejected restore. */
+static const nmo_region_patch_t *take_prepared(nmo_memory_region_t *r,
+                                               const nmo_region_image_t *root) {
+    const nmo_region_image_t *image = r->prepared;
+    r->prepared = NULL;
+    if (!image || image->root != root || !image->patch.pages)
+        return NULL;
+    nmo_checkpoint_buffer_t spare = r->previous_buffer;
+    r->previous_buffer = r->engine_buffer;
+    r->engine_buffer = spare;
+    return &image->patch;
+}
+
 static nmo_region_image_t *capture_region(nmo_memory_region_t *r,
                                           const nmo_region_image_t *root, bool projection) {
     if (root && (root->owner != r || root->root))
@@ -286,12 +301,16 @@ static nmo_region_image_t *capture_region(nmo_memory_region_t *r,
             slots = combined;
         }
 #endif
-        r->prepared = NULL;
-        if (!nmo_region_patch_encode_with_scratch(&image->patch, root->bytes, root->size, r->base,
-                                                  size, slots, tracked_bytes, r->page,
-                                                  projection ? NMO_PATCH_DIRECTORY : NMO_PATCH_PREFER_WORDS,
-                                                  &r->engine_buffer,
-                                                  &r->encode_scratch)) {
+        const nmo_region_patch_t *previous = take_prepared(r, root);
+        const unsigned char *decoded = previous ? r->previous_buffer.data : NULL;
+        nmo_patch_policy_t policy = NMO_PATCH_PREFER_WORDS;
+#ifdef NMO_COMPACT_CHECKPOINTS
+        policy = NMO_PATCH_SHARE_PAGES;
+#endif
+        if (!nmo_region_patch_encode_reusing(
+                &image->patch, root->bytes, root->size, r->base, size, slots, tracked_bytes,
+                r->page, projection ? NMO_PATCH_DIRECTORY : policy,
+                &r->engine_buffer, &r->encode_scratch, previous, decoded)) {
             nmo_region_patch_free(&image->patch);
             free(image);
             return NULL;
@@ -473,6 +492,7 @@ size_t nmo_region_image_size(const nmo_region_image_t *image) {
 
 size_t nmo_memory_region_buffer_bytes(const nmo_memory_region_t *r) {
     return nmo_platform_overlay_bytes(r->overlay) +
+           nmo_platform_heap_bytes(r->previous_buffer.data, r->previous_buffer.capacity) +
            nmo_platform_heap_bytes(r->engine_buffer.data, r->engine_buffer.capacity) +
            nmo_platform_heap_bytes(r->encode_scratch.data, r->encode_scratch.capacity);
 }
@@ -491,9 +511,10 @@ nmo_status_t nmo_memory_region_prepare(nmo_memory_region_t *r, const nmo_region_
     const unsigned char *bytes = image->bytes;
     if (image->root) {
         const nmo_region_patch_t *patch = &image->patch;
-        r->prepared = NULL;
-        nmo_status_t status =
-            nmo_region_patch_prepare(patch, image->root->size, image->size, &r->engine_buffer);
+        const nmo_region_patch_t *previous = take_prepared(r, image->root);
+        nmo_status_t status = nmo_region_patch_prepare_reusing(
+            patch, image->root->size, image->size, &r->engine_buffer, previous,
+            previous ? r->previous_buffer.data : NULL);
         if (status != NMO_OK)
             return status;
         bytes = image->root->bytes;
