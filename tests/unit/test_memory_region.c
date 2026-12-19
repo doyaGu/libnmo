@@ -155,6 +155,31 @@ TEST(memory_region, sparse_payload_keeps_line_order_after_clean_groups) {
     free(scratch.data);
 }
 
+TEST(memory_region, sparse_pairs_preserve_odd_lines_and_clipped_tail) {
+    enum { LINE = NMO_REGION_PATCH_LINE, TILE = 64 * LINE, SIZE = 2 * TILE + 3 * LINE + 17 };
+    unsigned char base[SIZE] = {0}, target[SIZE] = {0}, restored[SIZE + LINE] = {0};
+    nmo_checkpoint_buffer_t scratch = {0};
+    nmo_region_patch_t patch = {0};
+    /* An even tile followed by an odd one and a partial final line. */
+    target[LINE] = 1;
+    target[TILE - 1] = 2;
+    target[TILE] = 3;
+    target[TILE + 8 * LINE] = 4;
+    target[2 * TILE - 1] = 5;
+    target[2 * TILE + LINE] = 6;
+    target[SIZE - 1] = 7;
+    memset(restored + SIZE, 0xa5, LINE);
+    ASSERT_TRUE(nmo_region_patch_encode(&patch, base, SIZE, target, SIZE, NULL, 0, 0));
+    ASSERT_EQ(3u, patch.count);
+    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&patch, SIZE, SIZE, &scratch));
+    nmo_region_patch_apply(&patch, &scratch, restored, SIZE);
+    ASSERT_EQ(0, memcmp(target, restored, SIZE));
+    for (size_t i = SIZE; i < sizeof(restored); ++i)
+        ASSERT_EQ(0xa5, restored[i]);
+    nmo_region_patch_free(&patch);
+    free(scratch.data);
+}
+
 TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compression_fallback) {
     enum { LIMIT = 40 * 1024 };
     unsigned char base[LIMIT + 1] = {0}, target[sizeof(base)], rebuilt[sizeof(base)];
@@ -967,6 +992,7 @@ REGISTER_TEST(memory_region, shorter_child_can_regrow_after_switching_tracked_ro
 REGISTER_TEST(memory_region, patch_handles_empty_images_and_rejects_corrupt_payloads);
 REGISTER_TEST(memory_region, sparse_tile_preserves_absolute_line_bits_after_a_clean_prefix);
 REGISTER_TEST(memory_region, sparse_payload_keeps_line_order_after_clean_groups);
+REGISTER_TEST(memory_region, sparse_pairs_preserve_odd_lines_and_clipped_tail);
 REGISTER_TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compression_fallback);
 REGISTER_TEST(memory_region, physics_word_matches_survive_partial_tails_and_window_wrap);
 REGISTER_TEST(memory_region, large_physics_patch_retries_compression_without_losing_lines);

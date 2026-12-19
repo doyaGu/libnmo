@@ -678,14 +678,29 @@ void nmo_region_patch_apply(const nmo_region_patch_t *patch, const nmo_checkpoin
             data += n;
             continue;
         }
-        for (uint64_t m = tile->lines; m; m &= m - 1) {
-            size_t pos = (size_t)tile->index * TILE + nmo_patch_line_index(m) * LINE;
-            size_t n = span_at(size, pos, LINE);
-            if (n == LINE)
-                memcpy(destination + pos, data, LINE);
-            else
+        size_t start = (size_t)tile->index * TILE;
+        /* Prepared tiles are in range. Full tiles have a fixed source stride,
+         * so both copies can issue without waiting for a clipped length. */
+        if (size - start >= TILE) {
+            uint64_t m = tile->lines;
+            while (m & (m - 1)) {
+                uint64_t next = m & (m - 1);
+                memcpy(destination + start + nmo_patch_line_index(m) * LINE, data, LINE);
+                memcpy(destination + start + nmo_patch_line_index(next) * LINE, data + LINE, LINE);
+                data += 2 * LINE;
+                m = next & (next - 1);
+            }
+            if (m) {
+                memcpy(destination + start + nmo_patch_line_index(m) * LINE, data, LINE);
+                data += LINE;
+            }
+        } else {
+            for (uint64_t m = tile->lines; m; m &= m - 1) {
+                size_t pos = start + nmo_patch_line_index(m) * LINE;
+                size_t n = span_at(size, pos, LINE);
                 memcpy(destination + pos, data, n);
-            data += n;
+                data += n;
+            }
         }
     }
 }
