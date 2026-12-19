@@ -202,6 +202,16 @@ static bool shadow_count(mach_port_t entry, size_t pages, size_t *result) {
     return true;
 }
 
+static bool split_range(page_band_t *b, size_t index, size_t first, size_t pages,
+                        size_t private_pages, size_t *count) {
+    size_t left = pages / 2;
+    if (b->deferred_page_size && !b->left[index] &&
+        !index_left(b, index, first, left, b->deferred_page_size))
+        return false;
+    return shadow_count(b->left[index], left, count) && *count <= private_pages &&
+           private_pages - *count <= pages - left;
+}
+
 /* Enumerate only subranges with private resident or compressed pages. The
  * callback receives the exact count even when it covers a partially dirty leaf. */
 typedef void (*visit_private_range_fn)(void *, size_t, size_t, size_t);
@@ -216,11 +226,7 @@ static bool visit_private_ranges(page_band_t *b, size_t index, size_t first, siz
         return true;
     }
     size_t left = pages / 2, count;
-    if (b->deferred_page_size && !b->left[index] &&
-        !index_left(b, index, first, left, b->deferred_page_size))
-        return false;
-    return shadow_count(b->left[index], left, &count) && count <= private_pages &&
-           private_pages - count <= pages - left &&
+    return split_range(b, index, first, pages, private_pages, &count) &&
            visit_private_ranges(b, index * 2, first, left, count, leaf_pages, visit, context) &&
            visit_private_ranges(b, index * 2 + 1, first + left, pages - left,
                                 private_pages - count, leaf_pages, visit, context);
@@ -257,6 +263,30 @@ static void remember_pages(void *context, size_t first, size_t pages, size_t cou
         b->dirty[b->private_pages++] = (uint16_t)j;
 }
 
+/* A growing shadow preserves the sorted list for each unchanged subtree.
+ * Only new private pages require further Mach queries. */
+static bool extend_root(page_band_t *b, size_t index, size_t first, size_t pages,
+                        size_t count, const uint16_t *old, size_t known) {
+    if (count < known)
+        return false;
+    if (count == known) {
+        if (known)
+            memcpy(b->dirty + b->private_pages, old, known * sizeof(*old));
+        b->private_pages += known;
+        return true;
+    }
+    if (!known || count == pages)
+        return visit_private_ranges(b, index, first, pages, count, 1, remember_pages, b);
+    size_t left = pages / 2, left_count, prior_left = 0;
+    if (!split_range(b, index, first, pages, count, &left_count))
+        return false;
+    while (prior_left < known && old[prior_left] < first + left)
+        ++prior_left;
+    return extend_root(b, index * 2, first, left, left_count, old, prior_left) &&
+           extend_root(b, index * 2 + 1, first + left, pages - left, count - left_count,
+                       old + prior_left, known - prior_left);
+}
+
 /* The indexed root shadow is non-purgeable and never remapped or
  * decommitted. Private pages only accumulate, even on same-value writes.
  * Count resident and compressed pages together. A decrease invalidates the
@@ -268,8 +298,13 @@ static bool refresh_root(page_band_t *b, size_t pages) {
     if (count == b->private_pages)
         return true;
     b->indexed = false;
+    /* Discoveries can precede existing entries, so rebuild in a separate
+     * output array while preserving the previous sorted order. */
+    uint16_t old[ROOT_BAND_PAGES];
+    size_t known = b->private_pages;
+    memcpy(old, b->dirty, known * sizeof(*old));
     b->private_pages = 0;
-    return visit_private_ranges(b, 1, 0, pages, count, 1, remember_pages, b);
+    return extend_root(b, 1, 0, pages, count, old, known);
 }
 
 static void restore_root(void *context, size_t lane) {

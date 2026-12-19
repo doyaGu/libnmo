@@ -725,6 +725,46 @@ TEST(memory_region, root_probes_learn_late_writes_before_first_child) {
     }
 }
 
+TEST(memory_region, growing_dirty_ranges_keep_unchanged_siblings) {
+    const size_t page = nmo_platform_page_size();
+    const size_t size = 371 * page + 19;
+    nmo_memory_region_t *region = nmo_memory_region_create(size + 4 * page);
+    ASSERT_NOT_NULL(region);
+    unsigned char *live = nmo_alloc(nmo_memory_region_get_allocator(region), size, page);
+    ASSERT_NOT_NULL(live);
+    memset(live, 7, size);
+    nmo_region_image_t *root = nmo_region_image_create(region);
+    ASSERT_NOT_NULL(root);
+    nmo_region_image_track_root(root);
+
+    /* Insert pages before and between old entries in both a full band and
+     * a short final band. Old pages are still writable after every restore. */
+    const size_t offsets[] = {191, 309, 63, 280, 0, 190, 257, 189, 310, 62, 64, 370};
+    const size_t count = sizeof(offsets) / sizeof(offsets[0]);
+    for (size_t i = 0; i < count; ++i) {
+        for (size_t j = 0; j <= i; ++j)
+            live[offsets[j] * page + 13] = (unsigned char)(80 + j);
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, root));
+        ASSERT_TRUE(nmo_region_image_matches(region, root));
+    }
+    for (size_t i = 0; i < count; ++i)
+        live[offsets[i] * page + 13] = (unsigned char)(80 + i);
+    live[33 * page] = 42;
+    nmo_region_image_t *child = nmo_memory_region_capture_relative(region, root);
+    ASSERT_NOT_NULL(child);
+    live[304 * page] = 99;
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, root));
+    ASSERT_TRUE(nmo_region_image_matches(region, root));
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, child));
+    ASSERT_EQ(42, live[33 * page]);
+    ASSERT_EQ(7, live[304 * page]);
+    for (size_t i = 0; i < count; ++i)
+        ASSERT_EQ(80 + i, live[offsets[i] * page + 13]);
+    nmo_region_image_destroy(child);
+    nmo_region_image_destroy(root);
+    nmo_memory_region_destroy(region);
+}
+
 TEST(memory_region, first_child_and_sparse_dirty_groups_restore_every_byte) {
     const size_t page = nmo_platform_page_size();
     const size_t pages = 1030;
@@ -913,6 +953,7 @@ TEST(memory_region, large_blocks_start_on_a_patch_line) {
 }
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(memory_region, growing_dirty_ranges_keep_unchanged_siblings);
 #ifdef NMO_COW_ENABLED
 REGISTER_TEST(memory_region, derived_layout_includes_clean_parent_pages_and_new_tails);
 #endif
