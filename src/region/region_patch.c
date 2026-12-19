@@ -136,19 +136,6 @@ static size_t span_at(size_t size, size_t offset, size_t limit) {
     return size - offset < limit ? size - offset : limit;
 }
 
-static uint32_t line_index(uint64_t mask) {
-#if defined(__GNUC__) || defined(__clang__)
-    return (uint32_t)__builtin_ctzll(mask);
-#else
-    uint32_t i = 0;
-    while (!(mask & 1)) {
-        ++i;
-        mask >>= 1;
-    }
-    return i;
-#endif
-}
-
 static size_t lines_in(uint64_t mask) {
 #if defined(__GNUC__) || defined(__clang__)
     return (size_t)__builtin_popcountll(mask);
@@ -667,7 +654,7 @@ void nmo_region_patch_apply(const nmo_region_patch_t *patch, const nmo_checkpoin
             continue;
         }
         for (uint64_t m = tile->lines; m; m &= m - 1) {
-            size_t pos = (size_t)tile->index * TILE + line_index(m) * LINE;
+            size_t pos = (size_t)tile->index * TILE + nmo_patch_line_index(m) * LINE;
             size_t n = span_at(size, pos, LINE);
             if (n == LINE)
                 memcpy(destination + pos, data, LINE);
@@ -694,7 +681,7 @@ void nmo_region_patch_undo(const nmo_region_patch_t *source, size_t source_size,
         if (next < target->count && target->tiles[next].index == tile->index)
             lines &= ~target->tiles[next].lines;
         for (; lines; lines &= lines - 1) {
-            size_t pos = start + line_index(lines) * LINE;
+            size_t pos = start + nmo_patch_line_index(lines) * LINE;
             size_t n = span_at(shared, pos, LINE);
             if (n)
                 memcpy(destination + pos, base + pos, n);

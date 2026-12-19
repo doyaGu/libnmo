@@ -13,6 +13,20 @@ typedef struct nmo_checkpoint_buffer {
 /* The unit a patch records: one changed line of a region. */
 #define NMO_REGION_PATCH_LINE 64u
 
+/* Index of the first set bit in a nonempty line mask. */
+static inline uint32_t nmo_patch_line_index(uint64_t mask) {
+#if defined(__GNUC__) || defined(__clang__)
+    return (uint32_t)__builtin_ctzll(mask);
+#else
+    uint32_t i = 0;
+    while (!(mask & 1)) {
+        ++i;
+        mask >>= 1;
+    }
+    return i;
+#endif
+}
+
 /* One bit per 64-byte line of a 4 KiB tile. The immutable directory also
  * identifies bytes to undo when moving directly between two saved images. */
 typedef struct nmo_region_tile {

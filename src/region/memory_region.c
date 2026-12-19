@@ -413,18 +413,16 @@ bool nmo_region_visit_saved_changes(const nmo_region_image_t *image,
         image->size != nmo_memory_region_used(image->owner)) return false;
     for (size_t i = 0; i < image->patch.count; ++i) {
         const nmo_region_tile_t *tile = &image->patch.tiles[i];
-        size_t at = (size_t)tile->index * 64 * NMO_REGION_PATCH_LINE;
+        size_t tile_start = (size_t)tile->index * 64 * NMO_REGION_PATCH_LINE;
         uint64_t mask = tile->lines;
         while (mask) {
-            while (!(mask & 1)) {
-                at += NMO_REGION_PATCH_LINE;
-                mask >>= 1;
-            }
-            size_t first = at;
-            do {
-                at += NMO_REGION_PATCH_LINE;
-                mask >>= 1;
-            } while (mask & 1);
+            /* Remove one run of set bits. Addition carries through the run,
+             * including a run ending at bit 63, without a full-width shift. */
+            uint64_t low = mask & (0 - mask);
+            size_t first = tile_start + nmo_patch_line_index(mask) * NMO_REGION_PATCH_LINE;
+            uint64_t after = mask + low;
+            size_t at = tile_start + (after ? nmo_patch_line_index(after) : 64u) * NMO_REGION_PATCH_LINE;
+            mask &= after;
             if (first >= image->size) return false;
             size_t end = at < image->size ? at : image->size;
             if (!visit(ctx, image->owner->base + first, image->root->bytes + first, end - first))
