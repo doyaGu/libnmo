@@ -1164,6 +1164,13 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     const nmo_region_field_t *fields = s.fields;
     t->types = child->type_version;
     t->operations = child->operation_version;
+    /* Keep live field spans as the packet input. For large transfers
+     * gather the residual directly without first copying every page. */
+    const nmo_engine_checkpoint_t *basis = root;
+    const size_t frontier = 176u * 1024u;
+    const size_t physics = t->origin && s.bytes >= 4096 ? nmo_engine_checkpoint_stats(child).physics_bytes : 0;
+    const bool gather = basis->dictionary && s.bytes >= 48u * 1024u &&
+                        (total >= frontier || physics > frontier - total);
     size_t pos = 0;
     for (size_t i = 0; i < s.count; ++i) {
         if (s.records[i].binding) {
@@ -1176,11 +1183,11 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
              * Only the occupancy bit crosses the boundary. The codec validates
              * the complete prior binding map before installing replacements. */
             t->records[i].occupied = before != NULL;
-            memset(data + pos, 0, fields[i].size);
+            if (!gather) memset(data + pos, 0, fields[i].size);
             if (!t->origin) memset(data + s.bytes + pos, 0, fields[i].size);
             t->records[i].value = UINT32_MAX;
             *status = NMO_ENGINE_TRANSFER_STORAGE;
-        } else {
+        } else if (!gather) {
             if (!t->origin) memcpy(data + s.bytes + pos, fields[i].before, fields[i].size);
             memcpy(data + pos, fields[i].data, fields[i].size);
         }
@@ -1214,17 +1221,22 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
     /* Keep hot snapshots directly readable. Reserve headroom for the
      * host edge and compact only large snapshots, including native pages
      * in the decision. Bindings have zero-filled payloads, never pointers. */
-    const nmo_engine_checkpoint_t *basis = child->basis ? child->basis : child->root;
-    const size_t frontier = 176u * 1024u;
-    const size_t physics = t->origin && pos >= 4096 ? nmo_engine_checkpoint_stats(child).physics_bytes : 0;
-    const bool large = t->origin && pos >= 4096 && (total >= frontier || physics > frontier - total);
-    if (large && pos >= 48 * 1024) {
-        nmo_engine_transfer_t *small = fields_pack(t, basis->dictionary, &total);
+    if (basis->dictionary && s.bytes >= 48u * 1024u &&
+        (total >= frontier || physics > frontier - total)) {
+        nmo_engine_transfer_t *small = fields_pack(t, basis->dictionary, fields, &total);
         if (small) {
             nmo_free(&heap, t);
             t = small;
+        } else if (gather) {
+            pos = 0;
+            for (size_t i = 0; i < s.count; ++i) {
+                if (s.records[i].binding) memset(data + pos, 0, fields[i].size);
+                else memcpy(data + pos, fields[i].data, fields[i].size);
+                pos += fields[i].size;
+            }
         }
     }
+    const bool large = t->origin && s.bytes >= 4096 && (total >= frontier || physics > frontier - total);
     if (large && !t->anchors) {
         size_t packed;
         const void *block = nmo_region_pack_values(e->runtime_region, data, pos, &packed);
@@ -1243,7 +1255,7 @@ nmo_engine_transfer_t *nmo_engine_transfer_capture_saved_ex(nmo_engine_t *e,
             }
         }
     }
-    if (t->anchors && (total >= frontier || physics > frontier - total))
+    if (large && t->anchors)
         fields_compact_overlay(t, basis, &total);
     *status = NMO_ENGINE_TRANSFER_OK;
     *bytes = total;

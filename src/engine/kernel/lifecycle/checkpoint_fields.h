@@ -108,7 +108,7 @@ static bool fields_decode(const field_anchor_t *a, unsigned char *buf)
 }
 
 static bool fields_group(nmo_engine_transfer_t *t, field_dictionary_t *dict, size_t start, size_t end,
-                         const unsigned char *data, unsigned char **next, size_t *cost)
+                         const nmo_region_field_t *fields, unsigned char **next, size_t *cost)
 {
     uint32_t group = t->records[start].ordinal / FIELD_GROUP;
     field_anchor_t **slot = &dict->pages[group % FIELD_CACHE];
@@ -121,7 +121,7 @@ static bool fields_group(nmo_engine_transfer_t *t, field_dictionary_t *dict, siz
         size_t diff = 0;
         for (size_t i = start; i < end; ++i) {
             unsigned char *b = page + (t->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES;
-            const unsigned char *src = data + (i - start) * FIELD_BYTES;
+            const unsigned char *src = fields[i].data;
             if (!memcmp(src, b, FIELD_BYTES)) {
                 same[i - start] = true;
                 continue;
@@ -134,7 +134,7 @@ static bool fields_group(nmo_engine_transfer_t *t, field_dictionary_t *dict, siz
         memset(page, 0, sizeof(page));
         for (size_t i = start; i < end; ++i)
             memcpy(page + (t->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES,
-                   data + (i - start) * FIELD_BYTES, FIELD_BYTES);
+                   fields[i].data, FIELD_BYTES);
         char compressed[LZ4_COMPRESSBOUND(FIELD_BLOCK)];
         int n = LZ4_compress_default((const char *)page, compressed, FIELD_BLOCK, sizeof(compressed));
         if (!n) return false;
@@ -156,7 +156,7 @@ static bool fields_group(nmo_engine_transfer_t *t, field_dictionary_t *dict, siz
             continue;
         }
         const unsigned char *b = page + (t->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES;
-        const unsigned char *src = data + (i - start) * FIELD_BYTES;
+        const unsigned char *src = fields[i].data;
         for (size_t k = 0; k < FIELD_BYTES; ++k) (*next)[k] = src[k] ^ b[k];
         *next += FIELD_BYTES;
     }
@@ -174,7 +174,8 @@ static size_t field_end(const nmo_engine_transfer_t *t, size_t i)
 }
 
 _Static_assert(sizeof(transfer_record_t) == 12, "three transfer columns");
-static nmo_engine_transfer_t *fields_pack(nmo_engine_transfer_t *t, field_dictionary_t *dict, size_t *total)
+static nmo_engine_transfer_t *fields_pack(nmo_engine_transfer_t *t, field_dictionary_t *dict,
+                                           const nmo_region_field_t *fields, size_t *total)
 {
     if (!dict) return NULL;
     size_t count = t->count, dirs = count * sizeof(transfer_record_t), raw = dirs + t->bytes;
@@ -192,18 +193,17 @@ static nmo_engine_transfer_t *fields_pack(nmo_engine_transfer_t *t, field_dictio
     size_t cost = nmo_platform_aligned_heap_bytes(t->anchors, (groups + 1) * sizeof(*t->anchors),
                                                    _Alignof(field_anchor_t *));
     unsigned char *next = working + dirs;
-    const unsigned char *data = (const unsigned char *)(t->records + count);
     for (size_t i = 0; i < count;) {
         if (t->records[i].size != FIELD_BYTES) {
-            size_t n = t->records[i++].size;
-            memcpy(next, data, n);
+            size_t n = t->records[i].size;
+            if (t->records[i].binding) memset(next, 0, n);
+            else memcpy(next, fields[i].data, n);
             next += n;
-            data += n;
+            ++i;
             continue;
         }
         size_t end = field_end(t, i);
-        if (!fields_group(t, dict, i, end, data, &next, &cost)) goto fail;
-        data += (end - i) * FIELD_BYTES;
+        if (!fields_group(t, dict, i, end, fields, &next, &cost)) goto fail;
         i = end;
     }
     /* Delta-code ordinal, origin and extent columns separately. */
