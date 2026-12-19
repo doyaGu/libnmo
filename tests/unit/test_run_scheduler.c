@@ -45,6 +45,48 @@ struct run_node {
     uint64_t frame;
 };
 
+#ifdef NMO_COW_ENABLED
+/* Set before launching the pool, reset only after all lanes have joined. */
+static bool export_packets;
+
+struct run_node_transfer {
+    uint64_t frame;
+};
+
+void nmo_engine_transfer_begin(nmo_engine_t *engine) {
+    (void)engine;
+}
+
+run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *world,
+                                     uint32_t serial, size_t *bytes,
+                                     nmo_engine_transfer_status_t *status) {
+    (void)store;
+    (void)serial;
+    *status = NMO_ENGINE_TRANSFER_REGION_SIZE;
+    if (!export_packets)
+        return NULL;
+    run_node_transfer_t *packet = malloc(sizeof(*packet));
+    if (packet) {
+        packet->frame = world->engine->frame;
+        *bytes = sizeof(*packet);
+        *status = NMO_ENGINE_TRANSFER_OK;
+    }
+    return packet;
+}
+
+bool run_node_import(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
+                     const run_node_transfer_t *packet) {
+    if (!store->root || serial != store->root->serial)
+        return false;
+    world->engine->frame = packet->frame;
+    return true;
+}
+
+void run_node_transfer_free(run_node_transfer_t *packet) {
+    free(packet);
+}
+#endif
+
 uint64_t nmo_engine_frame(const nmo_engine_t *engine) {
     return engine->frame;
 }
@@ -415,6 +457,49 @@ TEST(run_scheduler, bodies_false_omits_wire_bodies_while_keeping_replay_proof) {
     free(output);
 }
 
+#ifdef NMO_COW_ENABLED
+TEST(run_scheduler, distinguish_packet_import_from_deep_replay_in_backlog) {
+    static const char *const script[] = {
+        "{\"id\":1,\"op\":\"root\"}",
+        "{\"id\":2,\"op\":\"advance\",\"worker\":1,\"node\":1,\"commands\":[\"step 2000 0\"]}",
+        "{\"id\":3,\"op\":\"submit_batch\",\"items\":["
+        "{\"action\":\"probe\",\"worker\":0,\"node\":2,\"commands\":[\"step 1 0\"]},"
+        "{\"action\":\"probe\",\"worker\":1,\"node\":1,\"commands\":[\"step 300 0\"]},"
+        "{\"action\":\"probe\",\"node\":1,\"commands\":[\"step 1 0\"]}]}",
+        "{\"id\":4,\"op\":\"wait\",\"job\":1}",
+        "{\"id\":5,\"op\":\"wait\",\"job\":2}",
+        "{\"id\":6,\"op\":\"wait\",\"job\":3}",
+        "{\"id\":7,\"op\":\"close\"}",
+    };
+    for (unsigned packets = 0; packets < 2; ++packets) {
+        char *output = NULL;
+        export_packets = packets != 0;
+        bool ok = run_script_and_capture(2u, 4u, script, sizeof(script) / sizeof(script[0]),
+                                         "test_run_scheduler_import.jsonl", &output);
+        export_packets = false;
+        ASSERT_TRUE(ok);
+        yyjson_doc *batch = find_reply_by_id(output, 3);
+        ASSERT_NOT_NULL(batch);
+        yyjson_val *jobs = yyjson_obj_get(yyjson_doc_get_root(batch), "jobs");
+        ASSERT_EQ(3u, yyjson_arr_size(jobs));
+        yyjson_val *worker = yyjson_obj_get(yyjson_arr_get(jobs, 2), "worker");
+        ASSERT_TRUE(yyjson_is_uint(worker));
+        ASSERT_EQ(packets ? 0u : 1u, yyjson_get_uint(worker));
+        yyjson_doc_free(batch);
+        const unsigned frames[] = {2001, 300, 1};
+        for (unsigned i = 0; i < 3; ++i) {
+            yyjson_doc *doc = find_reply_by_id(output, 4u + i);
+            ASSERT_NOT_NULL(doc);
+            yyjson_val *root = yyjson_doc_get_root(doc);
+            ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(root, "ok")));
+            ASSERT_EQ(frames[i], yyjson_get_uint(yyjson_obj_get(yyjson_obj_get(root, "state"), "frame")));
+            yyjson_doc_free(doc);
+        }
+        free(output);
+    }
+}
+#endif
+
 TEST(run_scheduler, balance_resident_parents_without_serializing_one_parent) {
     static const char *const script[] = {
         "{\"id\":1,\"op\":\"root\"}",
@@ -497,6 +582,9 @@ TEST(run_scheduler, reserve_single_replica_before_placing_flexible_advances) {
 }
 
 TEST_MAIN_BEGIN()
+#ifdef NMO_COW_ENABLED
+    REGISTER_TEST(run_scheduler, distinguish_packet_import_from_deep_replay_in_backlog);
+#endif
     REGISTER_TEST(run_scheduler, prepared_root_keeps_original_branch_and_survives_rebase);
     REGISTER_TEST(run_scheduler, reserve_single_replica_before_placing_flexible_advances);
     REGISTER_TEST(run_scheduler, balance_resident_parents_without_serializing_one_parent);
