@@ -242,8 +242,8 @@ TEST(chunk_api, string_and_buffer_error_paths_are_atomic) {
     const uint32_t two_words[] = {8u, 0xAABBCCDDu, 0x11223344u};
     c = make_read_chunk(g_arena, two_words, ARR_LEN(two_words));
     ASSERT_NOT_NULL(c);
-    uint8_t small[4];
-    ASSERT_EQ(0u, nmo_chunk_read_and_fill_buffer(c, small, sizeof(small)));
+    uint8_t short_buffer[4];
+    ASSERT_EQ(0u, nmo_chunk_read_and_fill_buffer(c, short_buffer, sizeof(short_buffer)));
     ASSERT_EQ(0u, nmo_chunk_get_position(c));
 
     /* NULL data with nonzero size and SIZE_MAX overflow rejected atomically */
