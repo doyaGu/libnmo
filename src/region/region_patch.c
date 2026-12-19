@@ -131,8 +131,8 @@ static inline size_t first_candidate_line(const unsigned char *a, const unsigned
 }
 
 #ifdef NMO_PATCH_NEON
-/* Directory captures only need the bitmap. Reduce four lines together
- * without branching on or copying the contents of individual lines. */
+/* Reduce four lines together, starting after known clean groups,
+ * then gather payloads in bitmap order for restorable patches. */
 static inline uint32x4_t line_diff(const unsigned char *a, const unsigned char *b) {
     uint8x16_t d0 = veorq_u8(vld1q_u8(a), vld1q_u8(b));
     uint8x16_t d1 = veorq_u8(vld1q_u8(a + 16), vld1q_u8(b + 16));
@@ -141,10 +141,13 @@ static inline uint32x4_t line_diff(const unsigned char *a, const unsigned char *
     return vreinterpretq_u32_u8(vorrq_u8(vorrq_u8(d0, d1), vorrq_u8(d2, d3)));
 }
 
-static inline uint64_t directory_lines(const unsigned char *a, const unsigned char *b) {
+static inline uint64_t directory_lines(const unsigned char *a, const unsigned char *b,
+                                       size_t first) {
+    a += first * LINE;
+    b += first * LINE;
     const uint32x4_t bits = {1, 2, 4, 8};
     uint64_t lines = 0;
-    for (size_t i = 0; i < TILE / LINE; i += 4, a += 4 * LINE, b += 4 * LINE) {
+    for (size_t i = first; i < TILE / LINE; i += 4, a += 4 * LINE, b += 4 * LINE) {
         uint32x4_t lo = vpmaxq_u32(line_diff(a, b), line_diff(a + LINE, b + LINE));
         uint32x4_t hi = vpmaxq_u32(line_diff(a + 2 * LINE, b + 2 * LINE),
                                    line_diff(a + 3 * LINE, b + 3 * LINE));
@@ -469,7 +472,7 @@ bool nmo_region_patch_encode_reusing(nmo_region_patch_t *patch, const unsigned c
         bool full_shared = pos + TILE <= base_size && n == TILE;
 #ifdef NMO_PATCH_NEON
         if (full_shared && policy == NMO_PATCH_DIRECTORY) {
-            uint64_t lines = directory_lines(base + pos, target + pos);
+            uint64_t lines = directory_lines(base + pos, target + pos, 0);
             if (lines && !push_tile(&tiles, &tile_count, &tile_cap, stack_tiles, pos / TILE, lines))
                 goto done;
             pos += TILE;
@@ -484,37 +487,25 @@ bool nmo_region_patch_encode_reusing(nmo_region_patch_t *patch, const unsigned c
             unsigned char *dst = directory ? NULL : raw_buf->data + used;
             uint64_t lines = 0;
             if (full_shared) {
+#ifdef NMO_PATCH_NEON
+                lines = directory_lines(base + pos, target + pos, first);
+                for (uint64_t bits = lines; bits; bits &= bits - 1u) {
+                    size_t line = nmo_patch_line_index(bits);
+                    memcpy(dst, target + pos + line * LINE, LINE);
+                    dst += LINE;
+                }
+#else
                 const unsigned char *b = base + pos + first * LINE;
                 const unsigned char *t = target + pos + first * LINE;
                 for (size_t line = first; line < TILE / LINE; ++line, b += LINE, t += LINE) {
-#ifdef NMO_PATCH_NEON
-                    uint8x16_t t0 = vld1q_u8(t);
-                    uint8x16_t t1 = vld1q_u8(t + 16);
-                    uint8x16_t t2 = vld1q_u8(t + 32);
-                    uint8x16_t t3 = vld1q_u8(t + 48);
-                    uint8x16_t d0 = veorq_u8(vld1q_u8(b), t0);
-                    uint8x16_t d1 = veorq_u8(vld1q_u8(b + 16), t1);
-                    uint8x16_t d2 = veorq_u8(vld1q_u8(b + 32), t2);
-                    uint8x16_t d3 = veorq_u8(vld1q_u8(b + 48), t3);
-                    uint8x16_t diff = vorrq_u8(vorrq_u8(d0, d1), vorrq_u8(d2, d3));
-                    const bool changed = vmaxvq_u32(vreinterpretq_u32_u8(diff)) != 0;
-                    lines |= (uint64_t)changed << line;
-                    if (!directory && changed) {
-                        vst1q_u8(dst, t0);
-                        vst1q_u8(dst + 16, t1);
-                        vst1q_u8(dst + 32, t2);
-                        vst1q_u8(dst + 48, t3);
-                        dst += LINE;
-                    }
-#else
                     if (memcmp(b, t, LINE)) {
                         lines |= UINT64_C(1) << line;
                         if (directory) continue;
                         memcpy(dst, t, LINE);
                         dst += LINE;
                     }
-#endif
                 }
+#endif
             } else {
                 for (size_t off = 0; off < n; off += LINE) {
                     size_t length = span_at(n, off, LINE);
