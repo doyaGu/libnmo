@@ -215,6 +215,27 @@ TEST(graph_snapshot, large_transfer_survives_dictionary_replacement)
             int value = i == 129 ? j + 3 : (i % 61 + 1) * (j == 2 ? 0x01010101 : 1);
             ASSERT_EQ(value, words[i]);
         }
+        if (j == 1) {
+            /* Forward the imported lanes after releasing the parent packet.
+             * One changed lane shares a page with the previous residual. */
+            nmo_engine_transfer_begin(e);
+            words[256] ^= 0x1234;
+            nmo_engine_checkpoint_stats_t stats;
+            size_t bytes = 0;
+            nmo_engine_transfer_t *child =
+                nmo_engine_transfer_publish(e, root, 23, NULL, &bytes, NULL, &stats, NULL);
+            ASSERT_NOT_NULL(child);
+            for (int pass = 0; pass < 2; ++pass) {
+                ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+                ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 23, child));
+                for (int i = 0; i < WORDS; ++i) {
+                    int value = i == 129 ? 4 : i % 61 + 1;
+                    ASSERT_EQ(i == 256 ? value ^ 0x1234 : value, words[i]);
+                }
+                words[WORDS - 1] = -1;
+            }
+            nmo_engine_transfer_release(child);
+        }
         ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
     }
     ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));

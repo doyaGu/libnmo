@@ -59,6 +59,8 @@ typedef struct field_view {
 } field_view_t;
 typedef struct field_dictionary {
     field_view_t *views[FIELD_VIEWS];
+    /* Weak lookup into views. Slots never move. Recheck group and pin. */
+    field_view_t *imported[FIELD_CACHE];
     field_anchor_t *pages[FIELD_CACHE];
 } field_dictionary_t;
 
@@ -111,16 +113,33 @@ static bool fields_group(nmo_engine_transfer_t *t, field_dictionary_t *dict, siz
                          const nmo_region_field_t *fields, unsigned char **next, size_t *cost)
 {
     uint32_t group = t->records[start].ordinal / FIELD_GROUP;
+    /* Forward a foreign immutable page directly when the new branch kept
+     * these lanes intact. A layout match alone never proves byte equality. */
+    field_view_t *view = dict->imported[group % FIELD_CACHE];
+    if (view && view->anchor && view->anchor->group == group) {
+        size_t i = start;
+        while (i < end) {
+            size_t at = (t->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES;
+            if (memcmp(fields[i].data, view->bytes + at, FIELD_BYTES)) break;
+            ++i;
+        }
+        if (i == end && fields_pin(view->anchor)) {
+            t->anchors[t->anchor_count++] = view->anchor;
+            for (i = start; i < end; ++i) t->records[i].direct = 1;
+            return true;
+        }
+    }
     field_anchor_t **slot = &dict->pages[group % FIELD_CACHE];
     field_anchor_t *a = *slot;
-    unsigned char page[FIELD_BLOCK];
+    unsigned char scratch[FIELD_BLOCK];
+    const unsigned char *page = view && view->anchor == a ? view->bytes : scratch;
     bool same[FIELD_GROUP] = {false};
-    bool match = a && a->group == group && fields_decode(a, page);
+    bool match = a && a->group == group && (page != scratch || fields_decode(a, scratch));
     if (match) {
         /* Refresh when at least a quarter of the bytes differ. */
         size_t diff = 0;
         for (size_t i = start; i < end; ++i) {
-            unsigned char *b = page + (t->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES;
+            const unsigned char *b = page + (t->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES;
             const unsigned char *src = fields[i].data;
             if (!memcmp(src, b, FIELD_BYTES)) {
                 same[i - start] = true;
@@ -131,12 +150,12 @@ static bool fields_group(nmo_engine_transfer_t *t, field_dictionary_t *dict, siz
         match = diff < (end - start) * 128;
     }
     if (!match) {
-        memset(page, 0, sizeof(page));
+        memset(scratch, 0, sizeof(scratch));
         for (size_t i = start; i < end; ++i)
-            memcpy(page + (t->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES,
+            memcpy(scratch + (t->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES,
                    fields[i].data, FIELD_BYTES);
         char compressed[LZ4_COMPRESSBOUND(FIELD_BLOCK)];
-        int n = LZ4_compress_default((const char *)page, compressed, FIELD_BLOCK, sizeof(compressed));
+        int n = LZ4_compress_default((const char *)scratch, compressed, FIELD_BLOCK, sizeof(compressed));
         if (!n) return false;
         nmo_allocator_t heap = nmo_allocator_default();
         a = nmo_alloc(&heap, sizeof(*a) + (size_t)n, _Alignof(field_anchor_t));
@@ -315,6 +334,7 @@ static bool fields_stage(const nmo_engine_checkpoint_t *root, nmo_engine_transfe
                 view->anchor = a;
             }
         }
+        if (view) root->dictionary->imported[a->group % FIELD_CACHE] = view;
         for (; i < end; ++i) {
             unsigned char *b = page + (v->records[i].ordinal % FIELD_GROUP) * FIELD_BYTES;
             if (!v->records[i].direct) {
