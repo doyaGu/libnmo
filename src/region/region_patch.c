@@ -221,10 +221,12 @@ static bool store_lines(nmo_region_patch_t *patch, nmo_region_patch_encoding_t e
 static int compress_lines(const unsigned char *raw, int size, nmo_patch_policy_t policy,
                           unsigned char *dst, int bound) {
 #ifdef NMO_COMPACT_CHECKPOINTS
-    /* Use a modest skip step on large compact deltas. More aggressive
-     * skipping trades too many bytes for a shorter first pass. */
-    if (policy == NMO_PATCH_PREFER_WORDS && size > FAST_STORAGE_ALLOWANCE)
-        return LZ4_compress_fast((const char *)raw, (char *)dst, size, bound, 5);
+    /* Keep the denser search while word packing can still compete.
+     * Above its input limit the entire delta goes through LZ4. */
+    if (policy == NMO_PATCH_PREFER_WORDS && size > FAST_STORAGE_ALLOWANCE) {
+        int acceleration = size > WORD_INPUT_LIMIT ? FAST_ENGINE_ACCELERATION : 5;
+        return LZ4_compress_fast((const char *)raw, (char *)dst, size, bound, acceleration);
+    }
 #endif
     if (policy != NMO_PATCH_COMPACT) {
         /* Allow a larger first pass only when it saves at least two thirds

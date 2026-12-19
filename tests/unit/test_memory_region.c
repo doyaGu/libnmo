@@ -237,6 +237,8 @@ TEST(memory_region, large_physics_patch_retries_compression_without_losing_lines
 
 TEST(memory_region, large_engine_patch_retries_compression_without_losing_lines) {
     check_large_patch(NMO_PATCH_PREFER_WORDS, 256 * 1024, 256 * 1024);
+    /* A partial line just beyond the word packing limit uses only LZ4. */
+    check_large_patch(NMO_PATCH_PREFER_WORDS, 256 * 1024 + 17, 256 * 1024);
     check_large_patch(NMO_PATCH_PREFER_WORDS, 512 * 1024, 256 * 1024);
     check_large_patch(NMO_PATCH_PREFER_WORDS, 960 * 1024, 320 * 1024);
 }
