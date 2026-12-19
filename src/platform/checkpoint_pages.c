@@ -38,6 +38,7 @@ typedef struct page_band {
     mach_vm_address_t shadow;
     mach_port_t entry, left[INDEX_PORTS];
     size_t private_pages;
+    size_t deferred_page_size;
     bool indexed;
     uint16_t dirty[ROOT_BAND_PAGES];
 } page_band_t;
@@ -133,18 +134,21 @@ static bool map_hot_range(unsigned char *live, const unsigned char *packed, size
                          VM_INHERIT_COPY) == KERN_SUCCESS;
 }
 
+static bool index_left(page_band_t *b, size_t index, size_t first, size_t left, size_t page) {
+    memory_object_size_t length = left * page;
+    assert(index < INDEX_PORTS);
+    return mach_make_memory_entry_64(mach_task_self(), &length, first * page, VM_PROT_READ,
+                                     &b->left[index], b->entry) == KERN_SUCCESS &&
+           length == left * page;
+}
+
 static bool index_range(page_band_t *b, size_t index, size_t first, size_t pages,
                         size_t page, size_t leaf) {
     if (pages <= leaf)
         return true;
     size_t left = pages / 2;
-    memory_object_size_t length = left * page;
-    assert(index < INDEX_PORTS);
-    if (mach_make_memory_entry_64(mach_task_self(), &length, first * page, VM_PROT_READ,
-                                  &b->left[index], b->entry) != KERN_SUCCESS ||
-        length != left * page)
-        return false;
-    return index_range(b, index * 2, first, left, page, leaf) &&
+    return index_left(b, index, first, left, page) &&
+           index_range(b, index * 2, first, left, page, leaf) &&
            index_range(b, index * 2 + 1, first + left, pages - left, page, leaf);
 }
 
@@ -164,7 +168,12 @@ static bool install_band(nmo_page_overlay_t *o, unsigned char *live, size_t inde
             KERN_SUCCESS ||
         length != size)
         return false;
-    if (!index_range(b, 1, 0, size / o->page, o->page, o->probing ? 1 : LEAF_PAGES))
+    /* Parallel roots share the task's Mach port table. Create subrange
+     * entries only on paths that actually split a partially dirty range.
+     * Keep the full index for single-world first-rollback latency. */
+    if (o->probing && !use_parallel_dispatch(o))
+        b->deferred_page_size = o->page;
+    else if (!index_range(b, 1, 0, size / o->page, o->page, o->probing ? 1 : LEAF_PAGES))
         return false;
     address = (uintptr_t)(live + offset);
     if (mach_vm_map(task, &address, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, b->entry, 0,
@@ -207,6 +216,9 @@ static bool visit_private_ranges(page_band_t *b, size_t index, size_t first, siz
         return true;
     }
     size_t left = pages / 2, count;
+    if (b->deferred_page_size && !b->left[index] &&
+        !index_left(b, index, first, left, b->deferred_page_size))
+        return false;
     return shadow_count(b->left[index], left, &count) && count <= private_pages &&
            private_pages - count <= pages - left &&
            visit_private_ranges(b, index * 2, first, left, count, leaf_pages, visit, context) &&

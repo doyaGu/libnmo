@@ -602,6 +602,58 @@ TEST(memory_region, sparse_capture_keeps_writes_across_bands_and_repeated_rollba
     free(expected);
 }
 
+TEST(memory_region, busy_roots_discover_late_writes_after_other_roots_retire) {
+    enum { WORLDS = 4 };
+    const size_t page = nmo_platform_page_size();
+    const size_t size = 273 * page + 19;
+    nmo_memory_region_t *regions[WORLDS];
+    nmo_region_image_t *roots[WORLDS];
+    unsigned char *data[WORLDS];
+    for (size_t i = 0; i < WORLDS; ++i) {
+        regions[i] = nmo_memory_region_create(size + 4 * page);
+        ASSERT_NOT_NULL(regions[i]);
+        data[i] = nmo_alloc(nmo_memory_region_get_allocator(regions[i]), size, page);
+        ASSERT_NOT_NULL(data[i]);
+        memset(data[i], (int)i, size);
+        roots[i] = nmo_region_image_create(regions[i]);
+        ASSERT_NOT_NULL(roots[i]);
+        nmo_region_image_track_root(roots[i]);
+    }
+
+    /* The last root starts under contention. Its existing bands must
+     * keep working when retiring siblings enables helper lanes again. */
+    size_t last = WORLDS - 1;
+    unsigned char *live = data[last];
+    nmo_memory_region_t *r = regions[last];
+    nmo_region_image_t *root = roots[last];
+    live[page] = 44;
+    live[263 * page] = 55;
+    nmo_region_image_t *child = nmo_memory_region_capture_relative(r, root);
+    ASSERT_NOT_NULL(child);
+    for (size_t i = 0; i < last; ++i) {
+        data[i][(i + 1) * page] = 77;
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(regions[i], roots[i]));
+        ASSERT_TRUE(nmo_region_image_matches(regions[i], roots[i]));
+        nmo_region_image_destroy(roots[i]);
+        nmo_memory_region_destroy(regions[i]);
+    }
+    live[127 * page] = 88;
+    live[258 * page] = 99;
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(r, root));
+    ASSERT_TRUE(nmo_region_image_matches(r, root));
+    live[255 * page] = 22;
+    live[size - 1] = 33;
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(r, child));
+    ASSERT_TRUE(nmo_region_image_matches(r, child));
+    ASSERT_EQ(44, live[page]);
+    ASSERT_EQ(55, live[263 * page]);
+    ASSERT_EQ(last, live[255 * page]);
+    ASSERT_EQ(last, live[size - 1]);
+    nmo_region_image_destroy(child);
+    nmo_region_image_destroy(root);
+    nmo_memory_region_destroy(r);
+}
+
 TEST(memory_region, root_probes_learn_late_writes_before_first_child) {
     const size_t page = nmo_platform_page_size();
     /* Exercise both the untracked small image and several partial index bands. */
@@ -841,6 +893,7 @@ REGISTER_TEST(memory_region, derived_layout_includes_clean_parent_pages_and_new_
 #endif
 REGISTER_TEST(memory_region, large_blocks_start_on_a_patch_line);
 REGISTER_TEST(memory_region, restores_allocations_and_free_list);
+REGISTER_TEST(memory_region, busy_roots_discover_late_writes_after_other_roots_retire);
 REGISTER_TEST(memory_region, root_probes_learn_late_writes_before_first_child);
 REGISTER_TEST(memory_region, first_child_and_sparse_dirty_groups_restore_every_byte);
 REGISTER_TEST(memory_region, tracking_a_small_root_releases_the_previous_overlay);
