@@ -50,6 +50,16 @@ static void decode_spring(nmo_engine_block_t *b, void *result)
     read_spring(b, &tick->settings);
 }
 
+/* The block stores the scaled force before combining spring response and
+   momentum. The intermediate displacement stays in register precision. */
+static float advance_dynamic_position(float position, float distance, float offset,
+                                      float force, float delta, float damping)
+{
+    const double response = ((double)distance - offset) * force;
+    const double momentum = (double)delta * damping;
+    return (float)((response + momentum) + position);
+}
+
 /*
  * TT Set Dynamic Position: each frame the target follows the object like a
  * spring (Force, Damping and Offset per axis, in the coordinate system's
@@ -102,7 +112,7 @@ int tt_toolbox_set_dynamic_position(nmo_engine_block_t *b)
     nmo_vector_t offset_to = {object_position.x - target_position.x,
                               object_position.y - target_position.y,
                               object_position.z - target_position.z};
-    const float factor = nmo_engine_block_delta_time(b) * 0.001f;
+    const double factor = (double)nmo_engine_block_delta_time(b) * 0.001f;
     /* The previous position can alias a spring input. Revalidate the
        dependency set after writing it, even on a resumed tick. Computed
        sources always use the original order and are never read twice. */
@@ -111,13 +121,17 @@ int tt_toolbox_set_dynamic_position(nmo_engine_block_t *b)
         nmo_engine_block_decode_parameters(b, pins, 0, read_spring, &tick.settings, sizeof(tick.settings));
     }
     const float *axes = tick.settings.axes;
-    const float force[3] = {axes[0] * factor, axes[1] * factor, axes[2] * factor};
+    const float force[3] = {(float)(axes[0] * factor), (float)(axes[1] * factor),
+                            (float)(axes[2] * factor)};
     const float *damping = axes + 3;
     const float *offset = axes + 6;
     float max_distance = tick.settings.max_distance;
-    target_position.x += (offset_to.x - offset[0]) * force[0] + delta.x * damping[0];
-    target_position.y += (offset_to.y - offset[1]) * force[1] + delta.y * damping[1];
-    target_position.z += (offset_to.z - offset[2]) * force[2] + delta.z * damping[2];
+    target_position.x = advance_dynamic_position(target_position.x, offset_to.x, offset[0],
+                                                 force[0], delta.x, damping[0]);
+    target_position.y = advance_dynamic_position(target_position.y, offset_to.y, offset[1],
+                                                 force[1], delta.y, damping[1]);
+    target_position.z = advance_dynamic_position(target_position.z, offset_to.z, offset[2],
+                                                 force[2], delta.z, damping[2]);
     object_position.x -= target_position.x;
     object_position.y -= target_position.y;
     object_position.z -= target_position.z;
