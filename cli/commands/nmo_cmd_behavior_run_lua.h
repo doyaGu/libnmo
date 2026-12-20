@@ -25,7 +25,7 @@ float run_lua_delta_ms(const run_lua_t *lua);
 
 /* Load `path` with `args` as its arg[1]...; NULL (message printed) on failure. */
 run_lua_t *run_lua_open(const char *path, const char *const *args, size_t arg_count,
-                        nmo_engine_t *engine, struct nmo_physics_ivp *physics);
+                        nmo_engine_t *engine, struct nmo_physics_ivp *physics, bool pool);
 
 /* After frame `frame`: on_frame(run). False when the script failed or stopped the run. */
 bool run_lua_frame(run_lua_t *lua, uint32_t frame);

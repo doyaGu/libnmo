@@ -450,8 +450,27 @@ static bool run_lua_call(run_lua_t *lua, const char *name)
     return true;
 }
 
+/* The scheduler owns stdout. Emit each worker's print call as one line. */
+static int run_lua_print(lua_State *L)
+{
+    int count = lua_gettop(L);
+    luaL_Buffer line;
+    luaL_buffinit(L, &line);
+    for (int i = 1; i <= count; ++i) {
+        if (i > 1) luaL_addchar(&line, '\t');
+        luaL_tolstring(L, i, NULL);
+        luaL_addvalue(&line);
+    }
+    luaL_addchar(&line, '\n');
+    luaL_pushresult(&line);
+    size_t length;
+    const char *text = lua_tolstring(L, -1, &length);
+    fwrite(text, 1, length, stderr);
+    return 0;
+}
+
 run_lua_t *run_lua_open(const char *path, const char *const *args, size_t arg_count,
-                        nmo_engine_t *engine, struct nmo_physics_ivp *physics)
+                        nmo_engine_t *engine, struct nmo_physics_ivp *physics, bool pool)
 {
     run_lua_t *lua = calloc(1, sizeof(*lua));
     if (lua == NULL) {
@@ -460,6 +479,11 @@ run_lua_t *run_lua_open(const char *path, const char *const *args, size_t arg_co
     lua->engine = engine;
     lua->physics = physics;
     lua->runtime = nmo_lua_runtime_create();
+    if (pool && lua->runtime) {
+        lua_State *L = nmo_lua_runtime_state(lua->runtime);
+        lua_pushcfunction(L, run_lua_print);
+        lua_setglobal(L, "print");
+    }
     if (lua->runtime == NULL ||
         nmo_lua_runtime_execute_file(lua->runtime, path, args, arg_count) != NMO_OK) {
         const char *message = nmo_last_error_message();

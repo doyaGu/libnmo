@@ -332,6 +332,63 @@ TEST(cli_behavior_run, steering_respects_holds_waits_and_stalls)
 }
 
 #ifdef NMO_HAS_CHECKPOINT_PROBE
+TEST(cli_behavior_run, pool_replays_script_before_the_root_on_each_worker)
+{
+    const char *scene = NMO_TEST_SCRATCH_FILE("cli_pool_script.cmo");
+    const char *script = NMO_TEST_SCRATCH_FILE("cli_pool_script.lua");
+    const char *requests = NMO_TEST_SCRATCH_FILE("cli_pool_script.in");
+    nmo_object_id_t behavior = 0;
+    write_run_fixture(scene, RUN_OK, &behavior);
+    write_text_file(script,
+                    "local seen = 0\n"
+                    "function on_start(run)\n"
+                    "    run:watch('execute', 'After', function() seen = seen + 1 end)\n"
+                    "    run:set_delta(8)\n"
+                    "end\n"
+                    "function on_frame(run)\n"
+                    "    if run.frame == 0 then run:set_delta(12) else run:stop() end\n"
+                    "end\n"
+                    "function on_end(run)\n"
+                    "    assert(seen == 1 and run.time == 20)\n"
+                    "    print('ready', run.frame)\n"
+                    "end\n");
+    write_text_file(requests,
+        "{\"id\":1,\"op\":\"root\"}\n"
+        "{\"id\":2,\"op\":\"advance\",\"node\":1,\"worker\":0,\"commands\":[\"step 3 0\"]}\n"
+        "{\"id\":3,\"op\":\"restore\",\"node\":2,\"worker\":3}\n"
+        "{\"id\":4,\"op\":\"probe\",\"node\":2,\"worker\":2,\"commands\":[\"step 2 0\"]}\n"
+        "{\"id\":5,\"op\":\"restore\",\"node\":1,\"worker\":1}\n"
+        "{\"id\":6,\"op\":\"close\"}\n");
+    char args[2048];
+    snprintf(args, sizeof(args), "behavior run --control --pool 4 --observe Owner --start all "
+             "--frames 10 --lua \"%s\" \"%s\" < \"%s\"", script, scene, requests);
+    run_result_t result = run_cli_stdout(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    const unsigned frames[] = {2, 5, 5, 7, 2};
+    unsigned replies = 0;
+    for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
+        yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *out = yyjson_doc_get_root(doc);
+        ASSERT_EQ(replies + 1, yyjson_get_uint(yyjson_obj_get(out, "id")));
+        ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(out, "ok")));
+        if (replies < sizeof(frames) / sizeof(frames[0])) {
+            yyjson_val *state = yyjson_obj_get(out, "state");
+            ASSERT_EQ(frames[replies], yyjson_get_uint(yyjson_obj_get(state, "frame")));
+        }
+        ++replies;
+        yyjson_doc_free(doc);
+    }
+    ASSERT_EQ(6u, replies);
+    write_text_file(script, "function on_end() error('initialization failed') end\n");
+    result = run_cli_stdout(args);
+    ASSERT_TRUE(result.exit_code > 0);
+    ASSERT_STR_EQ("", result.output);
+    remove(requests);
+    remove(script);
+    remove(scene);
+}
+
 TEST(cli_behavior_run, steering_probe_restores_parent_before_advance)
 {
     const unsigned frames[] = {1, 1, 9, 1, 6, 4};
@@ -1193,6 +1250,7 @@ TEST(cli_behavior_run, save_exports_post_run_state_subset_deps_and_validates_fla
 TEST_MAIN_BEGIN()
 REGISTER_TEST(cli_behavior_run, steering_respects_holds_waits_and_stalls);
 #ifdef NMO_HAS_CHECKPOINT_PROBE
+REGISTER_TEST(cli_behavior_run, pool_replays_script_before_the_root_on_each_worker);
 REGISTER_TEST(cli_behavior_run, steering_probe_restores_parent_before_advance);
 register_cli_behavior_checkpoint_tests();
 REGISTER_TEST(cli_behavior_run, probes_load_their_own_copy_and_leave_the_parent_file_absent);

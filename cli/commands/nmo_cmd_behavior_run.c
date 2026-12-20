@@ -2580,9 +2580,12 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
 #ifdef NMO_HAS_PHYSICS_IVP
         provider = physics;
 #endif
-        lua = run_lua_open(args->lua, args->lua_args, args->lua_arg_count, engine, provider);
+        lua = run_lua_open(args->lua, args->lua_args, args->lua_arg_count, engine, provider, args->pool != 0);
         state.lua = lua;
-        if (lua == NULL) {
+        if (lua != NULL) {
+            /* The compact observer omits activation, execution and receipt. */
+            nmo_engine_set_trace(engine, run_trace, &state);
+        } else {
             status = NMO_ERR_INVALID_ARGUMENT;
         }
     }
@@ -2590,26 +2593,13 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
     run_control_t control = {0};
     const run_frame_inputs_t inputs = {.messages = messages, .message_count = message_count,
                                        .keys = keys, .key_count = key_count};
-#ifdef NMO_HAS_CHECKPOINT_PROBE
-    if (args->pool && status == NMO_OK) {
-        float camera[16];
-        run_pool_context_t context = {&state, &inputs};
-        run_pool_worker_t worker = {
-            .store = &state.nodes,
-            .world = {engine, &files, &control, &steer, &state.progress, camera,
-                      nmo_engine_camera_view(engine, camera) == NMO_OK},
-            .context = &context, .command = run_pool_command, .snapshot = run_pool_snapshot,
-            .lookahead = run_pool_lookahead, .digest = run_pool_digest
-        };
-        if (!state.ok || !(lane ? run_pool_lane_serve(lane, &worker) : run_pool_serve(&worker)))
-            status = NMO_ERR_INTERNAL;
-    }
-#endif
-    for (uint32_t f = 0;
-         !args->pool && status == NMO_OK &&
-         (args->control || f < args->frames || (args->window && !args->frames_given));
-         f++) {
-        if (args->control && control.remaining == 0) {
+    /* A pool runs the script independently in each world before capturing its
+       root. Only the control stream can drive a world after that point. */
+    const bool interactive = args->control && !args->pool;
+    const uint32_t frames = args->pool && !lua ? 0 : args->frames;
+    for (uint32_t f = 0; status == NMO_OK &&
+         (interactive || f < frames || (args->window && !args->frames_given)); f++) {
+        if (interactive && control.remaining == 0) {
             control.remaining = run_control_request(engine, args, &state, &control, &steer, &inputs);
 #ifdef NMO_HAS_CHECKPOINT_PROBE
             if (state.nodes.root) f = (uint32_t)nmo_engine_frame(engine);
@@ -2631,7 +2621,7 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
         if (window != NULL && !run_window_poll(window)) {
             break;
         }
-        run_apply_frame_inputs(engine, &inputs, args->control ? &control : NULL, &steer, f, steer_log);
+        run_apply_frame_inputs(engine, &inputs, interactive ? &control : NULL, &steer, f, steer_log);
         run_gameplay_t before = state.progress.gameplay;
         /* An explicit script delta drives simulation independently of presentation. */
         float script_delta = run_lua_delta_ms(lua);
@@ -2642,7 +2632,7 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
         /* A command ends at the native terminal event, before automatic respawn
          * can hide the failed attempt from an interactive authoring client, and
          * where its steering was to take the object. */
-        if (args->control) {
+        if (interactive) {
             run_control_end_frame(engine, &control, &steer, &before, &state.progress.gameplay);
         } else if (steer.route.points != NULL && state.progress.gameplay.finished &&
                    steer.route.last > f) {
@@ -2695,8 +2685,23 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
         }
         state.lua = NULL;
         run_lua_close(lua);
-        lua = NULL;
+        if (args->pool) run_install_trace(engine, &state);
     }
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+    if (args->pool && status == NMO_OK && exit_code == NMO_CLI_EXIT_SUCCESS) {
+        float camera[16];
+        run_pool_context_t context = {&state, &inputs};
+        run_pool_worker_t worker = {
+            .store = &state.nodes,
+            .world = {engine, &files, &control, &steer, &state.progress, camera,
+                      nmo_engine_camera_view(engine, camera) == NMO_OK},
+            .context = &context, .command = run_pool_command, .snapshot = run_pool_snapshot,
+            .lookahead = run_pool_lookahead, .digest = run_pool_digest
+        };
+        if (!state.ok || !(lane ? run_pool_lane_serve(lane, &worker) : run_pool_serve(&worker)))
+            status = NMO_ERR_INTERNAL;
+    }
+#endif
     free(keys);
     run_free_route(&steer.route);
     free(steer.ids);
@@ -2880,7 +2885,8 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
          "held) to a Lua file, by block path, for Model:annotate()"},
         {"--lua", NULL, NMO_OPT_STRING,
          "A Lua script whose on_frame(run) runs after each frame and on_end(run) after the last; "
-         "an error in it fails the run (exit 3). Its arguments follow --"},
+         "an error in it fails the run (exit 3). Its arguments follow --. With --pool each worker "
+         "runs the script for up to --frames frames before serving requests; print goes to stderr"},
         {"--path", NULL, NMO_OPT_STRING,
          "Folder of the files the document loads, before its own folder"},
         {"--write", NULL, NMO_OPT_STRING,
@@ -3093,8 +3099,12 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
 #else
         if (out->pool < 1 || out->pool > 32 || !out->control ||
             (physics && strcmp(physics, "ivp-region")) || out->window || out->shots || out->headless ||
-            out->lua || out->record_uses || out->steer_log || out->physics_log) {
-            fprintf(stderr, "Error: use --control --pool 1..32 with ivp-region and without external frame callbacks or logs\n");
+            out->record_uses || out->steer_log || out->physics_log) {
+            fprintf(stderr, "Error: use --control --pool 1..32 with ivp-region and without external logs\n");
+            return false;
+        }
+        if (out->lua && !out->frames_given) {
+            fprintf(stderr, "Error: --lua with --pool needs an explicit --frames limit before the root checkpoint\n");
             return false;
         }
         physics = "ivp-region";
