@@ -305,14 +305,39 @@ static void retire_link_at(nmo_engine_t *engine, int32_t link_idx)
     }
 }
 
-void eng_retire_io_links(nmo_engine_t *engine, int32_t io_index)
+bool nmo_engine_behavior_redirect_link(nmo_engine_t *engine, nmo_object_id_t id,
+                                        nmo_object_id_t destination)
+{
+    if (!engine || !id || !destination) return false;
+    int32_t index = eng_map_get(&engine->link_map, id);
+    int32_t other = eng_map_get(&engine->link_map, destination);
+    if (index < 0 || other < 0) return false;
+    eng_link_t *links = engine->links.data;
+    eng_io_t *ios = engine->ios.data;
+    eng_link_t *link = &links[index];
+    int32_t target = links[other].target;
+    if (target < 0 || links[other].graph != link->graph ||
+        link->target < 0 || link->in_delayed_list) return false;
+    if (link->target == target) return true;
+
+    int32_t *next = &ios[link->target].first_in_link;
+    while (*next >= 0 && *next != index) next = &links[*next].next_in_link;
+    if (*next < 0) return false;
+    *next = link->next_in_link;
+    link->target = target;
+    link->next_in_link = ios[target].first_in_link;
+    ios[target].first_in_link = index;
+    eng_bump_vm_epoch(engine);
+    return true;
+}
+
+static void disconnect_io_links(nmo_engine_t *engine, int32_t io_index)
 {
     eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io_index];
     uint32_t first_link = io->first_link;
     int32_t out_link = io->first_out_link;
     int32_t in_link = io->first_in_link;
     eng_set_io_active(engine, io_index, false);
-    io->node = -1;
     io->first_link = 0u;
     io->link_count = 0u;
     io->first_out_link = -1;
@@ -334,6 +359,28 @@ void eng_retire_io_links(nmo_engine_t *engine, int32_t io_index)
         }
         li = next;
     }
+}
+
+bool nmo_engine_behavior_disconnect(nmo_engine_t *engine, nmo_object_id_t behavior)
+{
+    if (!engine) return false;
+    int32_t index = eng_map_get(&engine->node_map, behavior);
+    if (index < 0) return false;
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index];
+    for (int32_t io = node->first_owned_io; io >= 0; ) {
+        eng_io_t *port = &NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io];
+        if (port->node == index) disconnect_io_links(engine, io);
+        io = port->next_owned_io;
+    }
+    eng_behavior_activate(engine, index, false, false);
+    eng_bump_vm_epoch(engine);
+    return true;
+}
+
+void eng_retire_io_links(nmo_engine_t *engine, int32_t io_index)
+{
+    disconnect_io_links(engine, io_index);
+    NMO_ARRAY_DATA(eng_io_t, &engine->ios)[io_index].node = -1;
 }
 
 void eng_retire_graph_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t class_id)

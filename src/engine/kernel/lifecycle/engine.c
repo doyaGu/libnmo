@@ -433,6 +433,68 @@ static const eng_node_t *eng_find_node(const nmo_engine_t *engine, nmo_object_id
     return index >= 0 ? &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index] : NULL;
 }
 
+nmo_object_id_t nmo_engine_behavior_parent(const nmo_engine_t *engine, nmo_object_id_t behavior)
+{
+    const eng_node_t *node = eng_find_node(engine, behavior);
+    if (!node || node->parent < 0) return 0;
+    return NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node->parent].id;
+}
+
+nmo_object_id_t nmo_engine_behavior_child(const nmo_engine_t *engine, nmo_object_id_t graph,
+                                          const char *name, int32_t inputs, int32_t outputs)
+{
+    const eng_node_t *parent = eng_find_node(engine, graph);
+    if (!parent || !name) return 0;
+    nmo_object_id_t match = 0;
+    const eng_node_t *nodes = engine->nodes.data;
+    const int32_t *indexes = engine->indexes.data;
+    for (uint32_t i = 0; i < parent->child_count; ++i) {
+        int32_t index = indexes[parent->first_child + i];
+        if (index < 0) continue;
+        const eng_node_t *child = &nodes[index];
+        if (inputs >= 0 && child->input_count != (uint32_t)inputs) continue;
+        if (outputs >= 0 && child->output_count != (uint32_t)outputs) continue;
+        const char *actual = nmo_engine_object_name(engine, child->id);
+        if (!actual || strcmp(actual, name) != 0) continue;
+        if (match) return 0;
+        match = child->id;
+    }
+    return match;
+}
+
+nmo_object_id_t nmo_engine_behavior_link(const nmo_engine_t *engine, nmo_object_id_t graph,
+                                         const char *source, const char *target)
+{
+    const eng_node_t *parent = eng_find_node(engine, graph);
+    if (!parent || !target) return 0;
+    const eng_node_t *nodes = engine->nodes.data;
+    const eng_io_t *ports = engine->ios.data;
+    const eng_link_t *links = engine->links.data;
+    for (uint32_t i = 0; i < parent->link_count; ++i) {
+        const eng_link_t *link = &links[parent->first_link + i];
+        if (link->source < 0 || link->target < 0) continue;
+        int32_t src = ports[link->source].node, dst = ports[link->target].node;
+        if (src < 0 || dst < 0) continue;
+        const char *from = nmo_engine_object_name(engine, nodes[src].id);
+        const char *to = nmo_engine_object_name(engine, nodes[dst].id);
+        if (source && (!from || strcmp(from, source) != 0)) continue;
+        if (to && strcmp(to, target) == 0) return link->id;
+    }
+    return 0;
+}
+
+bool nmo_engine_behavior_activate_input(nmo_engine_t *engine, nmo_object_id_t behavior,
+                                        uint32_t input)
+{
+    const eng_node_t *node = eng_find_node(engine, behavior);
+    if (!node || input >= node->input_count) return false;
+    int32_t io = *eng_index(engine, node->first_input + input);
+    if (io < 0) return false;
+    eng_set_io_active(engine, (uint32_t)io, true);
+    eng_behavior_activate(engine, eng_map_get(&engine->node_map, behavior), true, false);
+    return true;
+}
+
 bool nmo_engine_behavior_exists(const nmo_engine_t *engine, nmo_object_id_t behavior)
 {
     return eng_find_node(engine, behavior) != NULL;

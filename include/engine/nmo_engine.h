@@ -343,6 +343,22 @@ NMO_API double nmo_engine_time(const nmo_engine_t *engine);
 NMO_API uint32_t nmo_engine_behavior_flags(const nmo_engine_t *engine, nmo_object_id_t behavior_id);
 /** Check whether the behavior has a runtime node. */
 NMO_API bool nmo_engine_behavior_exists(const nmo_engine_t *engine, nmo_object_id_t behavior);
+/** Return the enclosing graph, or 0 for a root behavior or missing node. */
+NMO_API nmo_object_id_t nmo_engine_behavior_parent(const nmo_engine_t *engine, nmo_object_id_t behavior);
+/** Find one direct child by name and port counts (-1 ignores a count). Ambiguous matches return 0. */
+NMO_API nmo_object_id_t nmo_engine_behavior_child(const nmo_engine_t *engine, nmo_object_id_t graph,
+                                                  const char *name, int32_t inputs, int32_t outputs);
+/** Activate a runtime input and its behavior between frames. */
+NMO_API bool nmo_engine_behavior_activate_input(nmo_engine_t *engine, nmo_object_id_t behavior,
+                                               uint32_t input);
+/** Disconnect the behavior and deactivate it without editing the document. */
+NMO_API bool nmo_engine_behavior_disconnect(nmo_engine_t *engine, nmo_object_id_t behavior);
+/** Find the first direct link between named children. A NULL source matches any source. */
+NMO_API nmo_object_id_t nmo_engine_behavior_link(const nmo_engine_t *engine, nmo_object_id_t graph,
+                                                 const char *source, const char *target);
+/** Point a link at the same input as another link within the same graph. */
+NMO_API bool nmo_engine_behavior_redirect_link(nmo_engine_t *engine, nmo_object_id_t link,
+                                              nmo_object_id_t destination);
 /** Sort active owners by decreasing priority, breaking ties by increasing runtime ID. */
 NMO_API void nmo_engine_order_owners_by_id(nmo_engine_t *engine);
 /** Return the runtime owner of a behavior, or 0 when absent. */
