@@ -643,6 +643,7 @@ TEST(physics_ivp, checkpoint_rejection_preserves_the_live_frame_and_its_resource
      * Restore also needs a pin before it can commit either region. */
     eng_wave_cache_t *cache =
         eng_sounds_desc.checkpoint_shared(f.engine, eng_manager_slot_state(f.engine, ENG_MANAGER_SLOT_SOUNDS));
+    ASSERT_NOT_NULL(cache);
     size_t refs = cache->references;
     cache->references = SIZE_MAX;
     nmo_engine_checkpoint_t *failed = root;

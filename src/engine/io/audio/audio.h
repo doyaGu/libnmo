@@ -145,7 +145,7 @@ bool eng_audio_has_active_provider(const nmo_engine_t *engine);
 size_t eng_audio_instance_count(const nmo_engine_t *engine);
 
 /* The module's manager, which src/engine/modules.c adds to every engine */
-extern const eng_manager_desc_t eng_sounds_desc;
+NMO_DATA_API extern const eng_manager_desc_t eng_sounds_desc;
 
 /* The module's object kind, which src/engine/modules.c adds to every engine */
 extern const eng_object_kind_t eng_sound_kind;

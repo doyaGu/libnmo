@@ -153,6 +153,14 @@ typedef enum nmo_public_header_kind {
 #define NMO_API __attribute__((visibility("default")))
 #endif
 
+#if defined(_WIN32) && defined(NMO_IMPORT_DATA)
+#define NMO_DATA_API __declspec(dllimport)
+#elif defined(_WIN32) && defined(nmo_EXPORTS)
+#define NMO_DATA_API __declspec(dllexport)
+#else
+#define NMO_DATA_API NMO_API
+#endif
+
 #ifdef __cplusplus
 }
 #endif

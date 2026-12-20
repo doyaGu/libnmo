@@ -900,7 +900,7 @@ NMO_API nmo_status_t _func(nmo_type_registry_t *registry) { \
 
 /* Declarations for schema headers */
 #define NMO_DECLARE_OBJECT_SCHEMA(_vtable, _register_fn) \
-    NMO_API extern nmo_type_vtable_t _vtable; \
+    NMO_DATA_API extern nmo_type_vtable_t _vtable; \
     NMO_API nmo_status_t _register_fn(nmo_type_registry_t *registry);
 
 /* ============================================================================

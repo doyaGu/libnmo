@@ -29,7 +29,7 @@ typedef struct eng_screen_mode {
 } eng_screen_mode_t;
 
 #define ENG_SCREEN_MODE_COUNT 6
-extern const eng_screen_mode_t eng_screen_modes[ENG_SCREEN_MODE_COUNT];
+NMO_DATA_API extern const eng_screen_mode_t eng_screen_modes[ENG_SCREEN_MODE_COUNT];
 
 typedef struct eng_render_size {
     int32_t width, height;
