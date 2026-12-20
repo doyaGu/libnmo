@@ -1,11 +1,14 @@
 /**
  * @file nmo_cmd_behavior_run_lua.c
- * @brief nmo behavior run --lua: on_frame(run) and on_end(run) hooks.
+ * @brief nmo behavior run --lua: start, event, frame and end hooks.
  */
 
 #include "nmo_cmd_behavior_run_lua.h"
 
 #include "../nmo_run_host.h"
+#ifdef NMO_HAS_PHYSICS_IVP
+#include "engine/nmo_physics_ivp.h"
+#endif
 #include "core/nmo_error.h"
 #include "lua/nmo_lua_runtime.h"
 #include "object/nmo_class_ids.h"
@@ -14,6 +17,7 @@
 #include "lauxlib.h"
 #include "lua.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,13 +26,17 @@ struct run_lua {
     nmo_lua_runtime_t *runtime;
     nmo_engine_t *engine;
     uint32_t frame;
+    float delta_ms;
+    int methods;
+    struct nmo_physics_ivp *physics;
     bool stopped;
     bool failed;
 };
 
 static run_lua_t *run_lua_self(lua_State *L)
 {
-    return (run_lua_t *)lua_touserdata(L, lua_upvalueindex(1));
+    run_lua_t *lua = lua_touserdata(L, lua_upvalueindex(1));
+    return lua;
 }
 
 /* The data array named at `index`; 0 while the run has none (a level not loaded yet) */
@@ -85,7 +93,7 @@ static void run_lua_push_cell(lua_State *L, run_lua_t *lua, nmo_object_id_t arra
         lua_pushinteger(L, (lua_Integer)cell.value);
         break;
     default:
-        lua_pushnil(L); /* a parameter cell */
+        lua_pushnil(L);
         break;
     }
 }
@@ -184,6 +192,30 @@ static int run_lua_key(lua_State *L)
     return 0;
 }
 
+static int run_lua_delta(lua_State *L)
+{
+    float delta = (float)luaL_checknumber(L, 2);
+    if (!(delta > 0) || !isfinite(delta)) return luaL_error(L, "invalid frame delta");
+    run_lua_self(L)->delta_ms = delta;
+    return 0;
+}
+
+#ifdef NMO_HAS_PHYSICS_IVP
+static int run_lua_reset_clock(lua_State *L)
+{
+    run_lua_t *lua = run_lua_self(L);
+    double next = luaL_checknumber(L, 2);
+    if (!nmo_physics_ivp_reset_clock(lua->physics, next, lua->delta_ms))
+        return luaL_error(L, "expected an active IVP clock, next PSI time and frame delta");
+    return 0;
+}
+#endif
+
+float run_lua_delta_ms(const run_lua_t *lua)
+{
+    return lua ? lua->delta_ms : 0.0f;
+}
+
 /* run:stop(): end the run after this frame */
 static int run_lua_stop(lua_State *L)
 {
@@ -195,12 +227,27 @@ static void run_lua_push_run(lua_State *L, run_lua_t *lua)
 {
     static const luaL_Reg methods[] = {
         {"cell", run_lua_cell},     {"array", run_lua_rows}, {"entity", run_lua_entity},
+        {"set_delta", run_lua_delta},
+#ifdef NMO_HAS_PHYSICS_IVP
+        {"reset_physics_clock", run_lua_reset_clock},
+#endif
         {"send", run_lua_send},     {"key", run_lua_key},    {"stop", run_lua_stop},
         {NULL, NULL},
     };
-    lua_createtable(L, 0, 8);
-    lua_pushlightuserdata(L, lua);
-    luaL_setfuncs(L, methods, 1);
+    /* Keep the per-frame values independent, but bind the method closures only once. */
+    if (!lua->methods) {
+        lua_createtable(L, 0, 2);
+        lua_createtable(L, 0, (int)(sizeof(methods) / sizeof(methods[0])) - 1);
+        lua_pushlightuserdata(L, lua);
+        luaL_setfuncs(L, methods, 1);
+        lua_setfield(L, -2, "__index");
+        lua_pushboolean(L, 0);
+        lua_setfield(L, -2, "__metatable");
+        lua->methods = luaL_ref(L, LUA_REGISTRYINDEX);
+    }
+    lua_createtable(L, 0, 2);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, lua->methods);
+    lua_setmetatable(L, -2);
     lua_pushinteger(L, (lua_Integer)lua->frame);
     lua_setfield(L, -2, "frame");
     lua_pushnumber(L, nmo_engine_time(lua->engine));
@@ -227,13 +274,14 @@ static bool run_lua_call(run_lua_t *lua, const char *name)
 }
 
 run_lua_t *run_lua_open(const char *path, const char *const *args, size_t arg_count,
-                        nmo_engine_t *engine)
+                        nmo_engine_t *engine, struct nmo_physics_ivp *physics)
 {
     run_lua_t *lua = calloc(1, sizeof(*lua));
     if (lua == NULL) {
         return NULL;
     }
     lua->engine = engine;
+    lua->physics = physics;
     lua->runtime = nmo_lua_runtime_create();
     if (lua->runtime == NULL ||
         nmo_lua_runtime_execute_file(lua->runtime, path, args, arg_count) != NMO_OK) {
@@ -243,13 +291,17 @@ run_lua_t *run_lua_open(const char *path, const char *const *args, size_t arg_co
         run_lua_close(lua);
         return NULL;
     }
+    if (!run_lua_call(lua, "on_start")) {
+        run_lua_close(lua);
+        return NULL;
+    }
     return lua;
 }
 
 bool run_lua_frame(run_lua_t *lua, uint32_t frame)
 {
     lua->frame = frame;
-    return run_lua_call(lua, "on_frame") && !lua->stopped;
+    return !lua->failed && run_lua_call(lua, "on_frame") && !lua->stopped;
 }
 
 bool run_lua_end(run_lua_t *lua)

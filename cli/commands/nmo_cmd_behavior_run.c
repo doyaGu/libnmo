@@ -2574,7 +2574,11 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
     }
     run_lua_t *lua = NULL;
     if (status == NMO_OK && args->lua != NULL) {
-        lua = run_lua_open(args->lua, args->lua_args, args->lua_arg_count, engine);
+        struct nmo_physics_ivp *provider = NULL;
+#ifdef NMO_HAS_PHYSICS_IVP
+        provider = physics;
+#endif
+        lua = run_lua_open(args->lua, args->lua_args, args->lua_arg_count, engine, provider);
         if (lua == NULL) {
             status = NMO_ERR_INVALID_ARGUMENT;
         }
@@ -2626,8 +2630,12 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
         }
         run_apply_frame_inputs(engine, &inputs, args->control ? &control : NULL, &steer, f, steer_log);
         run_gameplay_t before = state.progress.gameplay;
-        status = window != NULL ? run_window_step(engine, window, args, args->delta_ms, &last_frame)
-                                : nmo_engine_step(engine, args->delta_ms);
+        /* An explicit script delta drives simulation independently of presentation. */
+        float script_delta = run_lua_delta_ms(lua);
+        if (window && !script_delta)
+            status = run_window_step(engine, window, args, args->delta_ms, &last_frame);
+        else
+            status = nmo_engine_step(engine, script_delta ? script_delta : args->delta_ms);
         /* A command ends at the native terminal event, before automatic respawn
          * can hide the failed attempt from an interactive authoring client, and
          * where its steering was to take the object. */
