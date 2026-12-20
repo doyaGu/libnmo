@@ -64,6 +64,7 @@ struct nmo_engine {
     struct nmo_hash_table *block_map; /* host-allocator GUID -> index in blocks */
     uint32_t unsafe_block_count;      /* blocks lacking CHECKPOINT_SAFE or with callback_arg */
     nmo_array_t /* nmo_object_id_t */ pending_objects;
+    size_t activity_capacity; /* CKBehaviorManager keeps its buckets across frames */
     uint32_t beobject_generation;
     uint32_t pending_scripts; /* world-owned count of script requests, including unlisted owners */
     nmo_array_t /* eng_listed_t */ listed; /* objects in the behavior manager's list, by priority */

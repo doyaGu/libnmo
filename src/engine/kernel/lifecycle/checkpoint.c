@@ -605,6 +605,7 @@ static void visit_execution(nmo_engine_t *e, eng_transfer_visitor_t *v)
     visit_queue(v, &e->scratch_io, sizeof(int32_t));
     visit_queue(v, &e->indexes, sizeof(int32_t));
     visit_queue(v, &e->links, sizeof(eng_link_t));
+    ENG_TRANSFER(v, e->activity_capacity);
     ENG_TRANSFER(v, e->pending_scripts);
     uint32_t count;
     eng_object_t *objects = eng_beobjects_slice(e, &count);

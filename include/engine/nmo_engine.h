@@ -343,6 +343,8 @@ NMO_API double nmo_engine_time(const nmo_engine_t *engine);
 NMO_API uint32_t nmo_engine_behavior_flags(const nmo_engine_t *engine, nmo_object_id_t behavior_id);
 /** Check whether the behavior has a runtime node. */
 NMO_API bool nmo_engine_behavior_exists(const nmo_engine_t *engine, nmo_object_id_t behavior);
+/** Sort active owners by decreasing priority, breaking ties by increasing runtime ID. */
+NMO_API void nmo_engine_order_owners_by_id(nmo_engine_t *engine);
 /** Return the runtime owner of a behavior, or 0 when absent. */
 NMO_API nmo_object_id_t nmo_engine_behavior_owner(const nmo_engine_t *engine, nmo_object_id_t behavior);
 /** Reset a behavior for immediate execution, leaving it inactive. */

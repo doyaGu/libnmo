@@ -517,6 +517,10 @@ TEST(engine_media, particles_draw_where_their_render_last_emitter_sorts)
     f.script_id = far_script, f.script_in = far_in;
     ASSERT_TRUE(still_particles(&f, farther, 0) != 0);
     fixture_commit(&f, NULL);
+    /* Exercise drawing back to front with the near emitter executed first. */
+    eng_object_t *near_owner = eng_beobject_held(f.engine, nearer);
+    ASSERT_NOT_NULL(near_owner);
+    near_owner->priority = 1;
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     /* each owner renders last from the start's new scene (CKM_BEHAVIORNEWSCENE) */
     const nmo_object_id_t owners[2] = {nearer, farther};
@@ -789,6 +793,10 @@ TEST(engine_media, particle_checkpoint_replays_random_impacts_and_timed_trails)
     fixture_commit(&f, &options);
     const int32_t vary_speed = 1;
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, variances, &vary_speed, sizeof(vary_speed)));
+    /* Run the source emitter before the trail consumes random numbers. */
+    eng_object_t *source_owner = eng_beobject_held(f.engine, source);
+    ASSERT_NOT_NULL(source_owner);
+    source_owner->priority = 1;
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
 

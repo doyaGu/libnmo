@@ -2251,9 +2251,37 @@ TEST(engine_copy, dynamic_registrations_reuse_slots_without_reusing_world_ids)
     fixture_end(&f);
 }
 
+TEST(engine_copy, activation_buckets_grow_and_survive_the_next_frame)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t owners[6];
+    for (int i = 0; i < 6; ++i) owners[i] = fixture_create(&f, NMO_CID_3DENTITY, "Actor");
+    for (int i = 0; i < 6; ++i) {
+        nmo_object_id_t input = 0;
+        f.owner_id = owners[i];
+        ASSERT_TRUE(fixture_add_script(&f, "Idle", &input) != 0);
+    }
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    for (int i = 5; i >= 0; --i) eng_object_next_frame(f.engine, owners[i], 1);
+    ASSERT_EQ(NMO_OK, eng_manager_execute(f.engine));
+    ASSERT_EQ(16u, f.engine->activity_capacity);
+    ASSERT_EQ(6u, f.engine->listed.count);
+    /* The short priority sort moves the first of six equal entries to the end. */
+    for (int i = 0; i < 6; ++i) {
+        ASSERT_EQ(owners[(i + 1) % 6], NMO_ARRAY_DATA(eng_listed_t, &f.engine->listed)[i].id);
+    }
+    ASSERT_EQ(NMO_OK, eng_manager_execute(f.engine));
+    ASSERT_EQ(0u, f.engine->listed.count);
+    ASSERT_EQ(16u, f.engine->activity_capacity);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_copy, dependency_buckets_preserve_result_mapping_after_growth);
 REGISTER_TEST(engine_copy, dynamic_registrations_reuse_slots_without_reusing_world_ids);
+REGISTER_TEST(engine_copy, activation_buckets_grow_and_survive_the_next_frame);
 REGISTER_TEST(engine_copy, custom_parameter_copy_runs_for_output_writes_and_dataarray_separation);
 REGISTER_TEST(engine_copy, compatible_parameter_copy_uses_destination_hook);
 REGISTER_TEST(engine_copy, deletion_callbacks_copy_a_grown_parameter_or_keep_the_last_successful_value);

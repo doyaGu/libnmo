@@ -180,7 +180,7 @@ typedef struct eng_listed {
 typedef struct eng_object {
     nmo_object_id_t id;
     int32_t priority;
-    uint32_t order;                    /* position in the document, for a stable sort */
+    uint32_t order;                    /* creation order among behavior owners */
     uint32_t first_script, script_count; /* nodes, in engine->indexes */
     bool listed;                       /* in the behavior manager's list */
     bool active;                       /* active in the scene (CK_SCENEOBJECT_ACTIVE) */

@@ -8,6 +8,8 @@
  */
 
 #include "../../engine_internal.h"
+#include "../world/world.h"
+#include "../ck_sort.h"
 
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
@@ -498,25 +500,41 @@ void nmo_engine_call_behavior(nmo_engine_t *engine, nmo_object_id_t behavior, bo
  * Behavior manager
  * ============================================================================ */
 
-/* CKBehaviorManager::SortObjects: higher priority first, document order otherwise. */
+static int compare_listed(void *context, size_t a, size_t b)
+{
+    const nmo_engine_t *engine = context;
+    const eng_listed_t *listed = engine->listed.data;
+    int32_t left = eng_beobject_held(engine, listed[a].id)->priority;
+    int32_t right = eng_beobject_held(engine, listed[b].id)->priority;
+    return (left < right) - (left > right);
+}
+
+static void swap_listed(void *context, size_t a, size_t b)
+{
+    nmo_engine_t *engine = context;
+    eng_listed_t *listed = engine->listed.data;
+    eng_listed_t tmp = listed[a];
+    listed[a] = listed[b];
+    listed[b] = tmp;
+}
+
+static int compare_listed_by_id(void *context, size_t a, size_t b)
+{
+    int priority = compare_listed(context, a, b);
+    if (priority) return priority;
+    const nmo_engine_t *engine = context;
+    const eng_listed_t *listed = engine->listed.data;
+    return (listed[a].id > listed[b].id) - (listed[a].id < listed[b].id);
+}
+
+void nmo_engine_order_owners_by_id(nmo_engine_t *engine)
+{
+    if (engine) eng_ck_sort(engine, engine->listed.count, compare_listed_by_id, swap_listed);
+}
+
 void eng_sort_listed(nmo_engine_t *engine)
 {
-    eng_listed_t *listed = engine->listed.data;
-    for (size_t k = 1; k < engine->listed.count; k++) {
-        eng_listed_t moving = listed[k];
-        const eng_object_t *m = eng_beobject_held(engine, moving.id);
-        size_t j = k;
-        while (j > 0) {
-            const eng_object_t *prev = eng_beobject_held(engine, listed[j - 1].id);
-            if (prev->priority > m->priority ||
-                (prev->priority == m->priority && prev->order < m->order)) {
-                break;
-            }
-            listed[j] = listed[j - 1];
-            j--;
-        }
-        listed[j] = moving;
-    }
+    eng_ck_sort(engine, engine->listed.count, compare_listed, swap_listed);
 }
 
 /* Local to one scheduler pass. A sparse grow publishes its add hook
@@ -548,6 +566,46 @@ static inline eng_object_t *listed_object(nmo_engine_t *engine, listed_view_t *v
     return object;
 }
 
+/* CKBehaviorManager stores one request per owner in an XSHashTable. Linear probing
+   and enumeration by bucket determine the input order of the priority sort. */
+static bool order_activity_requests(nmo_engine_t *engine)
+{
+    size_t count = engine->pending_objects.count;
+    if (count < 2) return true;
+    size_t capacity = engine->activity_capacity ? engine->activity_capacity : 8;
+    size_t needed = capacity;
+    while (count >= needed - needed / 4) {
+        if (needed > SIZE_MAX / 2) return false;
+        needed *= 2;
+    }
+    nmo_object_id_t local[128];
+    nmo_object_id_t *table = needed <= sizeof(local) / sizeof(local[0]) ? local :
+        nmo_alloc_zeroed_array(engine->host_allocator, needed, sizeof(*table), _Alignof(nmo_object_id_t));
+    if (!table) return false;
+    nmo_object_id_t *ids = engine->pending_objects.data;
+    for (;;) {
+        memset(table, 0, capacity * sizeof(*table));
+        size_t limit = capacity - capacity / 4;
+        size_t entries = count < limit ? count : limit;
+        for (size_t i = 0; i < entries; ++i) {
+            size_t bucket = eng_world_registration(engine->world, ids[i]) & (capacity - 1);
+            while (table[bucket]) bucket = (bucket + 1) & (capacity - 1);
+            table[bucket] = ids[i];
+        }
+        /* On growth the old buckets are reinserted in traversal order before
+           processing the remaining requests. Only rewrite the consumed prefix. */
+        size_t next = 0;
+        for (size_t i = 0; i < capacity; ++i) {
+            if (table[i]) ids[next++] = table[i];
+        }
+        if (capacity == needed) break;
+        capacity *= 2;
+    }
+    engine->activity_capacity = capacity;
+    if (table != local) nmo_free(engine->host_allocator, table);
+    return true;
+}
+
 /* ManageObjectsActivity: apply the additions and removals asked for last frame. */
 static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
 {
@@ -556,6 +614,7 @@ static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
     if (!NMO_ARRAY_RESERVE(eng_listed_t, &engine->listed,
                            engine->listed.count + engine->pending_objects.count,
                            engine->world_allocator)) return NMO_ERR_NOMEM;
+    if (!order_activity_requests(engine)) return NMO_ERR_NOMEM;
     bool added = false, removed = false;
     for (size_t i = 0; i < engine->pending_objects.count; ++i) {
         nmo_object_id_t id = NMO_ARRAY_DATA(nmo_object_id_t, &engine->pending_objects)[i];

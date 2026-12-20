@@ -116,6 +116,7 @@ nmo_status_t eng_vm_capture(nmo_engine_t *e)
     }
     PUT(e->listed.count);
     for (size_t i = 0; i < e->listed.count; ++i) PUT(NMO_ARRAY_DATA(eng_listed_t, &e->listed)[i].id);
+    PUT(e->activity_capacity);
     PUT(e->pending_objects.count);
     PUT_DATA(e->pending_objects.data, e->pending_objects.count * sizeof(nmo_object_id_t));
     for (uint32_t i = 0; i < e->links.count; ++i) {
