@@ -4,7 +4,7 @@
  *
  * Follows CKDataArray: an INT, FLOAT or OBJECT element holds 32 bits, a
  * STRING element its own string, and a PARAMETER element a parameter of the
- * column's type, here its value bytes.
+ * column's type. Inserted rows own a CKParameterOut for each parameter cell.
  */
 
 
@@ -638,6 +638,8 @@ nmo_status_t nmo_engine_array_set_cell(nmo_engine_t *engine, nmo_object_id_t arr
     return eng_array_store_cell(engine, array_id, row, column, value, true);
 }
 
+static bool create_row_parameters(nmo_engine_t *engine, eng_array_t *array, size_t row);
+
 nmo_status_t nmo_engine_array_insert_row(nmo_engine_t *engine, nmo_object_id_t array_id,
                                          int32_t row, int32_t *out_row)
 {
@@ -645,7 +647,6 @@ nmo_status_t nmo_engine_array_insert_row(nmo_engine_t *engine, nmo_object_id_t a
     if (array == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    array->sorted = false; /* InsertRow, AddRow */
     if (row < -1 || (row >= 0 && (size_t)row > array->row_count)) {
         return NMO_ERR_OUT_OF_BOUNDS;
     }
@@ -656,18 +657,20 @@ nmo_status_t nmo_engine_array_insert_row(nmo_engine_t *engine, nmo_object_id_t a
     if (array->column_count > 0) {
         memmove(eng_array_cell(array, at + 1u, 0), eng_array_cell(array, at, 0),
                 (array->row_count - at) * array->column_count * sizeof(eng_cell_t));
-        for (uint32_t c = 0; c < array->column_count; c++) {
-            if (!eng_cell_init(engine, &array->columns[c], eng_array_cell(array, at, c))) {
-                /* Close the gap again; the cells initialized so far are freed */
-                for (uint32_t k = 0; k < c; k++) {
-                    eng_cell_clear(array->storage, eng_array_cell(array, at, k));
-                }
-                memmove(eng_array_cell(array, at, 0), eng_array_cell(array, at + 1u, 0),
-                        (array->row_count - at) * array->column_count * sizeof(eng_cell_t));
-                return NMO_ERR_NOMEM;
-            }
+        uint32_t initialized = 0;
+        while (initialized < array->column_count &&
+               eng_cell_init(engine, &array->columns[initialized], eng_array_cell(array, at, initialized))) {
+            ++initialized;
+        }
+        if (initialized != array->column_count || !create_row_parameters(engine, array, at)) {
+            for (uint32_t c = 0; c < initialized; ++c)
+                eng_cell_clear(array->storage, eng_array_cell(array, at, c));
+            memmove(eng_array_cell(array, at, 0), eng_array_cell(array, at + 1u, 0),
+                    (array->row_count - at) * array->column_count * sizeof(eng_cell_t));
+            return NMO_ERR_NOMEM;
         }
     }
+    array->sorted = false; /* InsertRow, AddRow */
     array->row_count++;
     if (out_row != NULL) {
         *out_row = (int32_t)at;
@@ -1055,6 +1058,56 @@ static void publish_column_parameter(nmo_engine_t *engine, column_cell_change_t 
     }
 }
 
+static bool reserve_cell_parameters(nmo_engine_t *engine, size_t count)
+{
+    if (engine->params.count > INT32_MAX || count > INT32_MAX - engine->params.count) return false;
+    size_t total = engine->params.count + count;
+    return eng_param_reserve(engine, total) &&
+           NMO_ARRAY_RESERVE(eng_param_t, &engine->params, total, engine->world_allocator) &&
+           eng_map_reserve(&engine->param_map, count);
+}
+
+static bool create_row_parameters(nmo_engine_t *engine, eng_array_t *array, size_t row)
+{
+    size_t count = 0;
+    for (uint32_t c = 0; c < array->column_count; ++c) {
+        if (array->columns[c].type == CKARRAYTYPE_PARAMETER) ++count;
+    }
+    if (!count) return true;
+    if (!reserve_cell_parameters(engine, count)) return false;
+
+    /* Register the entire row before publishing any value. World storage may move on creation. */
+    const bool dynamic = eng_is_dynamic(engine, array->id);
+    size_t index = engine->params.count;
+    for (uint32_t c = 0; c < array->column_count; ++c) {
+        if (array->columns[c].type != CKARRAYTYPE_PARAMETER) continue;
+        eng_cell_t *cell = eng_array_cell(array, row, c);
+        cell->parameter = eng_create_runtime_object(engine, NMO_CID_PARAMETEROUT, NULL);
+        if (!cell->parameter || !nmo_world_get_mut(engine->world, cell->parameter, NMO_CID_PARAMETEROUT) ||
+            !eng_map_put(&engine->param_map, cell->parameter, (int32_t)index++)) goto fail;
+    }
+    for (uint32_t c = 0; c < array->column_count; ++c) {
+        eng_cell_t *cell = eng_array_cell(array, row, c);
+        if (!cell->parameter) continue;
+        if (dynamic) eng_mark_dynamic(engine, cell->parameter);
+        column_cell_change_t change = {.next = *cell};
+        change.param_state = nmo_world_get_mut(engine->world, cell->parameter, NMO_CID_PARAMETEROUT);
+        publish_column_parameter(engine, &change,
+            nmo_type_registry_find_by_guid(engine->types, cell->param_type), true);
+        *cell = change.next;
+    }
+    return true;
+
+fail:
+    for (uint32_t c = 0; c < array->column_count; ++c) {
+        eng_cell_t *cell = eng_array_cell(array, row, c);
+        if (!cell->parameter) continue;
+        eng_map_remove(&engine->param_map, cell->parameter);
+        discard_shortcut_object(engine, cell->parameter);
+    }
+    return false;
+}
+
 nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_id_t id,
     int32_t column, int32_t type, nmo_guid_t parameter_type)
 {
@@ -1103,10 +1156,7 @@ nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_i
     }
 
     if (!eng_reserve_array_retirements(engine, array, -1, column) ||
-        (create && (engine->params.count > INT32_MAX || rows > INT32_MAX - engine->params.count ||
-        !eng_param_reserve(engine, engine->params.count + rows) ||
-        !NMO_ARRAY_RESERVE(eng_param_t, &engine->params, engine->params.count + rows, engine->world_allocator) ||
-        !eng_map_reserve(&engine->param_map, rows)))) {
+        (create && !reserve_cell_parameters(engine, rows))) {
         status = NMO_ERR_NOMEM;
         goto done;
     }

@@ -1672,6 +1672,7 @@ TEST(engine_copy, compatible_parameter_copy_uses_destination_hook)
 }
 
 typedef struct projected_hook_log {
+    nmo_object_id_t parameters[4];
     nmo_object_id_t array;
     nmo_object_id_t attribute_owner;
     nmo_object_id_t mixed_target;
@@ -1878,9 +1879,9 @@ static void check_projected_value(const nmo_engine_t *engine, nmo_object_id_t id
                                     void *data, size_t size, void *user_data)
 {
     projected_hook_log_t *log = user_data;
-    if (id != 0 || size != sizeof(projected_value_t)) return;
+    if (size != sizeof(projected_value_t)) return;
     projected_value_t *value = data;
-    if (value->tag < 4) log->checked[value->tag]++;
+    if (value->tag < 4 && id == log->parameters[value->tag]) log->checked[value->tag]++;
     if (nmo_engine_object_class(engine, value->target) == 0) value->target = 0;
 }
 
@@ -1889,9 +1890,9 @@ static void delete_projected_value(const nmo_engine_t *engine, nmo_object_id_t i
 {
     (void)engine;
     projected_hook_log_t *log = user_data;
-    if (id != 0 || size != sizeof(projected_value_t)) return;
+    if (size != sizeof(projected_value_t)) return;
     const projected_value_t *value = data;
-    if (value->tag < 4) log->deleted[value->tag]++;
+    if (value->tag < 4 && id == log->parameters[value->tag]) log->deleted[value->tag]++;
     if (value->tag == 3 && log->mixed_target != 0) {
         log->mixed_delete_observed_check = log->checked[3] == 1 && value->target == 0;
     }
@@ -1957,6 +1958,8 @@ TEST(engine_copy, checks_and_retires_projected_attribute_and_dataarray_parameter
     for (int32_t row = 0; row < 2; row++) {
         ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, log.array, -1, NULL));
         const projected_value_t value = {target, (uint32_t)row + 2u};
+        log.parameters[value.tag] = nmo_engine_array_cell_parameter(f.engine, log.array, row, 0);
+        ASSERT_TRUE(log.parameters[value.tag] != 0);
         const nmo_engine_cell_t cell = {.type = CKARRAYTYPE_PARAMETER, .data = &value, .size = sizeof(value)};
         ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, log.array, row, 0, &cell));
     }
@@ -2002,6 +2005,8 @@ TEST(engine_copy, checks_and_retires_projected_attribute_and_dataarray_parameter
     log.observed_deferred = false;
     ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, log.array, -1, NULL));
     const projected_value_t temporary = {mixed_target, 3};
+    log.parameters[temporary.tag] = nmo_engine_array_cell_parameter(f.engine, log.array, 1, 0);
+    ASSERT_TRUE(log.parameters[temporary.tag] != 0);
     const nmo_engine_cell_t pending = {.type = CKARRAYTYPE_PARAMETER, .data = &temporary, .size = sizeof(temporary)};
     ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, log.array, 1, 0, &pending));
     ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));

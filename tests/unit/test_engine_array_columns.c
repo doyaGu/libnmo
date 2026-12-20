@@ -155,6 +155,35 @@ TEST(engine_arrays, cell_text_preserves_key_constraints_and_legacy_write_result)
     fixture_end(&f);
 }
 
+TEST(engine_arrays, inserted_rows_own_distinct_output_parameters)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    const char *const text[] = {"1", "2"};
+    nmo_object_id_t array = create_array(&f, 0, 2, keys, weights, text);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_column_type(f.engine, array, 2, CKARRAYTYPE_PARAMETER, CKPGUID_INT));
+    nmo_object_id_t original = nmo_engine_array_cell_parameter(f.engine, array, 1, 2);
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, array, 1, NULL));
+    nmo_object_id_t inserted = nmo_engine_array_cell_parameter(f.engine, array, 1, 2);
+    ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, inserted));
+    ASSERT_TRUE(inserted != original);
+    ASSERT_EQ(original, nmo_engine_array_cell_parameter(f.engine, array, 2, 2));
+    int32_t value = 42;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, inserted, &value, sizeof(value)));
+    char buffer[16];
+    nmo_engine_array_cell_text(f.engine, array, 1, 2, buffer, sizeof(buffer));
+    ASSERT_STR_EQ("42", buffer);
+    ASSERT_EQ(NMO_OK, nmo_engine_array_remove_row(f.engine, array, 1));
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, inserted));
+    ASSERT_EQ(original, nmo_engine_array_cell_parameter(f.engine, array, 1, 2));
+    fixture_end(&f);
+}
+
+
 TEST(engine_arrays, column_conversion_preserves_native_values_and_parameter_identity)
 {
     engine_fixture_t f;
@@ -375,6 +404,7 @@ TEST(engine_arrays, column_conversion_is_atomic_when_allocation_fails_mid_column
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_arrays, inserted_rows_own_distinct_output_parameters);
     REGISTER_TEST(engine_arrays, column_conversion_is_atomic_when_allocation_fails_mid_column);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_arrays, restore_recovers_replaced_strings_rows_and_parameter_bytes);
