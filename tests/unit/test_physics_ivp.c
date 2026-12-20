@@ -418,6 +418,43 @@ TEST(physics_ivp, a_landing_is_heard_with_its_speed)
     fixture_end(&f);
 }
 
+TEST(physics_ivp, removing_a_sector_floor_leaves_its_sleeping_crate_asleep)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t floor = box(&f, "Floor", 0, 0, 0, 10, 0.5f, 10);
+    nmo_object_id_t crate = box(&f, "Crate", 0, 1.01f, 0, 0.5f, 0.5f, 0.5f);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(physicalize(&f, floor, true, "Floor") != 0);
+    ASSERT_TRUE(physicalize(&f, crate, false, "Crate") != 0);
+    nmo_object_id_t remove = fixture_block(&f, GUID_PHYSICALIZE, "Remove floor");
+    ASSERT_TRUE(remove != 0);
+    fixture_input_int(&f, fixture_target(&f, remove), (int32_t)floor);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, remove, 1), 360);
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int i = 0; i < 360; ++i)
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, floor, NULL));
+    nmo_physics_ivp_body_state_t before, after;
+    ASSERT_TRUE(nmo_physics_ivp_body_state_at(physics, 0, &before));
+    if (before.entity != crate) ASSERT_TRUE(nmo_physics_ivp_body_state_at(physics, 1, &before));
+    ASSERT_EQ(crate, before.entity);
+    ASSERT_EQ(0x08u, before.movement); /* IVP_MT_NOT_SIM */
+    for (int i = 0; i < 4; ++i)
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, floor, NULL));
+    ASSERT_TRUE(nmo_physics_ivp_body_state_at(physics, 0, &after));
+    ASSERT_EQ(crate, after.entity);
+    ASSERT_EQ(before.movement, after.movement);
+    ASSERT_MEM_EQ(before.position, after.position, sizeof(before.position));
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
 TEST(physics_ivp, removing_the_other_body_ends_a_continuous_contact)
 {
     engine_fixture_t f;
@@ -2030,6 +2067,7 @@ TEST(physics_ivp, detaching_a_replaced_adapter_keeps_the_new_world_running)
 }
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(physics_ivp, removing_a_sector_floor_leaves_its_sleeping_crate_asleep);
 REGISTER_TEST(physics_ivp, a_crate_falls_onto_the_floor_and_is_pushed);
 REGISTER_TEST(physics_ivp, the_newly_awake_child_publishes_before_its_moving_parent);
 REGISTER_TEST(physics_ivp, a_light_crate_floats_in_a_buoyancy_pool);

@@ -687,7 +687,8 @@ static void retire_body_object(nmo_physics_ivp_t *p, ivp_body_t *body)
             ivp_object_remove_collision_listener(nmo_ivp_legacy_object(body), &nmo_ivp_legacy_body(body)->listener);
             nmo_ivp_legacy_body(body)->listening = false;
         }
-        ivp_environment_destroy_object(p->env, nmo_ivp_legacy_object(body));
+        /* Physicalize removes the body without reviving sleeping contact partners. */
+        ivp_environment_destroy_object_silently(p->env, nmo_ivp_legacy_object(body));
     }
     remove_awake_body(body);
     nmo_ivp_legacy_body(body)->object = NULL;
