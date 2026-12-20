@@ -32,6 +32,7 @@ typedef struct ws_detached {
 typedef struct ws_record {
     const char *name; /* the world's own (owns_name), else a loaded document's */
     uint32_t flags;
+    uint32_t registration; /* CKObjectManager slot, independent of the document ID window */
     bool owns_name;
     nmo_arena_t *state_arena;
     ws_detached_t *detached;
@@ -133,6 +134,9 @@ typedef struct ws_storage {
     ws_component_t *components; /* ID: NMO_WORLD_REGISTERED_COMPONENT_BIT | index */
     uint32_t component_count, column_component_count;
     uint32_t object_count;
+    uint32_t registration_count;
+    uint32_t *free_registrations;
+    uint32_t free_count, free_capacity;
     uint32_t layout_version; /* incremented when any segment's rows move */
     uint32_t hook_depth;     /* hooks running: structure is refused */
     nmo_arena_t *arena;      /* loaded states' allocations; made by the first load */

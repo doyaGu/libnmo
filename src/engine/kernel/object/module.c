@@ -14,6 +14,7 @@
  */
 
 #include "../../engine_internal.h"
+#include "../world/world.h"
 #include "engine/sdk/nmo_engine_object.h"
 
 #include "core/nmo_arena.h"
@@ -784,15 +785,14 @@ nmo_object_id_t nmo_engine_object_script(const nmo_engine_t *engine, nmo_object_
 
 bool eng_discard_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
+    bool dynamic = eng_is_dynamic(engine, id);
+    if (eng_world_unregister(engine->world, id, dynamic) != NMO_OK) return false;
     eng_unmark_dynamic(engine, id);
     if (engine->mesh_box_dirty.count != 0u) {
         eng_map_remove(&engine->mesh_box_dirty, id);
     }
-    bool removed = nmo_world_remove(engine->world, id) == NMO_OK;
-    if (removed) {
-        engine->entity_membership_version++;
-    }
-    return removed;
+    engine->entity_membership_version++;
+    return true;
 }
 
 bool eng_destroyed(const nmo_engine_t *engine, nmo_object_id_t id)

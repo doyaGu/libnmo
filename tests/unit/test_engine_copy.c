@@ -2,6 +2,7 @@
 #include "engine/sdk/nmo_engine_material.h"
 #include "engine/sdk/nmo_engine_mesh_edit.h"
 #include "../../src/engine/engine_internal.h"
+#include "../../src/engine/kernel/world/world.h"
 
 #ifdef NMO_TEST_PARAM_PLUGIN
 #include "../fixtures/behavior_parameter_plugin.h"
@@ -2206,7 +2207,32 @@ TEST(engine_copy, mesh_edits_leave_the_host_document_unchanged)
     fixture_end(&f);
 }
 
+TEST(engine_copy, dynamic_registrations_reuse_slots_without_reusing_world_ids)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    nmo_object_id_t a = eng_create_runtime_object(f.engine, NMO_CID_MATERIAL, "A");
+    nmo_object_id_t b = eng_create_runtime_object(f.engine, NMO_CID_MATERIAL, "B");
+    uint32_t first = eng_world_registration(f.engine->world, a);
+    uint32_t second = eng_world_registration(f.engine->world, b);
+    ASSERT_TRUE(first && second && first != second);
+    eng_mark_dynamic(f.engine, a);
+    eng_mark_dynamic(f.engine, b);
+    ASSERT_TRUE(eng_discard_object(f.engine, a));
+    ASSERT_TRUE(eng_discard_object(f.engine, b));
+    nmo_object_id_t c = eng_create_runtime_object(f.engine, NMO_CID_MATERIAL, "C");
+    nmo_object_id_t d = eng_create_runtime_object(f.engine, NMO_CID_MATERIAL, "D");
+    ASSERT_EQ(second, eng_world_registration(f.engine->world, c));
+    ASSERT_EQ(first, eng_world_registration(f.engine->world, d));
+    ASSERT_EQ(0u, eng_world_registration(f.engine->world, a));
+    ASSERT_EQ(0u, eng_world_registration(f.engine->world, b));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_copy, dynamic_registrations_reuse_slots_without_reusing_world_ids);
 REGISTER_TEST(engine_copy, custom_parameter_copy_runs_for_output_writes_and_dataarray_separation);
 REGISTER_TEST(engine_copy, compatible_parameter_copy_uses_destination_hook);
 REGISTER_TEST(engine_copy, deletion_callbacks_copy_a_grown_parameter_or_keep_the_last_successful_value);

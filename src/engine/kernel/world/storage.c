@@ -725,6 +725,8 @@ nmo_status_t eng_ws_add_row(nmo_world_t *world, nmo_object_id_t id, nmo_class_id
     *slot = (ws_slot_t){segment_at + 1u, row};
     segment->held_count++;
     st->index.counts[id >> WS_PAGE_BITS]++;
+    segment->records[row].registration = st->free_count
+        ? st->free_registrations[--st->free_count] : ++st->registration_count;
     st->object_count++;
     run_column_hooks(world, st, segment, row, WS_HOOK_ADD);
     return NMO_OK;
@@ -778,7 +780,21 @@ static void reclaim_segment(const nmo_world_t *world, ws_storage_t *st, ws_segme
     }
 }
 
+uint32_t eng_world_registration(const nmo_world_t *world, nmo_object_id_t id)
+{
+    const ws_storage_t *st = storage_of(world);
+    const ws_slot_t *slot = slot_held(st, id);
+    return slot ? segment_of(st, slot)->records[slot->row].registration : 0;
+}
+
 nmo_status_t nmo_world_storage_remove(nmo_world_t *world, nmo_object_id_t id)
+{
+    return eng_world_unregister(world, id, false);
+}
+
+/* CKObjectManager reuses dynamic registrations in reverse release order. The world ID
+   itself stays retired, so stale references cannot resolve to a newly registered object. */
+nmo_status_t eng_world_unregister(nmo_world_t *world, nmo_object_id_t id, bool recycle)
 {
     ws_storage_t *st = storage_of(world);
     if (st->hook_depth != 0) return NMO_ERR_INVALID_STATE;
@@ -786,6 +802,8 @@ nmo_status_t nmo_world_storage_remove(nmo_world_t *world, nmo_object_id_t id)
     if (slot == NULL) return NMO_ERR_NOT_FOUND;
     ws_segment_t *segment = segment_of(st, slot);
     uint32_t row = slot->row;
+    if (recycle && !ws_room(world, &st->free_registrations, sizeof(uint32_t), _Alignof(uint32_t),
+                            st->free_count, &st->free_capacity, 16u)) return NMO_ERR_NOMEM;
     run_column_hooks(world, st, segment, row, WS_HOOK_REMOVE);
     eng_ws_release_state(world, segment, row);
     for (uint32_t i = 0; i < st->component_count; i++) {
@@ -796,6 +814,7 @@ nmo_status_t nmo_world_storage_remove(nmo_world_t *world, nmo_object_id_t id)
     }
     if (segment->records[row].name != NULL) eng_ws_name_remove(st, id, segment->records[row].name);
     drop_name(world, &segment->records[row]);
+    if (recycle) st->free_registrations[st->free_count++] = segment->records[row].registration;
     segment->records[row] = (ws_record_t){0};
     bit_set(segment->live, row, false);
     ++world->visibility_version;
@@ -849,6 +868,7 @@ void nmo_world_storage_destroy(nmo_world_t *world)
     for (uint32_t t = 0; t < st->table_count; t++) {
         free_table_fields(world, st->tables[t].table);
     }
+    ws_free(world, st->free_registrations);
     free_pages(world, &st->index);
     for (uint32_t i = 0; i < st->component_count; i++) {
         ws_component_t *component = &st->components[i];

@@ -136,6 +136,8 @@ nmo_status_t nmo_world_storage_reserve(nmo_world_t *world, nmo_object_id_t count
 nmo_status_t nmo_world_storage_add(nmo_world_t *world, nmo_object_id_t id,
                                    nmo_class_id_t class_id, const char *name);
 nmo_status_t nmo_world_storage_remove(nmo_world_t *world, nmo_object_id_t id);
+uint32_t eng_world_registration(const nmo_world_t *world, nmo_object_id_t id);
+nmo_status_t eng_world_unregister(nmo_world_t *world, nmo_object_id_t id, bool recycle);
 nmo_status_t nmo_world_storage_load(nmo_world_t *world, const nmo_world_load_desc_t *desc,
                                     nmo_object_id_t *out_first);
 nmo_status_t nmo_world_storage_copy(nmo_world_t *world, nmo_object_id_t copy,
