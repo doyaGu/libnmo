@@ -57,6 +57,78 @@ bool nmo_run_frame_number(const char **text, uint32_t *out)
     return true;
 }
 
+char *nmo_run_strndup(const char *text, size_t length)
+{
+    char *copy = (char *)malloc(length + 1u);
+    if (copy != NULL) {
+        memcpy(copy, text, length);
+        copy[length] = '\0';
+    }
+    return copy;
+}
+
+/*
+ * Parse "NAME@FRAME:OBJECT,..." into `out` (when not NULL; the names are
+ * allocated); the count, or -1 when the text is malformed. A message name
+ * ends at its '@' and an object name at the next ',', so both may hold
+ * spaces.
+ */
+long nmo_run_parse_messages(const char *spec, nmo_run_message_t *out)
+{
+    long count = 0;
+    const char *p = spec;
+    while (p != NULL && *p != '\0') {
+        const char *at = strchr(p, '@');
+        if (at == NULL || at == p) {
+            return -1;
+        }
+        const char *name = p;
+        size_t name_length = (size_t)(at - p);
+        p = at + 1;
+        uint32_t frame = 0;
+        if (!nmo_run_frame_number(&p, &frame) || *p != ':') {
+            return -1;
+        }
+        const char *recipient = ++p;
+        const char *end = strchr(p, ',');
+        size_t recipient_length = end != NULL ? (size_t)(end - p) : strlen(p);
+        if (recipient_length == 0) {
+            return -1;
+        }
+        if (out != NULL) {
+            out[count].name = nmo_run_strndup(name, name_length);
+            out[count].frame = frame;
+            out[count].recipient = nmo_run_strndup(recipient, recipient_length);
+            if (out[count].name == NULL || out[count].recipient == NULL) {
+                return -1;
+            }
+        }
+        count++;
+        p = end != NULL ? end + 1 : NULL;
+    }
+    return count;
+}
+
+/* Send the messages due before frame `frame`; a warning for a type or object the run lacks */
+void nmo_run_send_messages(nmo_engine_t *engine, const nmo_run_message_t *messages, long count,
+                           uint32_t frame)
+{
+    for (long i = 0; i < count; i++) {
+        if (messages[i].frame != frame) {
+            continue;
+        }
+        int32_t type = nmo_engine_message_type(engine, messages[i].name);
+        nmo_object_id_t recipient = nmo_engine_object_named(engine, messages[i].recipient, 0);
+        if (type < 0 || recipient == 0) {
+            fprintf(stderr, "Warning: --message %s@%u:%s: no %s of that name at frame %u\n",
+                    messages[i].name, frame, messages[i].recipient,
+                    type < 0 ? "message type" : "object", frame);
+            continue;
+        }
+        nmo_engine_send_message(engine, type, recipient, 0);
+    }
+}
+
 /*
  * Parse "KEY@FRAME[-FRAME],..." into `out` (when not NULL); the count, or -1
  * when the text is malformed. A key name ends at its '@', so names with

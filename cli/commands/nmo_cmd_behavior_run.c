@@ -129,8 +129,6 @@ typedef struct run_args {
  * only a force set anew wakes it.
  */
 
-static char *run_strndup(const char *text, size_t length);
-
 #define STEER_REACH 3.5f
 #define STEER_STOP_REACH 1.5f
 #define STEER_STOP_SPEED 0.03f /* a frame: slower than this at a point, it has stopped there */
@@ -430,7 +428,7 @@ static bool run_parse_route(const char *spec, run_route_t *out)
             route.points[i * 4 + 2] = y;
             route.points[i * 4 + 3] = hold;
             if (n == 8) {
-                route.waits[i] = run_strndup(fields[4], lengths[4]);
+                route.waits[i] = nmo_run_strndup(fields[4], lengths[4]);
                 if (route.waits[i] == NULL) {
                     run_free_route(&route);
                     return false;
@@ -456,7 +454,7 @@ static nmo_object_id_t run_steer_object(const nmo_engine_t *engine, run_steer_t 
         /* A name is looked up until an object has it, and again once that object is gone */
         nmo_object_id_t id = steer->ids != NULL ? steer->ids[k] : 0;
         if (id == 0 || nmo_engine_object_name(engine, id) == NULL) {
-            char *name = run_strndup(item, length);
+            char *name = nmo_run_strndup(item, length);
             id = name != NULL ? nmo_engine_object_named(engine, name, NMO_CID_3DENTITY) : 0;
             free(name);
             if (steer->ids != NULL) {
@@ -668,86 +666,6 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
         }
     }
 }
-
-/* A message the host sends before frame `frame` steps, to the object named `recipient`. */
-typedef struct run_message {
-    char *name;
-    uint32_t frame;
-    char *recipient;
-} run_message_t;
-
-static char *run_strndup(const char *text, size_t length)
-{
-    char *copy = (char *)malloc(length + 1u);
-    if (copy != NULL) {
-        memcpy(copy, text, length);
-        copy[length] = '\0';
-    }
-    return copy;
-}
-
-/*
- * Parse "NAME@FRAME:OBJECT,..." into `out` (when not NULL; the names are
- * allocated); the count, or -1 when the text is malformed. A message name
- * ends at its '@' and an object name at the next ',', so both may hold
- * spaces.
- */
-static long run_parse_messages(const char *spec, run_message_t *out)
-{
-    long count = 0;
-    const char *p = spec;
-    while (p != NULL && *p != '\0') {
-        const char *at = strchr(p, '@');
-        if (at == NULL || at == p) {
-            return -1;
-        }
-        const char *name = p;
-        size_t name_length = (size_t)(at - p);
-        p = at + 1;
-        uint32_t frame = 0;
-        if (!nmo_run_frame_number(&p, &frame) || *p != ':') {
-            return -1;
-        }
-        const char *recipient = ++p;
-        const char *end = strchr(p, ',');
-        size_t recipient_length = end != NULL ? (size_t)(end - p) : strlen(p);
-        if (recipient_length == 0) {
-            return -1;
-        }
-        if (out != NULL) {
-            out[count].name = run_strndup(name, name_length);
-            out[count].frame = frame;
-            out[count].recipient = run_strndup(recipient, recipient_length);
-            if (out[count].name == NULL || out[count].recipient == NULL) {
-                return -1;
-            }
-        }
-        count++;
-        p = end != NULL ? end + 1 : NULL;
-    }
-    return count;
-}
-
-/* Send the messages due before frame `frame`; a warning for a type or object the run lacks */
-static void run_send_messages(nmo_engine_t *engine, const run_message_t *messages, long count,
-                              uint32_t frame)
-{
-    for (long i = 0; i < count; i++) {
-        if (messages[i].frame != frame) {
-            continue;
-        }
-        int32_t type = nmo_engine_message_type(engine, messages[i].name);
-        nmo_object_id_t recipient = nmo_engine_object_named(engine, messages[i].recipient, 0);
-        if (type < 0 || recipient == 0) {
-            fprintf(stderr, "Warning: --message %s@%u:%s: no %s of that name at frame %u\n",
-                    messages[i].name, frame, messages[i].recipient,
-                    type < 0 ? "message type" : "object", frame);
-            continue;
-        }
-        nmo_engine_send_message(engine, type, recipient, 0);
-    }
-}
-
 
 typedef struct run_state {
     run_lua_t *lua;
@@ -1703,7 +1621,7 @@ static bool run_control_start(run_control_t *control, run_steer_t *steer, const 
 }
 
 typedef struct run_frame_inputs {
-    const run_message_t *messages;
+    const nmo_run_message_t *messages;
     long message_count;
     const nmo_run_key_t *keys;
     long key_count;
@@ -1713,7 +1631,7 @@ static void run_apply_frame_inputs(nmo_engine_t *engine, const run_frame_inputs_
                                    const run_control_t *control, run_steer_t *steer,
                                    uint32_t frame, FILE *steer_log)
 {
-    run_send_messages(engine, inputs->messages, inputs->message_count, frame);
+    nmo_run_send_messages(engine, inputs->messages, inputs->message_count, frame);
     nmo_run_apply_keys(engine, inputs->keys, inputs->key_count, frame);
     if (control != NULL && !control->steering) run_control_keys(engine, control);
     if (steer->route.points != NULL) run_steer_frame(engine, steer, frame, steer_log);
@@ -2237,7 +2155,7 @@ static void run_take_shots(run_window_t *window, const char *shots, uint64_t fra
         size_t length = end != NULL ? (size_t)(end - item) : strlen(item);
         const char *at = memchr(item, '@', length);
         if (at != NULL && strtoull(at + 1, NULL, 10) == frame) {
-            char *path = run_strndup(item, (size_t)(at - item));
+            char *path = nmo_run_strndup(item, (size_t)(at - item));
             if (path != NULL && run_window_save(window, path) != NMO_OK) {
                 fprintf(stderr, "Error: Could not save %s\n", path);
             }
@@ -2518,12 +2436,12 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
     } else if (keys != NULL) {
         nmo_run_parse_keys(args->keys, keys);
     }
-    long message_count = args->messages != NULL ? run_parse_messages(args->messages, NULL) : 0;
-    run_message_t *messages = message_count > 0
-                                  ? (run_message_t *)calloc((size_t)message_count, sizeof(run_message_t))
+    long message_count = args->messages != NULL ? nmo_run_parse_messages(args->messages, NULL) : 0;
+    nmo_run_message_t *messages = message_count > 0
+                                  ? (nmo_run_message_t *)calloc((size_t)message_count, sizeof(nmo_run_message_t))
                                   : NULL;
     if ((message_count > 0 && messages == NULL) ||
-        (messages != NULL && run_parse_messages(args->messages, messages) != message_count)) {
+        (messages != NULL && nmo_run_parse_messages(args->messages, messages) != message_count)) {
         status = NMO_ERR_NOMEM;
     }
     FILE *steer_log = NULL;
@@ -3039,7 +2957,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
     out->path = nmo_opt_str(&vals[OPT_PATH]);
     out->write = nmo_opt_str(&vals[OPT_WRITE]);
     out->messages = nmo_opt_str(&vals[OPT_MESSAGE]);
-    if (out->messages != NULL && run_parse_messages(out->messages, NULL) < 0) {
+    if (out->messages != NULL && nmo_run_parse_messages(out->messages, NULL) < 0) {
         fprintf(stderr, "Error: Invalid --message: %s\n", out->messages);
         return false;
     }

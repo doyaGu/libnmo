@@ -82,6 +82,19 @@ uint32_t nmo_run_key_code(const char *name, size_t length);
 /* A frame number at `*text`, which moves past it; false when there is none */
 bool nmo_run_frame_number(const char **text, uint32_t *out);
 
+/* A message the host sends before frame `frame` steps, to the object named `recipient`. */
+typedef struct nmo_run_message {
+    char *name;
+    uint32_t frame;
+    char *recipient;
+} nmo_run_message_t;
+
+char *nmo_run_strndup(const char *text, size_t length);
+/* Pass NULL to count messages. The caller owns each copied name and recipient. */
+long nmo_run_parse_messages(const char *spec, nmo_run_message_t *out);
+void nmo_run_send_messages(nmo_engine_t *engine, const nmo_run_message_t *messages, long count,
+                           uint32_t frame);
+
 /* A key held down from frame `first` to frame `last`. */
 typedef struct nmo_run_key {
     uint32_t key;
