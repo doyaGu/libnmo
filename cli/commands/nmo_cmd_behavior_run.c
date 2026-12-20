@@ -2472,6 +2472,7 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
     }
 #endif
     nmo_run_files_attach(&files, engine);
+    if (window == NULL) nmo_engine_set_player_command_handler(engine, nmo_run_player_command, engine);
     if (!files_ok || !nmo_run_set_registry(engine, args->registry) ||
         !nmo_run_add_paths(engine)) {
         fprintf(stderr, "Error: Out of memory\n");

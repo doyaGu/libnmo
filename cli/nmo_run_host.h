@@ -71,6 +71,9 @@ bool nmo_run_set_registry(nmo_engine_t *engine, const char *text);
  */
 bool nmo_run_add_paths(nmo_engine_t *engine);
 
+/* Handle synchronous display requests for the command-line player. */
+bool nmo_run_player_command(void *data, const nmo_engine_player_message_t *command);
+
 /* Scan codes in control-protocol mask order: Up, Down, Left, Right. */
 extern const uint32_t nmo_run_arrow_keys[4];
 

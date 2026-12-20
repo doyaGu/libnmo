@@ -8,6 +8,7 @@
 #include "nmo_run_file_branch.h"
 
 #include "behavior/nmo_behavior_view.h"
+#include "engine/nmo_engine_render.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -769,6 +770,13 @@ static char *run_folder_of(const char *file)
         folder[length] = 0;
     }
     return folder;
+}
+
+bool nmo_run_player_command(void *data, const nmo_engine_player_message_t *command)
+{
+    nmo_engine_t *engine = data;
+    return command->message == NMO_ENGINE_PLAYER_SCREEN_MODE_CHANGE && command->param2 == 0 &&
+           nmo_engine_set_screen_mode(engine, command->param) == NMO_OK;
 }
 
 /*

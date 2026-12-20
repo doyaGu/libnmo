@@ -8,6 +8,7 @@
 #include "test_framework.h"
 #include "nmo_run_host.h"
 #include "nmo_run_file_branch.h"
+#include "engine/nmo_engine_render.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/platform/platform.h"
 
@@ -247,6 +248,29 @@ TEST(run_host, private_deletion_exposes_the_next_distinct_search_folder)
     ASSERT_TRUE(nmo_run_files_release(&parent));
 }
 
+TEST(run_host, applies_supported_player_screen_modes)
+{
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(doc);
+    nmo_engine_t *engine = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_create(doc, NULL, &engine));
+    nmo_engine_set_player_command_handler(engine, nmo_run_player_command, engine);
+    nmo_engine_player_message_t command = {NMO_ENGINE_PLAYER_SCREEN_MODE_CHANGE, 2, 0, NULL};
+    ASSERT_TRUE(nmo_engine_send_player_command(engine, &command));
+    ASSERT_EQ(2, nmo_engine_screen_mode(engine));
+    command.param2 = 1;
+    ASSERT_FALSE(nmo_engine_send_player_command(engine, &command));
+    command.param2 = 0;
+    command.param = nmo_engine_screen_mode_count();
+    ASSERT_FALSE(nmo_engine_send_player_command(engine, &command));
+    ASSERT_EQ(2, nmo_engine_screen_mode(engine));
+    nmo_engine_destroy(engine);
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
 TEST(run_host, registry_entries_need_a_key_and_a_name)
 {
     ASSERT_TRUE(nmo_run_set_registry(NULL, "Software\\Ballance\\Settings\\Language=1"));
@@ -281,6 +305,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(run_host, private_directories_retain_their_logical_parents);
     REGISTER_TEST(run_host, drive_root_with_repeated_separators_keeps_the_branch_view);
     REGISTER_TEST(run_host, private_deletion_exposes_the_next_distinct_search_folder);
+    REGISTER_TEST(run_host, applies_supported_player_screen_modes);
     REGISTER_TEST(run_host, registry_entries_need_a_key_and_a_name);
     REGISTER_TEST(run_host, keys_are_held_for_their_frames);
 TEST_MAIN_END()
