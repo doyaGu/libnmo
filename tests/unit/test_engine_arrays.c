@@ -875,7 +875,7 @@ TEST(engine_arrays, count_test_change_sort_and_remove_rows)
     fixture_end(&f);
 }
 
-TEST(engine_arrays, sort_keeps_equal_rows_and_trusts_an_ascending_sort)
+TEST(engine_arrays, sort_moves_equal_rows_in_ck_order_and_caches_ascending_sort)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
@@ -887,12 +887,15 @@ TEST(engine_arrays, sort_keeps_equal_rows_and_trusts_an_ascending_sort)
     fixture_commit(&f, NULL);
 
     nmo_engine_array_sort(f.engine, array, 0, true);
-    /* 3, then the two 7s in their order (weights 0.5 then 2.5) */
+    /* The short sort moves the first maximum to the end, including its weight. */
     nmo_engine_cell_t cell;
     ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 0, 0, &cell));
     ASSERT_EQ(3u, cell.value);
     float weight = 0.0f;
     ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 1, 1, &cell));
+    memcpy(&weight, &cell.value, sizeof(weight));
+    ASSERT_FLOAT_EQ(2.5f, weight, 0.0001f);
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 2, 1, &cell));
     memcpy(&weight, &cell.value, sizeof(weight));
     ASSERT_FLOAT_EQ(0.5f, weight, 0.0001f);
     /* Swapping rows is no change CK tracks: GetHighest still trusts the sort */
@@ -1239,7 +1242,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_arrays, insert_column_default_parameter_type_saves);
     REGISTER_TEST(engine_arrays, registered_parameter_text_names_a_type);
     REGISTER_TEST(engine_arrays, count_test_change_sort_and_remove_rows);
-    REGISTER_TEST(engine_arrays, sort_keeps_equal_rows_and_trusts_an_ascending_sort);
+    REGISTER_TEST(engine_arrays, sort_moves_equal_rows_in_ck_order_and_caches_ascending_sort);
     REGISTER_TEST(engine_arrays, collection_iterator_walks_the_objects);
     REGISTER_TEST(engine_arrays, lowest_nearest_product_and_column_arithmetic);
     REGISTER_TEST(engine_arrays, reverse_move_swap_unique_and_key_rows);

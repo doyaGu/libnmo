@@ -1,6 +1,7 @@
 /** @file array_ops.c Data array row queries, sorting, transforms and text I/O. */
 
 #include "array_internal.h"
+#include "../ck_sort.h"
 
 static bool eng_op_holds(int32_t op, int cmp)
 {
@@ -143,6 +144,35 @@ int32_t nmo_engine_array_highest_row(const nmo_engine_t *engine, nmo_object_id_t
     return (int32_t)highest;
 }
 
+typedef struct row_sort {
+    const nmo_engine_t *engine;
+    eng_array_t *array;
+    int32_t column;
+    bool ascending;
+} row_sort_t;
+
+static int compare_rows(void *context, size_t a, size_t b)
+{
+    const row_sort_t *sort = context;
+    eng_array_t *array = sort->array;
+    int32_t column = sort->column;
+    int cmp = eng_cell_compare(sort->engine, array->columns[column].type,
+                               eng_array_cell(array, a, column), eng_array_cell(array, b, column));
+    return sort->ascending ? cmp : -cmp;
+}
+
+static void swap_rows(void *context, size_t a, size_t b)
+{
+    eng_array_t *array = ((row_sort_t *)context)->array;
+    eng_cell_t *left = eng_array_cell(array, a, 0);
+    eng_cell_t *right = eng_array_cell(array, b, 0);
+    for (size_t i = 0; i < array->column_count; ++i) {
+        eng_cell_t tmp = left[i];
+        left[i] = right[i];
+        right[i] = tmp;
+    }
+}
+
 void nmo_engine_array_sort(nmo_engine_t *engine, nmo_object_id_t array_id, int32_t column,
                            bool ascending)
 {
@@ -151,30 +181,8 @@ void nmo_engine_array_sort(nmo_engine_t *engine, nmo_object_id_t array_id, int32
         (array->sorted && array->sort_column == column && ascending)) {
         return;
     }
-    /* Insertion sort of whole rows: stable, where CK's qsort leaves equal rows in any order */
-    int32_t type = array->columns[column].type;
-    size_t width = array->column_count;
-    eng_cell_t *moving =
-        width > 0 ? (eng_cell_t *)eng_storage_alloc(engine->host_allocator, width * sizeof(eng_cell_t))
-                  : NULL;
-    if (moving == NULL) {
-        return;
-    }
-    for (size_t r = 1; r < array->row_count; r++) {
-        memcpy(moving, eng_array_cell(array, r, 0), width * sizeof(eng_cell_t));
-        size_t at = r;
-        while (at > 0) {
-            int cmp = eng_cell_compare(engine, type, &moving[column], eng_array_cell(array, at - 1u, column));
-            if ((ascending ? cmp : -cmp) >= 0) {
-                break;
-            }
-            memcpy(eng_array_cell(array, at, 0), eng_array_cell(array, at - 1u, 0),
-                   width * sizeof(eng_cell_t));
-            at--;
-        }
-        memcpy(eng_array_cell(array, at, 0), moving, width * sizeof(eng_cell_t));
-    }
-    eng_storage_free(engine->host_allocator, moving);
+    row_sort_t sort = {engine, array, column, ascending};
+    eng_ck_sort(&sort, array->row_count, compare_rows, swap_rows);
     array->sorted = ascending;
     array->sort_column = column;
 }
