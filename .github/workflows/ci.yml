@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: doyaGu/libivp
-          ref: 4a315358a1bcbe8286751ec917c742d434a716de
+          ref: 4fc903603d67a558dd392b12034bba91ebae5131
           path: libivp
           submodules: recursive
       - uses: actions/setup-python@v7
@@ -375,7 +375,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: doyaGu/libivp
-          ref: 4a315358a1bcbe8286751ec917c742d434a716de
+          ref: 4fc903603d67a558dd392b12034bba91ebae5131
           path: libivp
           submodules: recursive
 
