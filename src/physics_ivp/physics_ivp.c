@@ -26,6 +26,7 @@
 #include "../platform/platform.h"
 #endif
 #include "../core/rotation.h"
+#include "core/nmo_math.h"
 #include "../core/allocator_util.h"
 
 #include <ivp/builder/ivp_build_ledge.h>
@@ -363,7 +364,8 @@ static void entity_pose(nmo_engine_t *engine, nmo_object_id_t entity, ivp_vec3r_
     float rotation[3][3];
     for (int r = 0; r < 3; r++) {
         const float *axis = &m[r * 4];
-        float scale = sqrtf(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+        const nmo_vector_t row = {axis[0], axis[1], axis[2]};
+        float scale = nmo_vector_magnitude(&row);
         world_scale[r] = fabsf(scale - 1.0f) <= 2.0f * FLT_EPSILON ? 1.0f : scale;
         for (int c = 0; c < 3; c++) {
             rotation[r][c] = m[c * 4 + r];
@@ -388,8 +390,8 @@ static bool add_convex(nmo_physics_ivp_t *p, ivp_ledge_soup_t *soup,
 {
     int32_t count = nmo_engine_mesh_vertex_count(p->engine, mesh);
     if (count <= 0) return true;
-    ivp_vec3f_t *points = nmo_alloc_zeroed_array(&p->host, (size_t)count,
-                                               sizeof(*points), IVP_STORAGE_ALIGNMENT);
+    double (*points)[3] = nmo_alloc_zeroed_array(&p->host, (size_t)count,
+                                                sizeof(*points), IVP_STORAGE_ALIGNMENT);
     float (*raw)[3] = nmo_alloc_zeroed_array(&p->host, (size_t)count, sizeof(*raw), 0);
     if (points == NULL || raw == NULL) {
         nmo_free(&p->host, points);
@@ -401,15 +403,15 @@ static bool add_convex(nmo_physics_ivp_t *p, ivp_ledge_soup_t *soup,
         float point[3];
         if (!nmo_engine_mesh_vertex(p->engine, mesh, i, point)) continue;
         int k = 0;
-        while (k < n && memcmp(raw[k], point, sizeof(point)) != 0) k++;
+        while (k < n && (raw[k][0] != point[0] || raw[k][1] != point[1] || raw[k][2] != point[2])) k++;
         if (k == n) {
             memcpy(raw[n], point, sizeof(point));
-            for (int c = 0; c < 3; c++) points[n].k[c] = point[c] * scale[c];
+            for (int c = 0; c < 3; c++) points[n][c] = (double)point[c] * scale[c];
             n++;
         }
     }
     const size_t failures = p->allocation_failures;
-    ivp_compact_ledge_t *ledge = n > 0 ? ivp_build_convex_ledge(soup->alloc, points, n) : NULL;
+    ivp_compact_ledge_t *ledge = n > 0 ? ivp_build_convex_ledge_d(soup->alloc, points[0], n) : NULL;
     nmo_free(&p->host, points);
     nmo_free(&p->host, raw);
     return ledge != NULL ? add_ledge(soup, ledge) : p->allocation_failures == failures;
@@ -422,16 +424,17 @@ static bool add_concave(nmo_physics_ivp_t *p, ivp_ledge_soup_t *soup,
     int32_t faces = nmo_engine_mesh_face_count(p->engine, mesh);
     for (int32_t f = 0; f < faces; f++) {
         int32_t v[3];
-        ivp_vec3f_t points[3] = {0};
+        double points[3][3] = {0};
         bool ok = nmo_engine_mesh_face(p->engine, mesh, f, v);
         for (int k = 0; ok && k < 3; k++) {
             float point[3];
             ok = nmo_engine_mesh_vertex(p->engine, mesh, v[k], point);
-            for (int c = 0; ok && c < 3; c++) points[k].k[c] = point[c] * scale[c];
+            for (int c = 0; ok && c < 3; c++) points[k][c] = point[c] * scale[c];
         }
         if (ok) {
             const size_t failures = p->allocation_failures;
-            ivp_compact_ledge_t *ledge = ivp_build_convex_ledge(soup->alloc, points, 3);
+            ivp_compact_ledge_t *ledge = ivp_build_triangle_ledge(
+                soup->alloc, points[0], points[1], points[2]);
             if (ledge != NULL ? !add_ledge(soup, ledge) : p->allocation_failures != failures) return false;
         }
     }
