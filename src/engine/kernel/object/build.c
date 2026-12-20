@@ -10,6 +10,7 @@
  */
 
 #include "../../engine_internal.h"
+#include "../ck_sort.h"
 
 #include "behavior/nmo_behavior_query.h"
 #include "behavior/nmo_script_model.h"
@@ -677,8 +678,29 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
     return status;
 }
 
-/* Sub-behaviors in CKBehavior::SortSubs order: higher priority first, stable otherwise. */
-static void eng_sort_children(nmo_engine_t *engine, size_t first_node)
+typedef struct child_sort {
+    const eng_node_t *nodes;
+    int32_t *children;
+} child_sort_t;
+
+static int compare_children(void *context, size_t a, size_t b)
+{
+    const child_sort_t *sort = context;
+    int32_t left = sort->nodes[sort->children[a]].priority;
+    int32_t right = sort->nodes[sort->children[b]].priority;
+    return (left < right) - (left > right);
+}
+
+static void swap_children(void *context, size_t a, size_t b)
+{
+    int32_t *children = ((child_sort_t *)context)->children;
+    int32_t tmp = children[a];
+    children[a] = children[b];
+    children[b] = tmp;
+}
+
+/* CKBehavior::SortSubs determines the initial execution stack each frame. */
+static void eng_sort_children(nmo_engine_t *engine, size_t first_node, bool post_load)
 {
     for (size_t i = first_node; i < engine->nodes.count; i++) {
         eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i];
@@ -690,15 +712,19 @@ static void eng_sort_children(nmo_engine_t *engine, size_t first_node)
             }
         }
         node->child_count = kept;
-        for (uint32_t k = 1; k < kept; k++) {
-            int32_t moving = children[k];
-            int32_t priority = NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[moving].priority;
-            uint32_t j = k;
-            while (j > 0 && NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[children[j - 1]].priority < priority) {
-                children[j] = children[j - 1];
-                j--;
+        child_sort_t sort = {engine->nodes.data, children};
+        if (post_load) {
+            eng_ck_sort(&sort, kept, compare_children, swap_children);
+        } else {
+            /* An authored graph or an object copy already has its child order.
+               Inserting higher priorities must not repeat HierarchyPostLoad. */
+            for (size_t k = 1; k < kept; ++k) {
+                size_t j = k;
+                while (j > 0 && compare_children(&sort, j - 1, j) > 0) {
+                    swap_children(&sort, j - 1, j);
+                    --j;
+                }
             }
-            children[j] = moving;
         }
     }
 }
@@ -915,7 +941,9 @@ nmo_status_t eng_build_module(nmo_engine_t *engine, const eng_range_t *range)
         status = eng_build_objects(&b);
     }
     if (status == NMO_OK) {
-        eng_sort_children(engine, b.node_base);
+        bool post_load = b.module->document != NULL &&
+                         nmo_document_get_file_info(b.module->document).file_size != 0;
+        eng_sort_children(engine, b.node_base, post_load);
         eng_resolve_myself(engine, b.param_base);
     }
     return status;
