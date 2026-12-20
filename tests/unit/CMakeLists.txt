@@ -622,6 +622,9 @@ if(TARGET nmo_engine)
         target_link_libraries(test_engine_static_terratools PRIVATE nmo_bb_terratools nmo_engine)
     endif()
 
+    add_unit_test(test_engine_copy_delays)
+    target_link_libraries(test_engine_copy_delays PRIVATE ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit)
+
     add_unit_test(test_engine_copy)
     target_link_libraries(test_engine_copy PRIVATE ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit)
     if(NOT EMSCRIPTEN AND NOT IOS)
