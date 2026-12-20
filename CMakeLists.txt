@@ -597,6 +597,10 @@ if(NMO_BUILD_SHARED)
     # A DLL exports what a shared object does on other systems: every
     # function that is not static, NMO_API or not.
     set_target_properties(nmo PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    if(MINGW)
+        # Explicit data exports disable MinGW's implicit function exports.
+        target_link_options(nmo PRIVATE "LINKER:--export-all-symbols")
+    endif()
     if(WIN32)
         # Data imports require dllimport even with automatic function exports.
         target_compile_definitions(nmo INTERFACE NMO_IMPORT_DATA)
