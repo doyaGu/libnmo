@@ -247,6 +247,8 @@ NMO_API nmo_status_t nmo_engine_replace_physics_provider_ex(
     nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
     const nmo_engine_physics_world_lifecycle_t *lifecycle,
     const nmo_engine_physics_provider_extensions_t *extensions);
+/** Seed the smoothed frame delta in milliseconds for the installed provider between steps. */
+NMO_API bool nmo_engine_set_physics_delta(nmo_engine_t *engine, const void *user_data, float delta_ms);
 /** Remove the provider with this user_data. NMO_ERR_NOT_FOUND means it is no longer installed. */
 NMO_API nmo_status_t nmo_engine_release_physics_provider(nmo_engine_t *engine, const void *user_data);
 /** Whether `entity` is physical; `out` (optional) its parameters, valid until the next step. */

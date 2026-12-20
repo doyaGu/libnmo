@@ -325,6 +325,16 @@ nmo_status_t nmo_engine_replace_physics_checkpoint_provider(
 }
 #endif
 
+bool nmo_engine_set_physics_delta(nmo_engine_t *engine, const void *user_data, float delta_ms)
+{
+    if (!engine || !eng_engine_on_owner_thread(engine) || !isfinite(delta_ms) || delta_ms <= 0) return false;
+    eng_physics_t *physics = eng_physics_of(engine);
+    if (!physics || !physics->provider.installed || physics->provider.callbacks.user_data != user_data ||
+        eng_physics_busy(physics)) return false;
+    physics->delta = delta_ms;
+    return true;
+}
+
 nmo_status_t nmo_engine_release_physics_provider(nmo_engine_t *engine, const void *user_data)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
