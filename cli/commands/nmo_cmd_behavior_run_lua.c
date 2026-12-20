@@ -203,6 +203,66 @@ static int run_lua_key(lua_State *L)
     return 0;
 }
 
+static nmo_object_id_t run_lua_graph(lua_State *L, nmo_engine_t *engine)
+{
+    const char *name = luaL_checkstring(L, 2);
+    nmo_object_id_t id = nmo_engine_object_named(engine, name, NMO_CID_BEHAVIOR);
+    if (!id) luaL_error(L, "unknown behavior graph %s", name);
+    return id;
+}
+
+static int run_lua_redirect(lua_State *L)
+{
+    nmo_engine_t *engine = run_lua_self(L)->engine;
+    nmo_object_id_t graph = run_lua_graph(L, engine);
+    nmo_object_id_t edge = nmo_engine_behavior_link(engine, graph, luaL_optstring(L, 3, NULL),
+                                                    luaL_checkstring(L, 4));
+    nmo_object_id_t other = nmo_engine_behavior_link(engine, graph, luaL_checkstring(L, 5),
+                                                     luaL_checkstring(L, 6));
+    if (!nmo_engine_behavior_redirect_link(engine, edge, other))
+        return luaL_error(L, "cannot redirect link in %s", lua_tostring(L, 2));
+    return 0;
+}
+
+static nmo_object_id_t run_lua_child(lua_State *L, nmo_engine_t *engine, int counts)
+{
+    nmo_object_id_t graph = run_lua_graph(L, engine);
+    const char *name = luaL_checkstring(L, 3);
+    lua_Integer inputs = luaL_optinteger(L, counts, -1);
+    lua_Integer outputs = luaL_optinteger(L, counts + 1, -1);
+    if (inputs < -1 || inputs > INT32_MAX || outputs < -1 || outputs > INT32_MAX)
+        luaL_error(L, "invalid behavior port count");
+    nmo_object_id_t id = nmo_engine_behavior_child(engine, graph, name, (int32_t)inputs,
+                                                    (int32_t)outputs);
+    if (!id) luaL_error(L, "no unique behavior %s in %s", name, lua_tostring(L, 2));
+    return id;
+}
+
+static int run_lua_activate(lua_State *L)
+{
+    nmo_engine_t *engine = run_lua_self(L)->engine;
+    nmo_object_id_t id = run_lua_child(L, engine, 5);
+    lua_Integer port = luaL_optinteger(L, 4, 0);
+    if (port < 0 || port > UINT32_MAX ||
+        !nmo_engine_behavior_activate_input(engine, id, (uint32_t)port))
+        return luaL_error(L, "invalid behavior input");
+    return 0;
+}
+
+static int run_lua_disconnect(lua_State *L)
+{
+    nmo_engine_t *engine = run_lua_self(L)->engine;
+    if (!nmo_engine_behavior_disconnect(engine, run_lua_child(L, engine, 4)))
+        return luaL_error(L, "cannot disconnect behavior");
+    return 0;
+}
+
+static int run_lua_order_owners(lua_State *L)
+{
+    nmo_engine_order_owners_by_id(run_lua_self(L)->engine);
+    return 0;
+}
+
 static int run_lua_delta(lua_State *L)
 {
     float delta = (float)luaL_checknumber(L, 2);
@@ -272,6 +332,8 @@ static void run_lua_push_run(lua_State *L, run_lua_t *lua)
     static const luaL_Reg methods[] = {
         {"cell", run_lua_cell},     {"array", run_lua_rows}, {"entity", run_lua_entity},
         {"set_integer", run_lua_set_integer},
+        {"redirect", run_lua_redirect}, {"activate", run_lua_activate},
+        {"disconnect", run_lua_disconnect}, {"order_owners_by_id", run_lua_order_owners},
         {"set_delta", run_lua_delta}, {"inflate", run_lua_inflate},
 #ifdef NMO_HAS_PHYSICS_IVP
         {"reset_physics_clock", run_lua_reset_clock},
