@@ -22,11 +22,22 @@ void eng_matrix_multiply4(eng_matrix_t *result, const eng_matrix_t *a, const eng
 void eng_matrix_multiply(eng_matrix_t *result, const eng_matrix_t *a, const eng_matrix_t *b)
 {
     eng_matrix_t temp;
+    /* Vx3DMultiplyMatrix uses scalar temporaries for aliased matrices,
+       but rounds each lane of the non-aliasing vector path to float. */
     for (int i = 0; i < 4; i++) {
-        const double b0 = b->m[i][0], b1 = b->m[i][1], b2 = b->m[i][2];
         for (int j = 0; j < 3; j++) {
-            temp.m[i][j] = (float)((double)a->m[0][j] * b0 + (double)a->m[1][j] * b1 +
-                                   (double)a->m[2][j] * b2 + (i == 3 ? a->m[3][j] : 0.0));
+            if (result == a || result == b) {
+                const double x = (double)a->m[0][j] * b->m[i][0];
+                const double y = (double)a->m[1][j] * b->m[i][1];
+                const double z = (double)a->m[2][j] * b->m[i][2];
+                const double sum = (i == 0) != (j == 0) ? (y + z) + x : (x + z) + y;
+                temp.m[i][j] = (float)(i == 3 ? sum + a->m[3][j] : sum);
+            } else {
+                const float x = a->m[0][j] * b->m[i][0];
+                const float y = a->m[1][j] * b->m[i][1];
+                const float z = a->m[2][j] * b->m[i][2];
+                temp.m[i][j] = i == 3 ? (z + a->m[3][j]) + (x + y) : (x + y) + z;
+            }
         }
     }
     temp.m[0][3] = temp.m[1][3] = temp.m[2][3] = 0.0f;
@@ -50,14 +61,6 @@ void eng_vector_transform(eng_vector_t *result, const eng_matrix_t *m, const eng
 void eng_vector_rotate(eng_vector_t *result, const eng_matrix_t *m, const eng_vector_t *v)
 {
     nmo_vector_transform_direction(result, m, v);
-}
-
-/* VxMath's free Magnitude stores the squared length before taking its root. */
-float eng_vector_magnitude_rounded_square(const eng_vector_t *v)
-{
-    const long double x = v->x, y = v->y, z = v->z;
-    const float square = (float)(((x * x) + (y * y)) + (z * z));
-    return sqrtf(square);
 }
 
 /* VxVector::Normalize: unchanged when it has no length. */

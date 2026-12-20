@@ -673,14 +673,13 @@ void eng_entity_set_scale(nmo_engine_t *engine, int32_t index, const eng_vector_
     eng_entity_t *entity = eng_entity_at(engine, index);
     eng_matrix_t *m = local ? &entity->local : &entity->world;
     for (int axis = 0; axis < 3; axis++) {
-        const double x = m->m[axis][0], y = m->m[axis][1], z = m->m[axis][2];
-        const double length = sqrt(x * x + y * y + z * z);
-        if (length > 0.0) {
-            const double factor = requested[axis] / length;
-            for (int c = 0; c < 3; c++) {
-                m->m[axis][c] = (float)(m->m[axis][c] * factor);
-            }
-        }
+        eng_vector_t row = eng_matrix_row(m, axis);
+        if (!isfinite(row.x) || !isfinite(row.y) || !isfinite(row.z)) continue;
+        eng_vector_normalize(&row);
+        row.x *= requested[axis];
+        row.y *= requested[axis];
+        row.z *= requested[axis];
+        eng_matrix_set_row(m, axis, &row);
     }
     if (local) {
         eng_entity_local_changed(engine, index, keep_children);
@@ -738,10 +737,10 @@ void eng_entity_set_orientation(nmo_engine_t *engine, int32_t index, const eng_v
     eng_entity_t *entity = eng_entity_at(engine, index);
     for (int a = 0; a < 3; a++) {
         eng_vector_t axis = {eng_nonzero(axes[a].x), eng_nonzero(axes[a].y), eng_nonzero(axes[a].z)};
-        const float inverse = (float)(1.0 / (double)nmo_vector_magnitude(&axis));
-        axis.x = axis.x * inverse * lengths[a];
-        axis.y = axis.y * inverse * lengths[a];
-        axis.z = axis.z * inverse * lengths[a];
+        eng_vector_normalize(&axis);
+        axis.x *= lengths[a];
+        axis.y *= lengths[a];
+        axis.z *= lengths[a];
         eng_matrix_set_row(&entity->world, a, &axis);
     }
     eng_entity_world_changed(engine, index, keep_children);

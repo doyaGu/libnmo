@@ -23,7 +23,7 @@ static bool ball_face(const entity_faces_t *f, int32_t face, eng_vector_t ball, 
     eng_vector_t posb = eng_collision_face_vertex(f, f->indices[face * 3 + 1]),
                  posc = eng_collision_face_vertex(f, f->indices[face * 3 + 2]);
     eng_vector_t n_ab = vsub(posb, posa);
-    float mab = eng_vector_magnitude_rounded_square(&n_ab);
+    float mab = nmo_vector_magnitude(&n_ab);
     const float inv_ab = 1.0f / mab;
     n_ab = v3(n_ab.x * inv_ab, n_ab.y * inv_ab, n_ab.z * inv_ab);
     eng_vector_t e_ab = eng_vector_cross(&n_ab, &norm);
@@ -32,7 +32,7 @@ static bool ball_face(const entity_faces_t *f, int32_t face, eng_vector_t ball, 
         return false;
     }
     eng_vector_t n_ac = vsub(posc, posa);
-    float mac = eng_vector_magnitude_rounded_square(&n_ac);
+    float mac = nmo_vector_magnitude(&n_ac);
     const float inv_ac = 1.0f / mac;
     n_ac = v3(n_ac.x * inv_ac, n_ac.y * inv_ac, n_ac.z * inv_ac);
     eng_vector_t e_ac = eng_vector_cross(&norm, &n_ac);
@@ -41,7 +41,7 @@ static bool ball_face(const entity_faces_t *f, int32_t face, eng_vector_t ball, 
         return false;
     }
     eng_vector_t n_bc = vsub(posc, posb);
-    float mbc = eng_vector_magnitude_rounded_square(&n_bc);
+    float mbc = nmo_vector_magnitude(&n_bc);
     const float inv_bc = 1.0f / mbc;
     n_bc = v3(n_bc.x * inv_bc, n_bc.y * inv_bc, n_bc.z * inv_bc);
     eng_vector_t e_bc = eng_vector_cross(&n_bc, &norm), pos_posb = vsub(ball, posb);
@@ -96,16 +96,16 @@ static bool ball_face(const entity_faces_t *f, int32_t face, eng_vector_t ball, 
             corners &= 0x011;
         }
     }
-    if ((corners & 0x100) && eng_vector_magnitude_rounded_square(&pos_posa) < radius) {
+    if ((corners & 0x100) && nmo_vector_magnitude(&pos_posa) < radius) {
         *contact = posa;
         return true;
     }
-    if ((corners & 0x010) && eng_vector_magnitude_rounded_square(&pos_posb) < radius) {
+    if ((corners & 0x010) && nmo_vector_magnitude(&pos_posb) < radius) {
         *contact = posb;
         return true;
     }
     eng_vector_t pos_posc = vsub(ball, posc);
-    if ((corners & 0x001) && eng_vector_magnitude_rounded_square(&pos_posc) < radius) {
+    if ((corners & 0x001) && nmo_vector_magnitude(&pos_posc) < radius) {
         *contact = posc;
         return true;
     }

@@ -71,7 +71,33 @@ TEST(engine_affine, singular_poses_have_finite_channels_and_invalid_inputs_prese
     ASSERT_FLOAT_EQ(4, scale.z, 0);
 }
 
+TEST(engine_affine, matrix_product_rounds_vector_lanes_before_adding_translation)
+{
+    eng_matrix_t a, b, out;
+    eng_matrix_identity(&a);
+    eng_matrix_identity(&b);
+    a.m[1][0] = 1.0f;
+    a.m[3][0] = -16777216.0f;
+    b.m[3][0] = 16777216.0f;
+    b.m[3][1] = 1.0f;
+    eng_matrix_multiply(&out, &a, &b);
+    ASSERT_FLOAT_EQ(0.0f, out.m[3][0], 0);
+    eng_matrix_multiply(&a, &a, &b);
+    ASSERT_FLOAT_EQ(1.0f, a.m[3][0], 0);
+}
+
+TEST(engine_affine, normalization_preserves_axes_outside_float_square_range)
+{
+    eng_vector_t huge_axis = {1.0e30f, 0, 0}, tiny_axis = {0, -1.0e-30f, 0};
+    nmo_vector_normalize(&huge_axis);
+    nmo_vector_normalize(&tiny_axis);
+    ASSERT_FLOAT_EQ(1.0f, huge_axis.x, 0);
+    ASSERT_FLOAT_EQ(-1.0f, tiny_axis.y, 0);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_affine, matrix_product_rounds_vector_lanes_before_adding_translation);
+REGISTER_TEST(engine_affine, normalization_preserves_axes_outside_float_square_range);
 REGISTER_TEST(engine_affine, missing_channels_match_reference_poses);
 REGISTER_TEST(engine_affine, singular_poses_have_finite_channels_and_invalid_inputs_preserve_outputs);
 TEST_MAIN_END()

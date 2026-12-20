@@ -14,40 +14,51 @@ void nmo_matrix_identity(nmo_matrix_t *m)
 void nmo_matrix_inverse_affine(nmo_matrix_t *result, const nmo_matrix_t *a)
 {
     const float(*m)[4] = a->m;
-    const double determinant = (double)m[0][0] * ((double)m[1][1] * m[2][2] - (double)m[1][2] * m[2][1]) +
-                               (double)m[0][1] * ((double)m[1][2] * m[2][0] - (double)m[1][0] * m[2][2]) +
-                               (double)m[0][2] * ((double)m[1][0] * m[2][1] - (double)m[1][1] * m[2][0]);
-    if (determinant == 0.0) {
-        return;
+    /* Vx3DInverseMatrix rounds the first triple product and saves the
+       determinant and inverse basis as floats before computing translation. */
+    const double first = (double)m[1][1] * m[2][2];
+    const double last = (double)m[1][2] * m[2][1];
+    const double terms[] = {
+        (float)(first * m[0][0]),
+        (double)m[1][2] * m[2][0] * m[0][1],
+        (double)m[0][2] * m[1][0] * m[2][1],
+        -(double)m[0][2] * m[2][0] * m[1][1],
+        -(double)m[1][0] * m[2][2] * m[0][1],
+        -last * m[0][0]
+    };
+    double positive = 0.0, negative = 0.0;
+    for (int i = 0; i < 6; ++i) {
+        if (terms[i] < 0) negative += terms[i];
+        else positive += terms[i];
     }
-    double linear[3][3];
-    for (int row = 0; row < 3; row++) {
-        for (int column = 0; column < 3; column++) {
-            const int i = (column + 1) % 3, j = (column + 2) % 3;
-            const int k = (row + 1) % 3, l = (row + 2) % 3;
-            linear[row][column] =
-                ((double)m[i][k] * m[j][l] - (double)m[i][l] * m[j][k]) / determinant;
-        }
-    }
+    const float determinant = (float)(positive + negative);
+    if (determinant == 0.0f || fabs(determinant / (positive - negative)) < 1.0e-15) return;
+    const double reciprocal = 1.0 / determinant;
     nmo_matrix_t temp;
     nmo_matrix_identity(&temp);
     for (int column = 0; column < 3; column++) {
+        const int i = (column + 1) % 3, j = (column + 2) % 3;
         for (int row = 0; row < 3; row++) {
-            temp.m[row][column] = (float)linear[row][column];
+            const int k = (row + 1) % 3, l = (row + 2) % 3;
+            const double cofactor = row == 0 && column == 0
+                ? (double)(float)first - (float)last
+                : (double)m[i][k] * m[j][l] - (double)m[i][l] * m[j][k];
+            temp.m[row][column] = (float)(cofactor * reciprocal);
         }
-        const double translation = m[3][0] * linear[0][column] + m[3][1] * linear[1][column] +
-                                   m[3][2] * linear[2][column];
-        temp.m[3][column] = (float)-translation;
+        const double x = (double)m[3][0] * temp.m[0][column];
+        const double y = (double)m[3][1] * temp.m[1][column];
+        const double z = (double)m[3][2] * temp.m[2][column];
+        temp.m[3][column] = (float)-(column == 2 ? (z + y) + x : (y + x) + z);
     }
     *result = temp;
 }
 
 void nmo_vector_transform_point(nmo_vector_t *result, const nmo_matrix_t *m, const nmo_vector_t *v)
 {
-    const double x = v->x, y = v->y, z = v->z;
+    const float x = v->x, y = v->y, z = v->z;
     float out[3];
     for (int c = 0; c < 3; c++) {
-        out[c] = (float)(x * m->m[0][c] + y * m->m[1][c] + z * m->m[2][c] + m->m[3][c]);
+        out[c] = (x * m->m[0][c] + y * m->m[1][c] + z * m->m[2][c] + m->m[3][c]);
     }
     result->x = out[0];
     result->y = out[1];
@@ -56,10 +67,10 @@ void nmo_vector_transform_point(nmo_vector_t *result, const nmo_matrix_t *m, con
 
 void nmo_vector_transform_direction(nmo_vector_t *result, const nmo_matrix_t *m, const nmo_vector_t *v)
 {
-    const double x = v->x, y = v->y, z = v->z;
+    const float x = v->x, y = v->y, z = v->z;
     float out[3];
     for (int c = 0; c < 3; c++) {
-        out[c] = (float)(x * m->m[0][c] + y * m->m[1][c] + z * m->m[2][c]);
+        out[c] = (x * m->m[0][c] + y * m->m[1][c] + z * m->m[2][c]);
     }
     result->x = out[0];
     result->y = out[1];
@@ -69,15 +80,24 @@ void nmo_vector_transform_direction(nmo_vector_t *result, const nmo_matrix_t *m,
 float nmo_vector_magnitude(const nmo_vector_t *v)
 {
     const double x = v->x, y = v->y, z = v->z;
-    return (float)sqrt((x * x + y * y) + z * z);
+    /* VxMath stores the squared length before taking the square root. */
+    const float square = (float)((x * x + y * y) + z * z);
+    return sqrtf(square);
 }
 
 void nmo_vector_normalize(nmo_vector_t *v)
 {
     const double x = v->x, y = v->y, z = v->z;
-    const double square = (x * x + y * y) + z * z;
-    if (square > 0.0) {
-        const double length = sqrt(square);
+    const double sum = (x * x + y * y) + z * z;
+    const float square = (float)sum;
+    if (square > 0.0f && isfinite(square)) {
+        const float inverse = (float)(1.0 / sqrt((double)square));
+        v->x *= inverse;
+        v->y *= inverse;
+        v->z *= inverse;
+    } else if (sum > 0.0 && isfinite(sum)) {
+        /* A finite axis can overflow or underflow a float squared length. */
+        const double length = sqrt(sum);
         v->x = (float)(x / length);
         v->y = (float)(y / length);
         v->z = (float)(z / length);
