@@ -25,6 +25,7 @@
 #include "geometry_cache.h"
 #include "../platform/platform.h"
 #endif
+#include "../engine/motion/physics/physics_internal.h"
 #include "../core/rotation.h"
 #include "core/nmo_math.h"
 #include "../core/allocator_util.h"
@@ -95,6 +96,17 @@ static inline void read_body(const ivp_body_t *body, nmo_physics_ivp_body_state_
     } else {
         *out = (nmo_physics_ivp_body_state_t){.entity = body->entity};
     }
+}
+
+bool nmo_physics_ivp_reset_clock(nmo_physics_ivp_t *physics, double next_psi_seconds, float delta_ms)
+{
+    if (!physics || !physics->env || !isfinite(next_psi_seconds) || next_psi_seconds <= 0 ||
+        !isfinite(delta_ms) || delta_ms <= 0) return false;
+    eng_physics_t *state = eng_physics_of(physics->engine);
+    if (!state) return false;
+    ivp_environment_reset_replay_clock(physics->env, next_psi_seconds);
+    state->delta = delta_ms;
+    return true;
 }
 
 bool nmo_physics_ivp_body_state_at(const nmo_physics_ivp_t *p, size_t index,

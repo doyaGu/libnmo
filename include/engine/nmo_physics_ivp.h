@@ -68,6 +68,9 @@ typedef struct nmo_physics_ivp_body_state {
  * @return Number of records, or zero for NULL.
  */
 size_t nmo_physics_ivp_body_count(const nmo_physics_ivp_t *physics);
+/** Reset the IVP clock between steps, keeping queued event offsets and body state. */
+bool nmo_physics_ivp_reset_clock(nmo_physics_ivp_t *physics, double next_psi_seconds, float delta_ms);
+
 /**
  * @brief Copy one body's last-PSI observation.
  * @param physics Attached provider to inspect between frames on its owning thread.
