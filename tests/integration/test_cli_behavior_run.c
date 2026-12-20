@@ -662,6 +662,43 @@ TEST(cli_behavior_run, pool_scales_to_16_workers_and_supports_batch_ops)
 }
 #endif
 
+TEST(cli_behavior_run, lua_redirects_runtime_links_and_controls_frame_time)
+{
+    const char *path = NMO_TEST_SCRATCH_FILE("cli_behavior_links.cmo");
+    const char *script = NMO_TEST_SCRATCH_FILE("cli_behavior_links.lua");
+    nmo_object_id_t behavior = 0;
+    write_run_fixture(path, RUN_OK, &behavior);
+    write_text_file(script,
+                    "local seen = 0\n"
+                    "function on_start(run)\n"
+                    "    local z = string.char(120,156,171,168,172,2,0,2,215,1,108)\n"
+                    "    assert(run:inflate(z, 3) == 'xyz')\n"
+                    "    assert(not pcall(run.inflate, run, z, 4))\n"
+                    "    assert(not pcall(run.key, run, 256, true))\n"
+                    "    run:key(1, true)\n"
+                    "    run:set_delta(8)\n"
+                    "    run:order_owners_by_id()\n"
+                    "    run:redirect('Script', nil, 'First', 'First', 'After')\n"
+                    "    assert(not pcall(run.activate, run, 'Script', 'First', 0, 1, 0))\n"
+                    "    run:disconnect('Script', 'First', 1, 1)\n"
+                    "    run:watch('execute', 'First', function() error('unexpected execution') end)\n"
+                    "    run:watch('execute', 'After', function(result, parent)\n"
+                    "        assert(parent == 'Script')\n"
+                    "        seen = seen + 1\n"
+                    "    end)\n"
+                    "end\n"
+                    "function on_frame(run)\n"
+                    "    if run.frame == 0 then run:set_delta(12) end\n"
+                    "end\n"
+                    "function on_end(run) assert(run.time == 20 and seen == 1) end\n");
+    char args[2048];
+    snprintf(args, sizeof(args), "behavior run -q --start all --frames 2 --lua \"%s\" \"%s\"", script, path);
+    run_result_t result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    remove(script);
+    remove(path);
+}
+
 TEST(cli_behavior_run, lua_script_watches_the_run_and_fails_it)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
@@ -1169,6 +1206,7 @@ REGISTER_TEST(cli_behavior_run, finite_steering_returns_arrow_keys_to_the_player
 REGISTER_TEST(cli_behavior_run, physics_trace_reports_output_failures);
 REGISTER_TEST(cli_behavior_run, observe_array_reports_final_cells);
 REGISTER_TEST(cli_behavior_run, lua_script_watches_the_run_and_fails_it);
+REGISTER_TEST(cli_behavior_run, lua_redirects_runtime_links_and_controls_frame_time);
 REGISTER_TEST(cli_behavior_run, record_uses_match_the_script_model);
 REGISTER_TEST(cli_behavior_run, record_uses_names_activated_scripts);
 REGISTER_TEST(cli_behavior_run, optimized_copy_preserves_script_material_slots);

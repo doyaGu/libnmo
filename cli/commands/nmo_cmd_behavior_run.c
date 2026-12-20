@@ -750,6 +750,7 @@ static void run_send_messages(nmo_engine_t *engine, const run_message_t *message
 
 
 typedef struct run_state {
+    run_lua_t *lua;
     const nmo_script_model_t *model;
     const nmo_engine_t *engine;
 #ifdef NMO_HAS_PHYSICS_IVP
@@ -894,6 +895,7 @@ static void run_gameplay_trace(const nmo_engine_event_t *event, void *user_data)
 static void run_trace(const nmo_engine_event_t *event, void *user_data)
 {
     run_state_t *state = (run_state_t *)user_data;
+    if (state->lua) run_lua_event(state->lua, event);
     run_uses_event(state->uses, state->engine, event);
     if (state->args->control || state->args->steer != NULL) run_gameplay_trace(event, state);
     const bool need_node = !state->args->quiet || event->kind == NMO_ENGINE_EVENT_EXECUTE ||
@@ -2579,6 +2581,7 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
         provider = physics;
 #endif
         lua = run_lua_open(args->lua, args->lua_args, args->lua_arg_count, engine, provider);
+        state.lua = lua;
         if (lua == NULL) {
             status = NMO_ERR_INVALID_ARGUMENT;
         }
@@ -2690,6 +2693,7 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
         if (run_lua_failed(lua) && exit_code == NMO_CLI_EXIT_SUCCESS) {
             exit_code = NMO_CLI_EXIT_STRICT_FAILURE;
         }
+        state.lua = NULL;
         run_lua_close(lua);
         lua = NULL;
     }

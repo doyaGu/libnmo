@@ -23,12 +23,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+enum {
+    RUN_WATCH_ACTIVATE,
+    RUN_WATCH_EXECUTE,
+    RUN_WATCH_RECEIVE,
+    RUN_WATCH_COUNT
+};
+
 struct run_lua {
     nmo_lua_runtime_t *runtime;
     nmo_engine_t *engine;
     uint32_t frame;
     float delta_ms;
+    int watch[RUN_WATCH_COUNT];
     int methods;
+    bool dispatching;
     struct nmo_physics_ivp *physics;
     bool stopped;
     bool failed;
@@ -37,6 +46,7 @@ struct run_lua {
 static run_lua_t *run_lua_self(lua_State *L)
 {
     run_lua_t *lua = lua_touserdata(L, lua_upvalueindex(1));
+    if (lua->dispatching) luaL_error(L, "run methods are unavailable during event dispatch");
     return lua;
 }
 
@@ -315,6 +325,66 @@ static int run_lua_reset_clock(lua_State *L)
 }
 #endif
 
+/* Subscriptions are keyed by event kind and behavior or message name. Only
+ * the callback arguments are exposed during dispatch. Edits belong between ticks. */
+static int run_lua_watch(lua_State *L)
+{
+    static const char *const kinds[RUN_WATCH_COUNT + 1] = {
+        [RUN_WATCH_ACTIVATE] = "activate",
+        [RUN_WATCH_EXECUTE] = "execute",
+        [RUN_WATCH_RECEIVE] = "receive",
+    };
+    int kind = luaL_checkoption(L, 2, NULL, kinds);
+    const char *name = luaL_checkstring(L, 3);
+    luaL_checktype(L, 4, LUA_TFUNCTION);
+    run_lua_t *lua = run_lua_self(L);
+    if (!lua->watch[kind]) {
+        lua_newtable(L);
+        lua->watch[kind] = luaL_ref(L, LUA_REGISTRYINDEX);
+    }
+    lua_rawgeti(L, LUA_REGISTRYINDEX, lua->watch[kind]);
+    lua_pushvalue(L, 4);
+    lua_setfield(L, -2, name);
+    return 0;
+}
+
+void run_lua_event(run_lua_t *lua, const nmo_engine_event_t *event)
+{
+    if (!lua || lua->failed) return;
+    int kind;
+    switch (event->kind) {
+    case NMO_ENGINE_EVENT_ACTIVATE: kind = RUN_WATCH_ACTIVATE; break;
+    case NMO_ENGINE_EVENT_EXECUTE: kind = RUN_WATCH_EXECUTE; break;
+    case NMO_ENGINE_EVENT_MESSAGE_RECEIVED: kind = RUN_WATCH_RECEIVE; break;
+    default: return;
+    }
+    if (!lua->watch[kind]) return;
+    nmo_engine_t *engine = lua->engine;
+    const char *name = event->kind == NMO_ENGINE_EVENT_MESSAGE_RECEIVED
+        ? nmo_engine_message_type_name(engine, event->result)
+        : nmo_engine_object_name(engine, event->behavior_id);
+    if (!name) return;
+    lua_State *L = nmo_lua_runtime_state(lua->runtime);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, lua->watch[kind]);
+    if (lua_getfield(L, -1, name) != LUA_TFUNCTION) {
+        lua_pop(L, 2);
+        return;
+    }
+    nmo_object_id_t parent = nmo_engine_behavior_parent(engine, event->behavior_id);
+    lua_pushinteger(L, event->result);
+    lua_pushstring(L, parent ? nmo_engine_object_name(engine, parent) : NULL);
+    lua->dispatching = true;
+    int status = lua_pcall(L, 2, 0, 0);
+    lua->dispatching = false;
+    if (status != LUA_OK) {
+        const char *error = lua_tostring(L, -1);
+        fprintf(stderr, "Error: --lua event %s: %s\n", name, error ? error : "callback failed");
+        lua->failed = true;
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+}
+
 float run_lua_delta_ms(const run_lua_t *lua)
 {
     return lua ? lua->delta_ms : 0.0f;
@@ -331,7 +401,7 @@ static void run_lua_push_run(lua_State *L, run_lua_t *lua)
 {
     static const luaL_Reg methods[] = {
         {"cell", run_lua_cell},     {"array", run_lua_rows}, {"entity", run_lua_entity},
-        {"set_integer", run_lua_set_integer},
+        {"set_integer", run_lua_set_integer}, {"watch", run_lua_watch},
         {"redirect", run_lua_redirect}, {"activate", run_lua_activate},
         {"disconnect", run_lua_disconnect}, {"order_owners_by_id", run_lua_order_owners},
         {"set_delta", run_lua_delta}, {"inflate", run_lua_inflate},

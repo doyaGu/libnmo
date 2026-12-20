@@ -2,7 +2,8 @@
  * @file nmo_cmd_behavior_run_lua.h
  * @brief nmo behavior run --lua: a Lua script that watches and steers a run.
  *
- * on_start(run) runs before the first step.
+ * on_start(run) runs before the first step. Watch callbacks observe the result
+ * and parent name during dispatch, and cannot call back into the engine.
  * The script's on_frame(run) runs after every frame and on_end(run) after the
  * last one; through `run` it reads data arrays and entities, sends messages,
  * holds keys and stops the run. An error in it (assert() included) fails the run.
@@ -19,6 +20,7 @@
 typedef struct run_lua run_lua_t;
 struct nmo_physics_ivp;
 
+void run_lua_event(run_lua_t *lua, const nmo_engine_event_t *event);
 float run_lua_delta_ms(const run_lua_t *lua);
 
 /* Load `path` with `args` as its arg[1]...; NULL (message printed) on failure. */
