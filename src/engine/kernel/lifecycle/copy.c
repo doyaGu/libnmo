@@ -22,6 +22,7 @@
  */
 
 #include "../../engine_internal.h"
+#include "../world/world.h"
 #include "engine/sdk/nmo_engine_object.h"
 
 #include "format/nmo_chunk_api.h"
@@ -816,11 +817,64 @@ typedef struct copy_batch {
     nmo_object_id_t first, last;
 } copy_batch_t;
 
-/* The copies of the set's objects that group with `owner`'s, in request order: their IDs (the
+/* CKDependenciesContext creates copies by traversing its XNHashTable. Keep
+   the original request indexes for reference remapping and the caller's results.
+   A chain holds one-based indexes; doubling splits it into the same bucket and
+   the bucket just above the old mask, pushing to the front in both cases. */
+typedef struct copy_order {
+    size_t capacity;
+    uint32_t *heads;
+    uint32_t *links;
+} copy_order_t;
+
+static void link_dependency(copy_order_t *order, uint32_t registration, uint32_t entry)
+{
+    size_t bucket = registration & (order->capacity - 1);
+    order->links[entry - 1] = order->heads[bucket];
+    order->heads[bucket] = entry;
+}
+
+static bool build_copy_order(const copy_set_t *set, copy_order_t *order)
+{
+    size_t count = set->ids.count;
+    size_t capacity = 16;
+    while (count > capacity - capacity / 4) {
+        if (capacity > SIZE_MAX / 2) return false;
+        capacity *= 2;
+    }
+    if (count > SIZE_MAX - capacity || count > INT32_MAX) return false;
+    order->heads = nmo_alloc_zeroed_array(set->engine->host_allocator, capacity + count,
+                                           sizeof(uint32_t), _Alignof(uint32_t));
+    if (!order->heads) return false;
+    order->links = order->heads + capacity;
+    order->capacity = 16;
+    const nmo_object_id_t *ids = set->ids.data;
+    const nmo_world_t *world = set->engine->world;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (i == order->capacity - order->capacity / 4) {
+            size_t old = order->capacity;
+            order->capacity *= 2;
+            for (size_t bucket = 0; bucket < old; ++bucket) {
+                uint32_t entry = order->heads[bucket];
+                order->heads[bucket] = 0;
+                while (entry) {
+                    uint32_t next = order->links[entry - 1];
+                    link_dependency(order, eng_world_registration(world, ids[entry - 1]), entry);
+                    entry = next;
+                }
+            }
+        }
+        link_dependency(order, eng_world_registration(world, ids[i]), i + 1);
+    }
+    return true;
+}
+
+/* The copies of the set's objects that group with `owner`'s, in dependency order: their IDs (the
    created objects' window, or a new world module's) and their rows, of their originals' classes,
    names and flags */
 static nmo_status_t add_copies(nmo_engine_t *engine, int32_t owner, const copy_set_t *set,
-                               nmo_object_id_t *copies, copy_batch_t *out_batch)
+                               const copy_order_t *order, nmo_object_id_t *copies,
+                               copy_batch_t *out_batch)
 {
     nmo_world_t *world = engine->world;
     nmo_object_id_t count = 0;
@@ -829,14 +883,17 @@ static nmo_status_t add_copies(nmo_engine_t *engine, int32_t owner, const copy_s
     int32_t module = eng_world_module_take(engine, owner, count, &next);
     if (module < 0) return NMO_ERR_NOMEM;
     *out_batch = (copy_batch_t){module, next, next + count - 1u};
-    for (size_t i = 0; i < set->ids.count; i++) {
-        nmo_object_id_t original = NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i];
-        if (!in_group(engine, owner, original)) continue;
-        nmo_status_t status = nmo_world_add(world, next, nmo_world_class(world, original),
-                                            nmo_world_name(world, original));
-        if (status == NMO_OK) status = nmo_world_set_flags(world, next, nmo_world_flags(world, original));
-        if (status != NMO_OK) return status;
-        copies[i] = next++;
+    for (size_t bucket = 0; bucket < order->capacity; ++bucket) {
+        for (uint32_t entry = order->heads[bucket]; entry; entry = order->links[entry - 1]) {
+            size_t i = entry - 1;
+            nmo_object_id_t original = NMO_ARRAY_DATA(nmo_object_id_t, &set->ids)[i];
+            if (!in_group(engine, owner, original)) continue;
+            nmo_status_t status = nmo_world_add(world, next, nmo_world_class(world, original),
+                                                nmo_world_name(world, original));
+            if (status == NMO_OK) status = nmo_world_set_flags(world, next, nmo_world_flags(world, original));
+            if (status != NMO_OK) return status;
+            copies[i] = next++;
+        }
     }
     return NMO_OK;
 }
@@ -982,6 +1039,7 @@ static nmo_status_t copy_objects(nmo_engine_t *engine, const nmo_object_id_t *id
     eng_array_t *arrays = NULL;
     nmo_object_id_t *copies = NULL;
     copy_batch_t *batches = NULL;
+    copy_order_t order = {0};
     nmo_status_t status = set.status;
     size_t n = set.ids.count;
     if (status != NMO_OK || n == 0) goto done;
@@ -1025,7 +1083,7 @@ static nmo_status_t copy_objects(nmo_engine_t *engine, const nmo_object_id_t *id
     (void)eng_beobjects_slice(engine, &first_object);
     size_t first_link = engine->links.count;
     batches = nmo_alloc_zeroed_array(allocator, n, sizeof(*batches), _Alignof(copy_batch_t));
-    if (batches == NULL) {
+    if (batches == NULL || !build_copy_order(&set, &order)) {
         status = NMO_ERR_NOMEM;
         goto done;
     }
@@ -1039,7 +1097,7 @@ static nmo_status_t copy_objects(nmo_engine_t *engine, const nmo_object_id_t *id
             status = NMO_ERR_INVALID_STATE;
             goto done;
         }
-        status = add_copies(engine, module->owner, &set, copies, &batches[batch_count++]);
+        status = add_copies(engine, module->owner, &set, &order, copies, &batches[batch_count++]);
         if (status != NMO_OK) goto done;
     }
     /* Their states, once every copy has its ID, so every reference reaches its copy */
@@ -1072,6 +1130,7 @@ done:
         for (size_t i = 0; i < n; i++) eng_array_release(&arrays[i]);
         nmo_free(allocator, arrays);
     }
+    nmo_free(engine->host_allocator, order.heads);
     nmo_free(allocator, batches);
     nmo_free(allocator, copies);
     release_copy_set(&set);

@@ -2207,6 +2207,26 @@ TEST(engine_copy, mesh_edits_leave_the_host_document_unchanged)
     fixture_end(&f);
 }
 
+TEST(engine_copy, dependency_buckets_preserve_result_mapping_after_growth)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t originals[13], copies[13];
+    for (int i = 12; i >= 0; --i) {
+        originals[i] = fixture_create(&f, NMO_CID_MATERIAL, "Material");
+    }
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, originals, 13, false, copies));
+    /* Thirteen dependencies grow the 16-bucket table. All of their source
+       registrations fit in the new mask, in reverse request order. */
+    for (int i = 1; i < 13; ++i) {
+        ASSERT_EQ(eng_world_registration(f.engine->world, copies[i]) + 1,
+                  eng_world_registration(f.engine->world, copies[i - 1]));
+    }
+    fixture_end(&f);
+}
+
 TEST(engine_copy, dynamic_registrations_reuse_slots_without_reusing_world_ids)
 {
     engine_fixture_t f;
@@ -2232,6 +2252,7 @@ TEST(engine_copy, dynamic_registrations_reuse_slots_without_reusing_world_ids)
 }
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_copy, dependency_buckets_preserve_result_mapping_after_growth);
 REGISTER_TEST(engine_copy, dynamic_registrations_reuse_slots_without_reusing_world_ids);
 REGISTER_TEST(engine_copy, custom_parameter_copy_runs_for_output_writes_and_dataarray_separation);
 REGISTER_TEST(engine_copy, compatible_parameter_copy_uses_destination_hook);
