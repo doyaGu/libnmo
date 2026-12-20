@@ -6,6 +6,7 @@
 #include "nmo_cmd_behavior_run_lua.h"
 
 #include "../nmo_run_host.h"
+#include "../../src/format/zlib_codec.h"
 #ifdef NMO_HAS_PHYSICS_IVP
 #include "engine/nmo_physics_ivp.h"
 #endif
@@ -91,6 +92,10 @@ static void run_lua_push_cell(lua_State *L, run_lua_t *lua, nmo_object_id_t arra
         break;
     case CKARRAYTYPE_OBJECT:
         lua_pushinteger(L, (lua_Integer)cell.value);
+        break;
+    case CKARRAYTYPE_PARAMETER:
+        if (cell.data) lua_pushlstring(L, cell.data, cell.size);
+        else lua_pushnil(L);
         break;
     default:
         lua_pushnil(L);
@@ -178,10 +183,16 @@ static int run_lua_send(lua_State *L)
     return 0;
 }
 
-/* run:key(name, down): hold a key down (true) or let it go */
+/* run:key(name_or_scan_code, down): hold a key down (true) or let it go */
 static int run_lua_key(lua_State *L)
 {
     run_lua_t *lua = run_lua_self(L);
+    if (lua_isinteger(L, 2)) {
+        lua_Integer code = lua_tointeger(L, 2);
+        if (code <= 0 || code >= 256) return luaL_error(L, "invalid keyboard scan code");
+        nmo_engine_set_key(lua->engine, (uint32_t)code, lua_toboolean(L, 3) != 0);
+        return 0;
+    }
     size_t length = 0;
     const char *name = luaL_checklstring(L, 2, &length);
     uint32_t code = nmo_run_key_code(name, length);
@@ -198,6 +209,39 @@ static int run_lua_delta(lua_State *L)
     if (!(delta > 0) || !isfinite(delta)) return luaL_error(L, "invalid frame delta");
     run_lua_self(L)->delta_ms = delta;
     return 0;
+}
+
+static int run_lua_set_integer(lua_State *L)
+{
+    run_lua_t *lua = run_lua_self(L);
+    nmo_object_id_t array = run_lua_array(L, lua, 2);
+    lua_Integer row = luaL_checkinteger(L, 3), value = luaL_checkinteger(L, 5);
+    if (!array || row < 0 || row >= nmo_engine_array_row_count(lua->engine, array))
+        return luaL_error(L, "invalid array or row");
+    int32_t col = run_lua_column(L, lua, array, 4);
+    nmo_engine_cell_t cell;
+    if (value < INT32_MIN || value > INT32_MAX ||
+        nmo_engine_array_get_cell(lua->engine, array, (int32_t)row, col, &cell) != NMO_OK ||
+        cell.type != CKARRAYTYPE_INT) return luaL_error(L, "expected a 32-bit integer cell");
+    cell.value = (uint32_t)value;
+    if (nmo_engine_array_set_cell(lua->engine, array, (int32_t)row, col, &cell) != NMO_OK)
+        return luaL_error(L, "cannot update cell");
+    return 0;
+}
+
+static int run_lua_inflate(lua_State *L)
+{
+    size_t length = 0;
+    const char *input = luaL_checklstring(L, 2, &length);
+    lua_Integer size = luaL_checkinteger(L, 3);
+    if (size <= 0 || (uint64_t)size > SIZE_MAX) return luaL_error(L, "invalid output size");
+    size_t written = (size_t)size;
+    luaL_Buffer buffer;
+    char *out = luaL_buffinitsize(L, &buffer, written);
+    if (nmo_zlib_uncompress((uint8_t *)out, &written, (const uint8_t *)input, length) ||
+        written != (size_t)size) return luaL_error(L, "invalid zlib stream or output size");
+    luaL_pushresultsize(&buffer, written);
+    return 1;
 }
 
 #ifdef NMO_HAS_PHYSICS_IVP
@@ -227,7 +271,8 @@ static void run_lua_push_run(lua_State *L, run_lua_t *lua)
 {
     static const luaL_Reg methods[] = {
         {"cell", run_lua_cell},     {"array", run_lua_rows}, {"entity", run_lua_entity},
-        {"set_delta", run_lua_delta},
+        {"set_integer", run_lua_set_integer},
+        {"set_delta", run_lua_delta}, {"inflate", run_lua_inflate},
 #ifdef NMO_HAS_PHYSICS_IVP
         {"reset_physics_clock", run_lua_reset_clock},
 #endif
