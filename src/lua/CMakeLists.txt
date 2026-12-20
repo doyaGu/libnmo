@@ -37,7 +37,12 @@ if(NMO_BUILD_SHARED)
     # A shared build is a single library: the component compiles into nmo, and
     # nmo_lua is an interface target so consumers link it the same way.
     target_sources(nmo PRIVATE ${NMO_LUA_SOURCES})
-    target_link_libraries(nmo PRIVATE lua::lua)
+    if(WIN32 AND NOT LUA_BUILD_SHARED)
+        # WINDOWS_EXPORT_ALL_SYMBOLS scans object files, not members of linked archives.
+        target_sources(nmo PRIVATE $<TARGET_OBJECTS:liblua_objects>)
+    else()
+        target_link_libraries(nmo PRIVATE lua::lua)
+    endif()
     target_include_directories(nmo PUBLIC $<BUILD_INTERFACE:${LUA_RESOLVED_SOURCE_ROOT}/src>)
     target_include_directories(nmo PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     add_dependencies(nmo nmo_lua_embedded)
