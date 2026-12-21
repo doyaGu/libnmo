@@ -41,7 +41,21 @@ typedef struct runtime_id_map {
     const nmo_id_remap_t *table;
     nmo_object_id_map_fn map;
     void *user;
+    /* Parameter sub-chunks are left to the caller. */
+    bool skip_parameter_subchunks;
+    /* Told of each reference to an object its slot does not expect, which
+       keeps the index it was read with and so cannot be mapped */
+    void (*mismatched)(void *user, nmo_object_id_t id);
 } runtime_id_map_t;
+
+/* Whether `remap` maps the object `ref` refers to */
+static bool runtime_ref_follows(const runtime_id_map_t *remap, const nmo_ref_t *ref)
+{
+    if (ref->state == NMO_REF_CLASS_MISMATCH && remap != NULL && remap->mismatched != NULL) {
+        remap->mismatched(remap->user, ref->id);
+    }
+    return ref->state == NMO_REF_RESOLVED;
+}
 
 static bool runtime_lookup_mapping(
     const runtime_id_map_t *remap,
@@ -72,7 +86,7 @@ static bool runtime_resolve_remapped_ref(
     nmo_object_id_t *out_replacement_id)
 {
     (void)expected_class_id;
-    if (ref == NULL || ref->state != NMO_REF_RESOLVED) return false;
+    if (ref == NULL || !runtime_ref_follows(context, ref)) return false;
     return runtime_lookup_mapping(
         (const runtime_id_map_t *)context, ref->id, out_replacement_id);
 }
@@ -107,7 +121,7 @@ static bool runtime_remap_ref_field(
         if (field->size == sizeof(nmo_ref_t)) {
             nmo_ref_t *ref = (nmo_ref_t *)nmo_field_get_ptr(
                 ctx->instance, field);
-            if (ref != NULL && ref->state == NMO_REF_RESOLVED) {
+            if (ref != NULL && runtime_ref_follows(ctx->remap, ref)) {
                 nmo_object_id_t mapped = NMO_OBJECT_ID_NONE;
                 if (runtime_lookup_mapping(ctx->remap, ref->id, &mapped)) {
                     ref->id = mapped;
@@ -144,7 +158,7 @@ static bool runtime_remap_ref_field(
             nmo_ref_t *refs = (nmo_ref_t *)arr->data;
             for (size_t i = 0; i < arr->count; ++i) {
                 nmo_object_id_t mapped = NMO_OBJECT_ID_NONE;
-                if (refs[i].state == NMO_REF_RESOLVED &&
+                if (runtime_ref_follows(ctx->remap, &refs[i]) &&
                     runtime_lookup_mapping(ctx->remap, refs[i].id, &mapped)) {
                     refs[i].id = mapped;
                 }
@@ -190,7 +204,7 @@ static bool runtime_remap_ref_field(
             if (count == 0) return true;
             for (uint32_t i = 0; i < count; ++i) {
                 nmo_object_id_t mapped = NMO_OBJECT_ID_NONE;
-                if ((*refs_ptr)[i].state == NMO_REF_RESOLVED &&
+                if (runtime_ref_follows(ctx->remap, &(*refs_ptr)[i]) &&
                     runtime_lookup_mapping(
                         ctx->remap, (*refs_ptr)[i].id, &mapped)) {
                     (*refs_ptr)[i].id = mapped;
@@ -257,7 +271,7 @@ static nmo_status_t runtime_remap_behavior_refs(
             nmo_behavior_ref_t, arrays[i]);
         for (size_t j = 0; j < arrays[i]->count; ++j) {
             nmo_object_id_t mapped = NMO_OBJECT_ID_NONE;
-            if (refs[j].ref.state == NMO_REF_RESOLVED &&
+            if (runtime_ref_follows(remap, &refs[j].ref) &&
                 runtime_lookup_mapping(remap, refs[j].ref.id, &mapped)) {
                 refs[j].ref.id = mapped;
             }
@@ -291,7 +305,7 @@ static nmo_status_t runtime_remap_beobject_attributes(
         nmo_beobject_attribute_t, &state->attributes);
     for (size_t i = 0; i < state->attributes.count; ++i) {
         nmo_object_id_t mapped = NMO_OBJECT_ID_NONE;
-        if (attributes[i].parameter.state == NMO_REF_RESOLVED &&
+        if (runtime_ref_follows(remap, &attributes[i].parameter) &&
             runtime_lookup_mapping(
                 remap, attributes[i].parameter.id, &mapped)) {
             attributes[i].parameter.id = mapped;
@@ -302,7 +316,7 @@ static nmo_status_t runtime_remap_beobject_attributes(
         nmo_beobject_legacy_attribute_t, &state->legacy_attributes);
     for (size_t i = 0; i < state->legacy_attributes.count; ++i) {
         nmo_object_id_t mapped = NMO_OBJECT_ID_NONE;
-        if (legacy_attributes[i].parameter.state == NMO_REF_RESOLVED &&
+        if (runtime_ref_follows(remap, &legacy_attributes[i].parameter) &&
             runtime_lookup_mapping(
                 remap, legacy_attributes[i].parameter.id, &mapped)) {
             legacy_attributes[i].parameter.id = mapped;
@@ -324,7 +338,7 @@ static nmo_status_t runtime_remap_grid_layers(
         nmo_grid_layer_t, &state->layers);
     for (size_t i = 0; i < state->layers.count; ++i) {
         nmo_object_id_t mapped = NMO_OBJECT_ID_NONE;
-        if (layers[i].ref.state == NMO_REF_RESOLVED &&
+        if (runtime_ref_follows(remap, &layers[i].ref) &&
             runtime_lookup_mapping(remap, layers[i].ref.id, &mapped)) {
             layers[i].ref.id = mapped;
         }
@@ -347,7 +361,7 @@ static nmo_status_t runtime_remap_place_refs(
         nmo_ref_t *refs[] = {&entries[i].place, &entries[i].portal};
         for (size_t j = 0; j < 2; ++j) {
             nmo_object_id_t mapped = NMO_OBJECT_ID_NONE;
-            if (refs[j]->state == NMO_REF_RESOLVED &&
+            if (runtime_ref_follows(remap, refs[j]) &&
                 runtime_lookup_mapping(remap, refs[j]->id, &mapped)) {
                 refs[j]->id = mapped;
             }
@@ -368,7 +382,7 @@ static nmo_status_t runtime_remap_3dentity_skin_refs(
     for (uint32_t i = 0; i < skin->bone_count; ++i) {
         nmo_ref_t *ref = &skin->bones[i].bone;
         nmo_object_id_t mapped = NMO_OBJECT_ID_NONE;
-        if (ref->state == NMO_REF_RESOLVED &&
+        if (runtime_ref_follows(remap, ref) &&
             runtime_lookup_mapping(remap, ref->id, &mapped)) {
             ref->id = mapped;
         }
@@ -435,7 +449,7 @@ static nmo_status_t runtime_remap_dataarray_refs(
             }
 
             nmo_object_id_t mapped = NMO_OBJECT_ID_NONE;
-            if (ref->state == NMO_REF_RESOLVED &&
+            if (runtime_ref_follows(remap, ref) &&
                 runtime_lookup_mapping(remap, ref->id, &mapped)) {
                 ref->id = mapped;
             }
@@ -536,7 +550,8 @@ static nmo_status_t runtime_remap_refs(
         }
         if (nmo_guid_equals(current->guid, CKPGUID_PARAMETER)) {
             nmo_parameter_state_t *param = (nmo_parameter_state_t *)current_instance;
-            if (param->mode == CKPARAM_MODE_SUBCHUNK && param->subchunk != NULL) {
+            if (param->mode == CKPARAM_MODE_SUBCHUNK && param->subchunk != NULL &&
+                !remap->skip_parameter_subchunks) {
                 NMO_RETURN_IF_ERROR(nmo_parameter_remap_subchunk(
                     param, param->subchunk->arena,
                     runtime_remap_subchunk_id, (void *)remap));
@@ -580,6 +595,25 @@ nmo_status_t nmo_runtime_map_refs(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     const runtime_id_map_t function = {.map = map, .user = user};
+    return runtime_remap_refs(type, instance, &function);
+}
+
+nmo_status_t nmo_runtime_map_refs_but_subchunks(
+    const nmo_type_descriptor_t *type,
+    void *instance,
+    nmo_object_id_map_fn map,
+    void (*mismatched)(void *user, nmo_object_id_t id),
+    void *user)
+{
+    if (type == NULL || instance == NULL || map == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    const runtime_id_map_t function = {
+        .map = map,
+        .user = user,
+        .skip_parameter_subchunks = true,
+        .mismatched = mismatched,
+    };
     return runtime_remap_refs(type, instance, &function);
 }
 

@@ -7,6 +7,16 @@
 #include "object/nmo_object_query.h"
 #include "format/nmo_object.h"
 #include "object/nmo_context.h"
+#include "document/nmo_document_objects.h"
+#include "object/nmo_scene_edit.h"
+#include "object/builtin/nmo_scene_schemas.h"
+#include "object/builtin/nmo_parameter_schemas.h"
+#include "object/builtin/nmo_parameterlocal_schemas.h"
+#include "document/nmo_document_load.h"
+#include "document/nmo_document_save.h"
+#include "core/nmo_arena.h"
+#include "type/nmo_object_guids.h"
+#include "type/nmo_param_guids.h"
 #include "../../src/document/document_internal.h"
 #include <stdio.h>
 
@@ -159,7 +169,251 @@ TEST(object_edit_api, large_duplicate_rename_restores_order_on_failed_commit) {
     nmo_context_release(ctx);
 }
 
+static size_t group_members(nmo_document_t *doc, nmo_object_id_t group, nmo_object_id_t *ids) {
+    size_t count = 0;
+    return nmo_document_group_members(doc, group, ids, 4, &count) == NMO_OK ? count : SIZE_MAX;
+}
+
+TEST(object_edit_api, redirect_points_references_at_the_replacement) {
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(doc);
+    nmo_object_id_t stub, real, other, first, second, members[4];
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DENTITY, "stub", (nmo_guid_t){0}, &stub, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DOBJECT, "real", (nmo_guid_t){0}, &real, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DENTITY, "other", (nmo_guid_t){0}, &other, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_GROUP, "first", (nmo_guid_t){0}, &first, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_GROUP, "second", (nmo_guid_t){0}, &second, NULL));
+    nmo_document_edit_t *edit;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "members", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, first, other));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, first, stub));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, second, stub));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+
+    /* A replacement must derive from the replaced object's class; no chains. */
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "rejected", &edit));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_object_edit_redirect(edit, &stub, &first, 1));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_object_edit_redirect(edit, &real, &stub, 1));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_object_edit_redirect(edit, &stub, &stub, 1));
+    nmo_object_id_t from[2] = {stub, real}, to[2] = {real, other};
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_object_edit_redirect(edit, from, to, 2));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_redirect(edit, &stub, &real, 1));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_object_edit_redirect(edit, &real, &other, 1));
+    /* Deferred: nothing changes until the commit, and a rollback keeps it all. */
+    ASSERT_EQ(2u, group_members(doc, first, members));
+    ASSERT_EQ(stub, members[1]);
+    nmo_document_edit_rollback(edit);
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, stub));
+    ASSERT_EQ(1u, group_members(doc, second, members));
+    ASSERT_EQ(stub, members[0]);
+
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "redirect", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_redirect(edit, &stub, &real, 1));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    ASSERT_NULL(nmo_object_repository_find_by_id(repo, stub));
+    ASSERT_EQ(2u, group_members(doc, first, members));
+    ASSERT_EQ(other, members[0]);
+    ASSERT_EQ(real, members[1]);
+    ASSERT_EQ(1u, group_members(doc, second, members));
+    ASSERT_EQ(real, members[0]);
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
+static nmo_parameter_state_t *local_parameter(nmo_document_t *doc, nmo_object_id_t id)
+{
+    nmo_object_t *object = nmo_object_repository_find_by_id(nmo_document_internal_repository(doc), id);
+    nmo_parameterlocal_state_t *state = object ? nmo_object_get_state(object) : NULL;
+    return state ? &state->base : NULL;
+}
+
+/* A struct parameter whose first member is `target` */
+static void set_struct_target(nmo_document_t *doc, nmo_object_id_t param, nmo_object_id_t target)
+{
+    static const uint32_t effect = 3u;
+    const nmo_parameter_struct_member_t members[2] = {
+        {.type_guid = CKPGUID_3DENTITY, .mode = CKPARAM_MODE_OBJECT, .object_id = target},
+        {.type_guid = CKPGUID_TEXGENEFFECT, .mode = CKPARAM_MODE_BUFFER,
+         .buffer_data = &effect, .buffer_size = sizeof(effect)},
+    };
+    nmo_parameter_state_t *state = local_parameter(doc, param);
+    ASSERT_NOT_NULL(state);
+    ASSERT_EQ(NMO_OK, nmo_parameter_set_struct(state, nmo_document_internal_arena(doc),
+                                               CKPGUID_TEXGENEFFECT, members, 2u));
+}
+
+/* The first member of a struct parameter as stored, or NMO_OBJECT_ID_INVALID */
+static nmo_object_id_t struct_target(nmo_document_t *doc, nmo_object_id_t param)
+{
+    nmo_parameter_state_t *state = local_parameter(doc, param);
+    nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
+    nmo_parameter_struct_member_t *members = NULL;
+    size_t count = 0u;
+    nmo_object_id_t target = NMO_OBJECT_ID_INVALID;
+    if (state && arena && nmo_parameter_read_struct(state, arena, &members, &count) == NMO_OK && count == 2u &&
+        members[0].mode == CKPARAM_MODE_OBJECT) {
+        target = members[0].object_id;
+    }
+    nmo_arena_destroy(arena);
+    return target;
+}
+
+static void make_struct_targets(nmo_context_t *ctx, nmo_document_t **out)
+{
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(doc);
+    nmo_object_id_t stub, real, other, holds, keeps;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DENTITY, "stub", (nmo_guid_t){0}, &stub, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DOBJECT, "real", (nmo_guid_t){0}, &real, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DENTITY, "other", (nmo_guid_t){0}, &other, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_PARAMETERLOCAL, "holds", (nmo_guid_t){0}, &holds, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_PARAMETERLOCAL, "keeps", (nmo_guid_t){0}, &keeps, NULL));
+    set_struct_target(doc, holds, stub);
+    set_struct_target(doc, keeps, other);
+    *out = doc;
+}
+
+static nmo_object_id_t named(nmo_document_t *doc, const char *name)
+{
+    nmo_object_t *object = nmo_object_repository_find_by_name(nmo_document_internal_repository(doc), name);
+    return object ? object->id : NMO_OBJECT_ID_NONE;
+}
+
+static void redirect_named(nmo_document_t *doc, const char *from, const char *to)
+{
+    nmo_object_id_t stub = named(doc, from), real = named(doc, to);
+    nmo_document_edit_t *edit;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "redirect", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_redirect(edit, &stub, &real, 1));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+}
+
+/* A struct parameter's member follows the redirect, whether the document made
+ * the parameter or loaded it from a file. A parameter that refers to none is
+ * left as it was, its sub-chunk too. */
+TEST(object_edit_api, redirect_follows_struct_parameter_members) {
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = NULL;
+    make_struct_targets(ctx, &doc);
+    ASSERT_NOT_NULL(doc);
+    const nmo_chunk_t *kept = local_parameter(doc, named(doc, "keeps"))->subchunk;
+    redirect_named(doc, "stub", "real");
+    ASSERT_EQ(named(doc, "real"), struct_target(doc, named(doc, "holds")));
+    ASSERT_EQ(named(doc, "other"), struct_target(doc, named(doc, "keeps")));
+    ASSERT_TRUE(kept == local_parameter(doc, named(doc, "keeps"))->subchunk);
+    nmo_document_release(doc);
+
+    make_struct_targets(ctx, &doc);
+    ASSERT_NOT_NULL(doc);
+    const char *path = NMO_TEST_SCRATCH_FILE("redirect-struct-members.nmo");
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, path, NULL));
+    nmo_document_release(doc);
+    nmo_document_t *loaded = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &loaded));
+    ASSERT_EQ(named(loaded, "stub"), struct_target(loaded, named(loaded, "holds")));
+    kept = local_parameter(loaded, named(loaded, "keeps"))->subchunk;
+    redirect_named(loaded, "stub", "real");
+    ASSERT_EQ(named(loaded, "real"), struct_target(loaded, named(loaded, "holds")));
+    ASSERT_TRUE(kept == local_parameter(loaded, named(loaded, "keeps"))->subchunk);
+
+    /* Saved again, the member names the replacement in the new file. */
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(loaded, path, NULL));
+    nmo_document_release(loaded);
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &loaded));
+    ASSERT_EQ(named(loaded, "real"), struct_target(loaded, named(loaded, "holds")));
+    nmo_document_release(loaded);
+    remove(path);
+    nmo_context_release(ctx);
+}
+
+/* A reference held where its class is not expected keeps the index it was
+ * read with, so it cannot follow a redirect: the commit fails and keeps it. */
+TEST(object_edit_api, redirect_refuses_a_mismatched_reference) {
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    nmo_object_id_t stub, real, param;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DENTITY, "stub", (nmo_guid_t){0}, &stub, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DOBJECT, "real", (nmo_guid_t){0}, &real, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_PARAMETERLOCAL, "material", (nmo_guid_t){0}, &param, NULL));
+    nmo_parameter_state_t *state = local_parameter(doc, param);
+    ASSERT_NOT_NULL(state);
+    state->type_guid = CKPGUID_MATERIAL;
+    state->mode = CKPARAM_MODE_OBJECT;
+    state->object_ref = (nmo_ref_t){.raw_id = 7u, .id = stub, .state = NMO_REF_CLASS_MISMATCH};
+    nmo_document_edit_t *edit;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "redirect", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_redirect(edit, &stub, &real, 1));
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_document_edit_commit(edit));
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_id(nmo_document_internal_repository(doc), stub));
+    state = local_parameter(doc, param);
+    ASSERT_EQ(stub, state->object_ref.id);
+    ASSERT_EQ(7u, state->object_ref.raw_id);
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
+/* In a scene the replacement takes the replaced object's entry, its place and
+ * flags, and an entry of its own goes. */
+TEST(object_edit_api, redirect_gives_the_replacement_the_scene_entry) {
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(doc);
+    nmo_object_id_t scene, stub, real, other;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_SCENE, "scene", (nmo_guid_t){0}, &scene, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DENTITY, "stub", (nmo_guid_t){0}, &stub, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DOBJECT, "real", (nmo_guid_t){0}, &real, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DENTITY, "other", (nmo_guid_t){0}, &other, NULL));
+    nmo_document_edit_t *edit;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "scene", &edit));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(edit, scene, other, NMO_SCENE_MEMBERSHIP_START_ACTIVE));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(edit, scene, stub, NMO_SCENE_MEMBERSHIP_ACTIVE));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(edit, scene, real, 0u));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    const nmo_scene_state_t *state = nmo_object_get_state(nmo_object_repository_find_by_id(repo, scene));
+    ASSERT_NOT_NULL(state);
+    ASSERT_EQ(3u, state->object_descs.count);
+    const uint32_t other_flags = ((const nmo_scene_object_desc_t *)state->object_descs.data)[0].flags;
+    const uint32_t stub_flags = ((const nmo_scene_object_desc_t *)state->object_descs.data)[1].flags;
+    ASSERT_NE(other_flags, stub_flags);
+
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "redirect", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_redirect(edit, &stub, &real, 1));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    ASSERT_NULL(nmo_object_repository_find_by_id(repo, stub));
+    state = nmo_object_get_state(nmo_object_repository_find_by_id(repo, scene));
+    const nmo_scene_object_desc_t *descs = (const nmo_scene_object_desc_t *)state->object_descs.data;
+    ASSERT_EQ(2u, state->object_descs.count);
+    ASSERT_EQ(other, nmo_ref_runtime_id(&descs[0].ref));
+    ASSERT_EQ(other_flags, descs[0].flags);
+    ASSERT_EQ(real, nmo_ref_runtime_id(&descs[1].ref));
+    ASSERT_EQ(stub_flags, descs[1].flags);
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(object_edit_api, redirect_gives_the_replacement_the_scene_entry);
+REGISTER_TEST(object_edit_api, redirect_points_references_at_the_replacement);
+REGISTER_TEST(object_edit_api, redirect_follows_struct_parameter_members);
+REGISTER_TEST(object_edit_api, redirect_refuses_a_mismatched_reference);
 REGISTER_TEST(object_edit_api, large_duplicate_rename_restores_order_on_failed_commit);
 REGISTER_TEST(object_edit_api, rename_rollback_needs_no_allocation);
 REGISTER_TEST(object_edit_api, rename_through_document_owner);

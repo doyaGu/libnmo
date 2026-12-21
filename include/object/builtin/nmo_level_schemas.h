@@ -134,6 +134,24 @@ NMO_API nmo_status_t nmo_level_scene_add_like(
     nmo_object_id_t object_id,
     nmo_object_id_t like_id);
 
+/** Whether object `object_id` is in the level's own scene. */
+NMO_API bool nmo_level_scene_contains(
+    const nmo_level_state_t *state,
+    nmo_object_id_t object_id);
+
+/**
+ * Put object `to_id` in the level's own scene where object `from_id` is, with
+ * its flags and initial value, and take `from_id` out; an entry `to_id` has
+ * already goes. The scene chunk and the positions of its ids are replaced as
+ * nmo_level_scene_join() replaces them. NMO_ERR_NOT_FOUND when the level has
+ * no scene whose ids it knows, or `from_id` is not in it.
+ */
+NMO_API nmo_status_t nmo_level_scene_replace(
+    nmo_level_state_t *state,
+    nmo_arena_t *arena,
+    nmo_object_id_t from_id,
+    nmo_object_id_t to_id);
+
 /**
  * Update the scene descriptor flags of `object_id` in the level's own scene,
  * keeping its initial value intact. NMO_ERR_NOT_FOUND when the level has no

@@ -5,11 +5,18 @@
 
 #include "document_internal.h"
 #include "document_edit_journal_internal.h"
+#include "nmo_runtime_kernel.h"
+#include "document/nmo_object_state_copy.h"
+#include "object/nmo_class_ids.h"
+#include "type/nmo_object_guids.h"
+#include "object/builtin/nmo_level_schemas.h"
+#include "object/builtin/nmo_scene_schemas.h"
 #include "../core/arena_internal.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "format/nmo_interface_chunk.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "document_edit_internal.h"
 
@@ -316,6 +323,103 @@ nmo_status_t nmo_document_edit_begin(
     return NMO_OK;
 }
 
+static nmo_object_id_t document_edit_same_id(void *user, nmo_object_id_t id)
+{
+    (void)user;
+    return id;
+}
+
+/* A scene's entry for `to` goes when it has one for `from`, which becomes
+ * the entry for `to`. */
+static nmo_status_t document_edit_redirect_scene(nmo_scene_state_t *scene, nmo_object_id_t from,
+                                                 nmo_object_id_t to)
+{
+    nmo_scene_object_desc_t *descs = NMO_ARRAY_DATA(nmo_scene_object_desc_t, &scene->object_descs);
+    size_t count = nmo_array_size(&scene->object_descs), replaced = SIZE_MAX, own = SIZE_MAX;
+    for (size_t i = 0u; i < count; ++i) {
+        const nmo_object_id_t id = nmo_ref_runtime_id(&descs[i].ref);
+        if (id == from && replaced == SIZE_MAX) replaced = i;
+        if (id == to && own == SIZE_MAX) own = i;
+    }
+    if (replaced == SIZE_MAX || own == SIZE_MAX) {
+        return NMO_OK;
+    }
+    nmo_scene_object_desc_t gone;
+    return nmo_array_remove(&scene->object_descs, own, &gone);
+}
+
+/* Every reference to from[i] points at to[i]. An object that holds one gets
+ * a copy of its state with the references redirected, and a rollback brings
+ * its old state back. In a scene, to[i] takes the place, flags and initial
+ * value of from[i]. */
+static nmo_status_t document_edit_apply_redirect(nmo_document_edit_t *edit,
+                                                 const nmo_document_edit_redirect_t *r)
+{
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
+    nmo_arena_t *document_arena = nmo_document_internal_arena(edit->document);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
+    if (repo == NULL || document_arena == NULL || registry == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    const size_t count = nmo_object_repository_get_count(repo);
+    for (size_t i = 0u; i < count; ++i) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        if (object == NULL || object->state == NULL || object->state_size == 0u) {
+            continue;
+        }
+        const nmo_type_descriptor_t *type = nmo_type_query_find_for_object(registry, object);
+        if (type == NULL) {
+            continue;
+        }
+        bool holds = false;
+        NMO_RETURN_IF_ERROR(nmo_runtime_refs_hold(type, object->state, r->from, r->count, &holds));
+        const bool level = nmo_object_get_class_id(object) == NMO_CID_LEVEL;
+        const nmo_level_state_t *saved_level = level
+            ? document_edit_object_state(registry, object, NMO_CID_LEVEL, CKPGUID_LEVEL) : NULL;
+        for (size_t k = 0u; saved_level != NULL && !holds && k < r->count; ++k) {
+            holds = nmo_level_scene_contains(saved_level, r->from[k]);
+        }
+        if (!holds) {
+            continue;
+        }
+        /* The copy's buffers live as long as the object, the old ones too:
+         * a rollback puts the old state's bytes back. */
+        nmo_arena_t *arena = object->storage_arena != NULL ? object->storage_arena : document_arena;
+        void *copy = nmo_arena_alloc(arena, object->state_size, _Alignof(max_align_t));
+        if (copy == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        memset(copy, 0, object->state_size);
+        NMO_RETURN_IF_ERROR(nmo_object_state_copy(registry, object, arena, document_edit_same_id, NULL, 0u,
+                                                  copy, object->state_size));
+        NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(edit, object->state, object->state_size));
+        memcpy(object->state, copy, object->state_size);
+        nmo_scene_state_t *scene = nmo_object_get_class_id(object) == NMO_CID_SCENE
+            ? document_edit_object_state(registry, object, NMO_CID_SCENE, CKPGUID_SCENE) : NULL;
+        nmo_level_state_t *copied_level = level
+            ? document_edit_object_state(registry, object, NMO_CID_LEVEL, CKPGUID_LEVEL) : NULL;
+        for (size_t k = 0u; k < r->count; ++k) {
+            if (scene != NULL) {
+                NMO_RETURN_IF_ERROR(document_edit_redirect_scene(scene, r->from[k], r->to[k]));
+            }
+            if (copied_level != NULL) {
+                const nmo_status_t status = nmo_level_scene_replace(copied_level, arena, r->from[k], r->to[k]);
+                if (status != NMO_OK && status != NMO_ERR_NOT_FOUND) {
+                    return status;
+                }
+            }
+        }
+        const nmo_status_t redirected = nmo_runtime_redirect_refs(type, object->state, r->from, r->to, r->count);
+        if (redirected == NMO_ERR_VALIDATION_FAILED) {
+            nmo_last_error_setf(redirected, NMO_SEVERITY_ERROR, __FILE__, __LINE__,
+                                "Object %u ('%s') holds a replaced object where its class is not expected",
+                                object->id, object->name ? object->name : "");
+        }
+        NMO_RETURN_IF_ERROR(redirected);
+    }
+    return NMO_OK;
+}
+
 nmo_status_t nmo_document_edit_commit(nmo_document_edit_t *edit)
 {
     if (edit == NULL || edit->finished) {
@@ -329,7 +433,14 @@ nmo_status_t nmo_document_edit_commit(nmo_document_edit_t *edit)
 
     /* Rebuilding the name index can fail. Do it while all objects still
      * exist. Repository removal updates that index incrementally. */
-    nmo_status_t status = nmo_document_apply_edit_flags(edit->document, edit->flags);
+    nmo_status_t status = NMO_OK;
+    for (const nmo_document_edit_redirect_t *r = edit->journal.redirect_head;
+         status == NMO_OK && r != NULL; r = r->next) {
+        status = document_edit_apply_redirect(edit, r);
+    }
+    if (status == NMO_OK) {
+        status = nmo_document_apply_edit_flags(edit->document, edit->flags);
+    }
     if (status == NMO_OK && edit->journal.delete_head != NULL) {
         status = nmo_document_internal_execute_runtime_request(
             edit->document, edit->journal.delete_head, NULL);

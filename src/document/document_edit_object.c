@@ -192,6 +192,71 @@ nmo_status_t nmo_object_edit_destroy(
     return status;
 }
 
+nmo_status_t nmo_object_edit_redirect(
+    nmo_document_edit_t *edit,
+    const nmo_object_id_t *from_ids,
+    const nmo_object_id_t *to_ids,
+    size_t count)
+{
+    if (edit == NULL || edit->finished || from_ids == NULL || to_ids == NULL || count == 0u ||
+        count > SIZE_MAX / sizeof(*from_ids)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
+    if (repo == NULL || registry == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const nmo_object_t *from = nmo_object_repository_find_by_id(repo, from_ids[i]);
+        const nmo_object_t *to = nmo_object_repository_find_by_id(repo, to_ids[i]);
+        if (from == NULL || to == NULL) {
+            return NMO_ERR_NOT_FOUND;
+        }
+        if (!document_edit_session_object_derives(registry, to, from->class_id)) {
+            return NMO_ERR_INVALID_ARGUMENT;
+        }
+        for (size_t j = 0; j < count; ++j) {
+            if ((j != i && from_ids[j] == from_ids[i]) || to_ids[j] == from_ids[i]) {
+                return NMO_ERR_INVALID_ARGUMENT;
+            }
+        }
+    }
+    /* Earlier redirects of this edit must not chain into or out of these. */
+    for (const nmo_document_edit_redirect_t *r = edit->journal.redirect_head; r != NULL; r = r->next) {
+        for (size_t i = 0; i < r->count; ++i) {
+            for (size_t j = 0; j < count; ++j) {
+                if (r->from[i] == from_ids[j] || r->from[i] == to_ids[j] || r->to[i] == from_ids[j]) {
+                    return NMO_ERR_INVALID_ARGUMENT;
+                }
+            }
+        }
+    }
+    nmo_document_edit_redirect_t *redirect = nmo_document_edit_alloc(
+        edit, sizeof(*redirect), _Alignof(nmo_document_edit_redirect_t));
+    nmo_object_id_t *ids = nmo_document_edit_alloc(
+        edit, 2u * count * sizeof(*ids), _Alignof(nmo_object_id_t));
+    if (redirect == NULL || ids == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    memcpy(ids, from_ids, count * sizeof(*ids));
+    memcpy(ids + count, to_ids, count * sizeof(*ids));
+    *redirect = (nmo_document_edit_redirect_t){.from = ids, .to = ids + count, .count = count};
+    nmo_status_t status = nmo_document_edit_defer_destroy_objects(
+        edit, ids, count, NMO_RUNTIME_REQUEST_DEFAULT);
+    if (status != NMO_OK) {
+        return status;
+    }
+    if (edit->journal.redirect_tail != NULL) {
+        edit->journal.redirect_tail->next = redirect;
+    } else {
+        edit->journal.redirect_head = redirect;
+    }
+    edit->journal.redirect_tail = redirect;
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
+    return NMO_OK;
+}
+
 nmo_status_t nmo_object_edit_bind_script(
     nmo_document_edit_t *edit,
     nmo_object_id_t object_id,

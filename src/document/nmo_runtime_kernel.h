@@ -164,6 +164,32 @@ NMO_API nmo_status_t nmo_runtime_map_refs(
     void *instance,
     nmo_object_id_map_fn map,
     void *user);
+/* nmo_runtime_map_refs, but a parameter's sub-chunk is left alone, and `mismatched` is told
+   of each reference held where its class is not expected: those keep their index unmapped */
+nmo_status_t nmo_runtime_map_refs_but_subchunks(
+    const nmo_type_descriptor_t *type,
+    void *instance,
+    nmo_object_id_map_fn map,
+    void (*mismatched)(void *user, nmo_object_id_t id),
+    void *user);
+/* Whether a state of `type` refers to any of the `count` objects of `from`;
+   the state is left as it is */
+nmo_status_t nmo_runtime_refs_hold(
+    const nmo_type_descriptor_t *type,
+    void *instance,
+    const nmo_object_id_t *from,
+    size_t count,
+    bool *out_holds);
+/* Point every reference to from[i] in a state of `type` at to[i]. Only a
+   parameter sub-chunk that refers to one is rewritten. NMO_ERR_VALIDATION_FAILED
+   when one is held where its class is not expected: such a reference keeps the
+   index it was read with. */
+nmo_status_t nmo_runtime_redirect_refs(
+    const nmo_type_descriptor_t *type,
+    void *instance,
+    const nmo_object_id_t *from,
+    const nmo_object_id_t *to,
+    size_t count);
 void nmo_runtime_clear_chunk_file_contexts(
     const nmo_type_descriptor_t *type,
     void *instance);

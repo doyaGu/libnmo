@@ -126,6 +126,22 @@ NMO_API nmo_status_t nmo_object_edit_destroy(
     uint32_t flags,
     size_t *out_count);
 
+/**
+ * Replace `count` objects when the edit commits: every reference to from_ids[i]
+ * in the document's other objects points at to_ids[i] instead, and the from
+ * objects are destroyed as nmo_object_edit_destroy() destroys them. Each to
+ * object must derive from its from object's class, and no object may be both
+ * replaced and a replacement. Like destruction, the redirect is deferred, and a
+ * rollback leaves every reference in place. The commit fails with
+ * NMO_ERR_VALIDATION_FAILED when an object holds a from object where its class
+ * is not expected, since such a reference keeps the index it was read with.
+ */
+NMO_API nmo_status_t nmo_object_edit_redirect(
+    nmo_document_edit_t *edit,
+    const nmo_object_id_t *from_ids,
+    const nmo_object_id_t *to_ids,
+    size_t count);
+
 NMO_API nmo_status_t nmo_object_edit_rename(
     nmo_document_edit_t *edit,
     nmo_object_id_t object_id,

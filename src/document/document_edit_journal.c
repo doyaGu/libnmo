@@ -154,6 +154,7 @@ nmo_document_edit_journal_checkpoint_t nmo_document_edit_journal_checkpoint(
 {
     return (nmo_document_edit_journal_checkpoint_t){
         .rollback_count = journal != NULL ? journal->rollback.count : 0u,
+        .redirect_tail = journal != NULL ? journal->redirect_tail : NULL,
         .delete_tail = journal != NULL ? journal->delete_tail : NULL,
         .cleanup_count = journal != NULL ? journal->cleanup.count : 0u,
     };
@@ -207,6 +208,12 @@ void nmo_document_edit_journal_abort(
     }
     journal_action_list_run_reverse(
         &journal->rollback, edit, checkpoint.rollback_count);
+    journal->redirect_tail = checkpoint.redirect_tail;
+    if (journal->redirect_tail != NULL) {
+        journal->redirect_tail->next = NULL;
+    } else {
+        journal->redirect_head = NULL;
+    }
     journal->delete_tail = checkpoint.delete_tail;
     if (journal->delete_tail != NULL) {
         journal->delete_tail->payload.destroy.next = NULL;

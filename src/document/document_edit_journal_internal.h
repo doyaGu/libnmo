@@ -32,9 +32,19 @@ typedef struct nmo_document_edit_action_list {
     size_t capacity;
 } nmo_document_edit_action_list_t;
 
+/* References redirected when the edit commits (nmo_object_edit_redirect). */
+typedef struct nmo_document_edit_redirect {
+    const nmo_object_id_t *from;
+    const nmo_object_id_t *to;
+    size_t count;
+    struct nmo_document_edit_redirect *next;
+} nmo_document_edit_redirect_t;
+
 typedef struct nmo_document_edit_journal {
     nmo_arena_t *arena;
     nmo_document_edit_action_list_t rollback;
+    nmo_document_edit_redirect_t *redirect_head;
+    nmo_document_edit_redirect_t *redirect_tail;
     struct nmo_runtime_request *delete_head;
     struct nmo_runtime_request *delete_tail;
     nmo_document_edit_action_list_t cleanup;
@@ -42,6 +52,7 @@ typedef struct nmo_document_edit_journal {
 
 typedef struct nmo_document_edit_journal_checkpoint {
     size_t rollback_count;
+    nmo_document_edit_redirect_t *redirect_tail;
     struct nmo_runtime_request *delete_tail;
     size_t cleanup_count;
     nmo_arena_mark_t arena_mark;
