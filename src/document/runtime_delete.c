@@ -620,6 +620,13 @@ static nmo_status_t runtime_delete_validate_atomic_refs(
         return NMO_ERR_VALIDATION_FAILED;
     }
 
+    const nmo_parameter_state_t *parameter = (const nmo_parameter_state_t *)
+        nmo_type_query_object_get_ancestor_state_by_guid(
+            type_rt->types, obj, CKPGUID_PARAMETER);
+    if (parameter != NULL) {
+        NMO_RETURN_IF_ERROR(nmo_parameter_validate_drop_objects(parameter));
+    }
+
     nmo_dataarray_state_t *dataarray = (nmo_dataarray_state_t *)
         nmo_type_query_object_get_ancestor_state_by_guid(
             type_rt->types, obj, CKPGUID_DATAARRAY);

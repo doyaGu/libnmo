@@ -425,7 +425,7 @@ static nmo_status_t nmo_parameter_serialize_internal(
                         : out_chunk->arena;
                 nmo_chunk_t *encoded_sub = NULL;
                 result = nmo_parameter_encode_runtime_subchunk_for_file(
-                    in_state->type_guid,
+                    nmo_parameter_effective_type_guid(in_state),
                     in_state->subchunk,
                     out_chunk->file_context,
                     out_chunk->arena,
@@ -433,6 +433,30 @@ static nmo_status_t nmo_parameter_serialize_internal(
                     &encoded_sub);
                 if (result != NMO_OK) return result;
                 sub_to_write = encoded_sub;
+            } else if (sub_to_write != NULL &&
+                       (sub_to_write->chunk_options & NMO_CHUNK_OPTION_FILE) != 0u &&
+                       sub_to_write->file_context != NULL &&
+                       sub_to_write->file_context->file_to_runtime != NULL &&
+                       out_chunk->file_context != NULL &&
+                       out_chunk->file_context->runtime_to_file != NULL) {
+                const nmo_serialize_context_t *ser_ctx =
+                    (const nmo_serialize_context_t *)context;
+                nmo_arena_t *temp_arena =
+                    (ser_ctx != NULL && ser_ctx->scratch != NULL)
+                        ? ser_ctx->scratch
+                        : out_chunk->arena;
+                nmo_chunk_t *encoded_sub = NULL;
+                result = nmo_parameter_reencode_loaded_struct_for_file(
+                    nmo_parameter_effective_type_guid(in_state),
+                    in_state->subchunk,
+                    out_chunk->file_context,
+                    out_chunk->arena,
+                    temp_arena,
+                    &encoded_sub);
+                if (result != NMO_OK) return result;
+                if (encoded_sub != NULL) {
+                    sub_to_write = encoded_sub;
+                }
             } else if (sub_to_write != NULL &&
                        out_chunk->file_context != NULL &&
                        sub_to_write->file_context == NULL &&
