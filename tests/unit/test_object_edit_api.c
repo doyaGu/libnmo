@@ -9,6 +9,7 @@
 #include "object/nmo_context.h"
 #include "document/nmo_document_objects.h"
 #include "object/nmo_scene_edit.h"
+#include "object/builtin/nmo_level_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
@@ -327,11 +328,12 @@ TEST(object_edit_api, redirect_follows_struct_parameter_members) {
     ASSERT_EQ(named(loaded, "real"), struct_target(loaded, named(loaded, "holds")));
     ASSERT_TRUE(kept == local_parameter(loaded, named(loaded, "keeps"))->subchunk);
 
-    /* Saved again, the member names the replacement in the new file. */
+    /* Saved again, both the redirected and untouched members follow their objects. */
     ASSERT_EQ(NMO_OK, nmo_document_save_file(loaded, path, NULL));
     nmo_document_release(loaded);
     ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &loaded));
     ASSERT_EQ(named(loaded, "real"), struct_target(loaded, named(loaded, "holds")));
+    ASSERT_EQ(named(loaded, "other"), struct_target(loaded, named(loaded, "keeps")));
     nmo_document_release(loaded);
     remove(path);
     nmo_context_release(ctx);
@@ -409,8 +411,121 @@ TEST(object_edit_api, redirect_gives_the_replacement_the_scene_entry) {
     nmo_context_release(ctx);
 }
 
+/* A mismatched reference in a mutable_refs lane (CKScene::object_descs) stops
+ * the redirect commit and rolls back cleanly. */
+TEST(object_edit_api, redirect_refuses_mismatched_mutable_lane_reference) {
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(doc);
+    nmo_object_id_t scene, stub, real;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_SCENE, "scene", (nmo_guid_t){0}, &scene, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DENTITY, "stub", (nmo_guid_t){0}, &stub, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DOBJECT, "real", (nmo_guid_t){0}, &real, NULL));
+    nmo_document_edit_t *edit;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "scene", &edit));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(edit, scene, stub, NMO_SCENE_MEMBERSHIP_ACTIVE));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    nmo_scene_state_t *state = nmo_object_get_state(nmo_object_repository_find_by_id(repo, scene));
+    ASSERT_NOT_NULL(state);
+    nmo_scene_object_desc_t *descs = (nmo_scene_object_desc_t *)state->object_descs.data;
+    descs[0].ref = (nmo_ref_t){.raw_id = 9u, .id = stub, .state = NMO_REF_CLASS_MISMATCH};
+
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "redirect", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_redirect(edit, &stub, &real, 1));
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_document_edit_commit(edit));
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, stub));
+    state = nmo_object_get_state(nmo_object_repository_find_by_id(repo, scene));
+    descs = (nmo_scene_object_desc_t *)state->object_descs.data;
+    ASSERT_EQ(1u, state->object_descs.count);
+    ASSERT_EQ(stub, descs[0].ref.id);
+    ASSERT_EQ(9u, descs[0].ref.raw_id);
+    ASSERT_EQ(NMO_REF_CLASS_MISMATCH, descs[0].ref.state);
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
+/* Many-to-one redirects deduplicate CKScene and CKLevel entries consistently,
+ * and CKLevel redirects starting_camera as well as object_descs. */
+TEST(object_edit_api, redirect_many_to_one_scenes_and_level_camera) {
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(doc);
+    nmo_arena_t *arena = nmo_document_internal_arena(doc);
+    nmo_object_id_t scene, level, a, b, c, cam_old, cam_new;
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_SCENE, "scene", (nmo_guid_t){0}, &scene, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_LEVEL, "level", (nmo_guid_t){0}, &level, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DENTITY, "a", (nmo_guid_t){0}, &a, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DENTITY, "b", (nmo_guid_t){0}, &b, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_3DOBJECT, "c", (nmo_guid_t){0}, &c, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_CAMERA, "cam_old", (nmo_guid_t){0}, &cam_old, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
+        doc, NMO_CID_CAMERA, "cam_new", (nmo_guid_t){0}, &cam_new, NULL));
+
+    nmo_document_edit_t *edit;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "scene", &edit));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(edit, scene, a, NMO_SCENE_MEMBERSHIP_START_ACTIVE));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(edit, scene, b, NMO_SCENE_MEMBERSHIP_ACTIVE));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(edit, scene, c, 0u));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+
+    nmo_scene_state_t *scene_state =
+        nmo_object_get_state(nmo_object_repository_find_by_id(repo, scene));
+    scene_state->starting_camera = nmo_ref_from_id(cam_old);
+    nmo_level_state_t *level_state =
+        nmo_object_get_state(nmo_object_repository_find_by_id(repo, level));
+    ASSERT_EQ(NMO_OK, nmo_level_scene_set(level_state, arena, scene_state));
+    const uint32_t a_flags = ((const nmo_scene_object_desc_t *)scene_state->object_descs.data)[0].flags;
+
+    const nmo_object_id_t from[3] = {a, b, cam_old};
+    const nmo_object_id_t to[3] = {c, c, cam_new};
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "redirect", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_redirect(edit, from, to, 3u));
+    /* Destroying a redirect target in the same edit is rejected. */
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
+              nmo_object_edit_destroy(edit, &c, 1u, NMO_RUNTIME_REQUEST_DEFAULT, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+
+    scene_state = nmo_object_get_state(nmo_object_repository_find_by_id(repo, scene));
+    ASSERT_EQ(1u, scene_state->object_descs.count);
+    const nmo_scene_object_desc_t *descs =
+        (const nmo_scene_object_desc_t *)scene_state->object_descs.data;
+    ASSERT_EQ(c, nmo_ref_runtime_id(&descs[0].ref));
+    ASSERT_EQ(a_flags, descs[0].flags);
+    ASSERT_EQ(cam_new, nmo_ref_runtime_id(&scene_state->starting_camera));
+
+    level_state = nmo_object_get_state(nmo_object_repository_find_by_id(repo, level));
+    ASSERT_TRUE(nmo_level_scene_contains(level_state, c));
+    ASSERT_TRUE(nmo_level_scene_contains(level_state, cam_new));
+    ASSERT_FALSE(nmo_level_scene_contains(level_state, a));
+    ASSERT_FALSE(nmo_level_scene_contains(level_state, b));
+    ASSERT_FALSE(nmo_level_scene_contains(level_state, cam_old));
+
+    /* Redirecting into an object already queued for destroy is rejected. */
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "destroy_then_redirect", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, &cam_new, 1u, NMO_RUNTIME_REQUEST_DEFAULT, NULL));
+    nmo_object_id_t d = 0u;
+    const nmo_object_create_desc_t d_desc = {.class_id = NMO_CID_CAMERA, .name = "d"};
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &d_desc, &d));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_object_edit_redirect(edit, &d, &cam_new, 1u));
+    nmo_document_edit_rollback(edit);
+
+    nmo_document_release(doc);
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(object_edit_api, redirect_gives_the_replacement_the_scene_entry);
+REGISTER_TEST(object_edit_api, redirect_refuses_mismatched_mutable_lane_reference);
+REGISTER_TEST(object_edit_api, redirect_many_to_one_scenes_and_level_camera);
 REGISTER_TEST(object_edit_api, redirect_points_references_at_the_replacement);
 REGISTER_TEST(object_edit_api, redirect_follows_struct_parameter_members);
 REGISTER_TEST(object_edit_api, redirect_refuses_a_mismatched_reference);

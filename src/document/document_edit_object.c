@@ -160,6 +160,28 @@ nmo_status_t nmo_object_edit_copy(
     return NMO_OK;
 }
 
+static bool document_edit_ids_contain(const nmo_object_id_t *ids, size_t count, nmo_object_id_t id)
+{
+    for (size_t i = 0u; i < count; ++i) {
+        if (ids[i] == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool document_edit_is_queued_for_destroy(const nmo_document_edit_t *edit, nmo_object_id_t id)
+{
+    for (const nmo_runtime_request_t *req = edit->journal.delete_head;
+         req != NULL; req = req->payload.destroy.next) {
+        if (document_edit_ids_contain(req->payload.destroy.ids,
+                                      req->payload.destroy.count, id)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 nmo_status_t nmo_object_edit_destroy(
     nmo_document_edit_t *edit,
     const nmo_object_id_t *ids,
@@ -181,6 +203,18 @@ nmo_status_t nmo_object_edit_destroy(
     size_t expanded_count = 0u;
     nmo_status_t status = nmo_document_internal_preview_destroy(
         edit->document, ids, count, flags, arena, &expanded, &expanded_count);
+    if (status == NMO_OK) {
+        /* Reject destroying a replacement target of an earlier redirect. */
+        for (const nmo_document_edit_redirect_t *r = edit->journal.redirect_head;
+             status == NMO_OK && r != NULL; r = r->next) {
+            for (size_t i = 0u; i < r->count; ++i) {
+                if (document_edit_ids_contain(expanded, expanded_count, r->to[i])) {
+                    status = NMO_ERR_INVALID_ARGUMENT;
+                    break;
+                }
+            }
+        }
+    }
     nmo_arena_destroy(arena);
     if (status != NMO_OK) {
         return status;
@@ -199,7 +233,7 @@ nmo_status_t nmo_object_edit_redirect(
     size_t count)
 {
     if (edit == NULL || edit->finished || from_ids == NULL || to_ids == NULL || count == 0u ||
-        count > SIZE_MAX / sizeof(*from_ids)) {
+        count > SIZE_MAX / (2u * sizeof(*from_ids))) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
@@ -214,6 +248,10 @@ nmo_status_t nmo_object_edit_redirect(
             return NMO_ERR_NOT_FOUND;
         }
         if (!document_edit_session_object_derives(registry, to, from->class_id)) {
+            return NMO_ERR_INVALID_ARGUMENT;
+        }
+        if (document_edit_is_queued_for_destroy(edit, from_ids[i]) ||
+            document_edit_is_queued_for_destroy(edit, to_ids[i])) {
             return NMO_ERR_INVALID_ARGUMENT;
         }
         for (size_t j = 0; j < count; ++j) {

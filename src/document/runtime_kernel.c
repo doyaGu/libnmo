@@ -270,6 +270,20 @@ nmo_status_t nmo_runtime_create_state(const nmo_type_registry_t *types,
 /* ── Create operation ──────────────────────────────────────────── */
 
 /* Each layer of the object's type destroyed, the last first */
+void nmo_runtime_destroy_state(const nmo_type_registry_t *types,
+                               const nmo_type_descriptor_t *type,
+                               void *state,
+                               void *context)
+{
+    if (types == NULL || type == NULL || state == NULL) {
+        return;
+    }
+    runtime_created_layer_t destroy_plan[RUNTIME_MAX_HIERARCHY_DEPTH];
+    size_t destroy_count = runtime_build_create_plan(
+        types, type, destroy_plan, RUNTIME_MAX_HIERARCHY_DEPTH);
+    runtime_destroy_state_layers(state, context, destroy_plan, destroy_count);
+}
+
 static void runtime_destroy_state(const nmo_type_registry_t *types, const nmo_object_t *object,
                                   void *context)
 {
@@ -278,10 +292,7 @@ static void runtime_destroy_state(const nmo_type_registry_t *types, const nmo_ob
     if (type == NULL) {
         return;
     }
-    runtime_created_layer_t destroy_plan[RUNTIME_MAX_HIERARCHY_DEPTH];
-    size_t destroy_count = runtime_build_create_plan(
-        types, type, destroy_plan, RUNTIME_MAX_HIERARCHY_DEPTH);
-    runtime_destroy_state_layers(object->state, context, destroy_plan, destroy_count);
+    nmo_runtime_destroy_state(types, type, object->state, context);
 }
 
 void nmo_runtime_destroy_object_state(

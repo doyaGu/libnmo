@@ -342,7 +342,7 @@ static nmo_status_t mutate_lane(
         for (size_t i = 0u; i < count; ++i) {
             nmo_ref_t *ref = (nmo_ref_t *)(
                 items + i * lane->item_size + lane->ref_offset);
-            if (ref->state != NMO_REF_RESOLVED) continue;
+            if (ref->state != NMO_REF_RESOLVED && ref->state != NMO_REF_CLASS_MISMATCH) continue;
             nmo_object_id_t replacement = NMO_OBJECT_ID_NONE;
             if (request->resolve(
                     request->context, ref, lane->expected_class_id,

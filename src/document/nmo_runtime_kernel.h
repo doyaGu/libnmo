@@ -157,6 +157,10 @@ NMO_API nmo_status_t nmo_runtime_remap_copy_refs(
 NMO_API nmo_status_t nmo_runtime_create_state(const nmo_type_registry_t *types,
                                               const nmo_type_descriptor_t *type, void *state,
                                               void *context, const nmo_allocator_t *storage);
+void nmo_runtime_destroy_state(const nmo_type_registry_t *types,
+                               const nmo_type_descriptor_t *type,
+                               void *state,
+                               void *context);
 /* Map every reference of `instance` (a `type` state, its ancestors included) through `map`,
    which is called for every stored ID and maps each one, 0 included */
 NMO_API nmo_status_t nmo_runtime_map_refs(

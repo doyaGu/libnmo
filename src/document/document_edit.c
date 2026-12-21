@@ -11,6 +11,7 @@
 #include "type/nmo_object_guids.h"
 #include "object/builtin/nmo_level_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
+#include "../object/level_scene_internal.h"
 #include "../core/arena_internal.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "format/nmo_interface_chunk.h"
@@ -323,35 +324,170 @@ nmo_status_t nmo_document_edit_begin(
     return NMO_OK;
 }
 
+typedef struct redirect_state_snapshot {
+    const nmo_type_descriptor_t *type;
+    void *target;
+    void *saved;
+    size_t size;
+    bool owns_saved;
+} redirect_state_snapshot_t;
+
+static nmo_status_t rollback_redirect_state(nmo_document_edit_t *edit, void *payload)
+{
+    redirect_state_snapshot_t *snapshot = (redirect_state_snapshot_t *)payload;
+    if (edit == NULL || snapshot == NULL || snapshot->target == NULL || !snapshot->owns_saved) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    nmo_runtime_destroy_state(document_edit_type_registry(edit), snapshot->type,
+                              snapshot->target, edit->document);
+    memcpy(snapshot->target, snapshot->saved, snapshot->size);
+    snapshot->owns_saved = false;
+    return NMO_OK;
+}
+
+static nmo_status_t cleanup_redirect_state(nmo_document_edit_t *edit, void *payload)
+{
+    redirect_state_snapshot_t *snapshot = (redirect_state_snapshot_t *)payload;
+    if (edit == NULL || snapshot == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (snapshot->owns_saved) {
+        nmo_runtime_destroy_state(document_edit_type_registry(edit), snapshot->type,
+                                  snapshot->saved, edit->document);
+        snapshot->owns_saved = false;
+    }
+    return NMO_OK;
+}
+
 static nmo_object_id_t document_edit_same_id(void *user, nmo_object_id_t id)
 {
     (void)user;
     return id;
 }
 
-/* A scene's entry for `to` goes when it has one for `from`, which becomes
- * the entry for `to`. */
-static nmo_status_t document_edit_redirect_scene(nmo_scene_state_t *scene, nmo_object_id_t from,
-                                                 nmo_object_id_t to)
+static bool document_edit_object_doomed(const nmo_document_edit_t *edit, nmo_object_id_t id)
+{
+    for (const nmo_document_edit_redirect_t *r = edit->journal.redirect_head;
+         r != NULL; r = r->next) {
+        for (size_t k = 0u; k < r->count; ++k) {
+            if (r->from[k] == id) return true;
+        }
+    }
+    for (const nmo_runtime_request_t *req = edit->journal.delete_head;
+         req != NULL; req = req->payload.destroy.next) {
+        for (size_t k = 0u; k < req->payload.destroy.count; ++k) {
+            if (req->payload.destroy.ids[k] == id) return true;
+        }
+    }
+    return false;
+}
+
+static bool redirect_find_target(const nmo_document_edit_redirect_t *r,
+                                 nmo_object_id_t from_id,
+                                 nmo_object_id_t *out_to)
+{
+    for (size_t k = 0u; k < r->count; ++k) {
+        if (r->from[k] == from_id) {
+            *out_to = r->to[k];
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Redirect a scene's object_descs for a batch: each replacement takes the
+ * place, flags and initial value of the first replaced entry that maps to it,
+ * any own entry of the replacement goes, and many-to-one duplicates collapse. */
+static nmo_status_t document_edit_redirect_scene_descs(
+    nmo_scene_state_t *scene,
+    const nmo_document_edit_redirect_t *r)
 {
     nmo_scene_object_desc_t *descs = NMO_ARRAY_DATA(nmo_scene_object_desc_t, &scene->object_descs);
-    size_t count = nmo_array_size(&scene->object_descs), replaced = SIZE_MAX, own = SIZE_MAX;
-    for (size_t i = 0u; i < count; ++i) {
-        const nmo_object_id_t id = nmo_ref_runtime_id(&descs[i].ref);
-        if (id == from && replaced == SIZE_MAX) replaced = i;
-        if (id == to && own == SIZE_MAX) own = i;
+    size_t count = nmo_array_size(&scene->object_descs);
+
+    /* Remove pre-existing entries for any `to` targeted by a present `from`. */
+    for (size_t i = count; i > 0u; --i) {
+        const size_t idx = i - 1u;
+        if (descs[idx].ref.state != NMO_REF_RESOLVED) continue;
+        const nmo_object_id_t id = nmo_ref_runtime_id(&descs[idx].ref);
+        bool targeted = false;
+        for (size_t k = 0u; !targeted && k < r->count; ++k) {
+            if (r->to[k] != id) continue;
+            for (size_t j = 0u; j < count; ++j) {
+                if (descs[j].ref.state == NMO_REF_RESOLVED &&
+                    nmo_ref_runtime_id(&descs[j].ref) == r->from[k]) {
+                    targeted = true;
+                    break;
+                }
+            }
+        }
+        if (targeted) {
+            NMO_RETURN_IF_ERROR(nmo_array_remove(&scene->object_descs, idx, NULL));
+            descs = NMO_ARRAY_DATA(nmo_scene_object_desc_t, &scene->object_descs);
+            count = nmo_array_size(&scene->object_descs);
+        }
     }
-    if (replaced == SIZE_MAX || own == SIZE_MAX) {
-        return NMO_OK;
+
+    /* Replace each present `from` with its `to`, collapsing duplicates when
+     * multiple `from` entries redirect to the same `to`. */
+    for (size_t i = 0u; i < count; ) {
+        nmo_object_id_t to = NMO_OBJECT_ID_NONE;
+        if (descs[i].ref.state != NMO_REF_RESOLVED ||
+            !redirect_find_target(r, nmo_ref_runtime_id(&descs[i].ref), &to)) {
+            ++i;
+            continue;
+        }
+        bool already_placed = false;
+        for (size_t j = 0u; j < i; ++j) {
+            if (descs[j].ref.state == NMO_REF_RESOLVED &&
+                nmo_ref_runtime_id(&descs[j].ref) == to) {
+                already_placed = true;
+                break;
+            }
+        }
+        if (already_placed) {
+            NMO_RETURN_IF_ERROR(nmo_array_remove(&scene->object_descs, i, NULL));
+            descs = NMO_ARRAY_DATA(nmo_scene_object_desc_t, &scene->object_descs);
+            count = nmo_array_size(&scene->object_descs);
+        } else {
+            descs[i].ref.id = to;
+            ++i;
+        }
     }
-    nmo_scene_object_desc_t gone;
-    return nmo_array_remove(&scene->object_descs, own, &gone);
+    return NMO_OK;
+}
+
+static nmo_status_t document_edit_redirect_level_scene(
+    const nmo_type_registry_t *registry,
+    nmo_level_state_t *level,
+    nmo_arena_t *arena,
+    const nmo_document_edit_redirect_t *r)
+{
+    nmo_scene_state_t *scene = nmo_arena_alloc(arena, sizeof(*scene), _Alignof(nmo_scene_state_t));
+    if (scene == NULL || nmo_scene_vtable.create(scene, NULL, NULL) != NMO_OK) {
+        return NMO_ERR_NOMEM;
+    }
+    nmo_status_t status = nmo_level_scene_read_editable(level, arena, scene);
+    if (status == NMO_OK) {
+        status = document_edit_redirect_scene_descs(scene, r);
+    }
+    if (status == NMO_OK) {
+        const nmo_type_descriptor_t *scene_type =
+            nmo_type_registry_find_by_class_id_inherited(registry, NMO_CID_SCENE);
+        if (scene_type != NULL) {
+            status = nmo_runtime_redirect_refs(scene_type, scene, r->from, r->to, r->count);
+        }
+    }
+    if (status == NMO_OK) {
+        status = nmo_level_scene_set(level, arena, scene);
+    }
+    nmo_scene_vtable.destroy(scene, NULL, NULL);
+    return status == NMO_ERR_NOT_FOUND ? NMO_OK : status;
 }
 
 /* Every reference to from[i] points at to[i]. An object that holds one gets
- * a copy of its state with the references redirected, and a rollback brings
- * its old state back. In a scene, to[i] takes the place, flags and initial
- * value of from[i]. */
+ * a copy of its state with the references redirected, and a rollback destroys
+ * the copy and puts its old state back; commit destroys the replaced state. */
 static nmo_status_t document_edit_apply_redirect(nmo_document_edit_t *edit,
                                                  const nmo_document_edit_redirect_t *r)
 {
@@ -364,7 +500,8 @@ static nmo_status_t document_edit_apply_redirect(nmo_document_edit_t *edit,
     const size_t count = nmo_object_repository_get_count(repo);
     for (size_t i = 0u; i < count; ++i) {
         nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
-        if (object == NULL || object->state == NULL || object->state_size == 0u) {
+        if (object == NULL || object->state == NULL || object->state_size == 0u ||
+            document_edit_object_doomed(edit, object->id)) {
             continue;
         }
         const nmo_type_descriptor_t *type = nmo_type_query_find_for_object(registry, object);
@@ -376,14 +513,13 @@ static nmo_status_t document_edit_apply_redirect(nmo_document_edit_t *edit,
         const bool level = nmo_object_get_class_id(object) == NMO_CID_LEVEL;
         const nmo_level_state_t *saved_level = level
             ? document_edit_object_state(registry, object, NMO_CID_LEVEL, CKPGUID_LEVEL) : NULL;
-        for (size_t k = 0u; saved_level != NULL && !holds && k < r->count; ++k) {
-            holds = nmo_level_scene_contains(saved_level, r->from[k]);
+        bool holds_level_scene = false;
+        for (size_t k = 0u; saved_level != NULL && !holds_level_scene && k < r->count; ++k) {
+            holds_level_scene = nmo_level_scene_contains(saved_level, r->from[k]);
         }
-        if (!holds) {
+        if (!holds && !holds_level_scene) {
             continue;
         }
-        /* The copy's buffers live as long as the object, the old ones too:
-         * a rollback puts the old state's bytes back. */
         nmo_arena_t *arena = object->storage_arena != NULL ? object->storage_arena : document_arena;
         void *copy = nmo_arena_alloc(arena, object->state_size, NMO_MAX_ALIGN);
         if (copy == NULL) {
@@ -392,22 +528,46 @@ static nmo_status_t document_edit_apply_redirect(nmo_document_edit_t *edit,
         memset(copy, 0, object->state_size);
         NMO_RETURN_IF_ERROR(nmo_object_state_copy(registry, object, arena, document_edit_same_id, NULL, 0u,
                                                   copy, object->state_size));
-        NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(edit, object->state, object->state_size));
+        redirect_state_snapshot_t *snapshot = (redirect_state_snapshot_t *)nmo_document_edit_alloc(
+            edit, sizeof(*snapshot), _Alignof(redirect_state_snapshot_t));
+        void *saved_bytes = nmo_document_edit_alloc(edit, object->state_size, NMO_MAX_ALIGN);
+        if (snapshot == NULL || saved_bytes == NULL) {
+            nmo_runtime_destroy_state(registry, type, copy, edit->document);
+            return NMO_ERR_NOMEM;
+        }
+        memcpy(saved_bytes, object->state, object->state_size);
+        *snapshot = (redirect_state_snapshot_t){
+            .type = type,
+            .target = object->state,
+            .saved = saved_bytes,
+            .size = object->state_size,
+            .owns_saved = false,
+        };
+        nmo_status_t status = nmo_document_edit_journal_push_rollback_cleanup(
+            &edit->journal, edit, rollback_redirect_state, cleanup_redirect_state, snapshot);
+        if (status != NMO_OK) {
+            nmo_runtime_destroy_state(registry, type, copy, edit->document);
+            return status;
+        }
         memcpy(object->state, copy, object->state_size);
+        snapshot->owns_saved = true;
+
         nmo_scene_state_t *scene = nmo_object_get_class_id(object) == NMO_CID_SCENE
             ? document_edit_object_state(registry, object, NMO_CID_SCENE, CKPGUID_SCENE) : NULL;
         nmo_level_state_t *copied_level = level
             ? document_edit_object_state(registry, object, NMO_CID_LEVEL, CKPGUID_LEVEL) : NULL;
-        for (size_t k = 0u; k < r->count; ++k) {
-            if (scene != NULL) {
-                NMO_RETURN_IF_ERROR(document_edit_redirect_scene(scene, r->from[k], r->to[k]));
+        if (scene != NULL) {
+            NMO_RETURN_IF_ERROR(document_edit_redirect_scene_descs(scene, r));
+        }
+        if (copied_level != NULL && holds_level_scene) {
+            const nmo_status_t level_status =
+                document_edit_redirect_level_scene(registry, copied_level, arena, r);
+            if (level_status == NMO_ERR_VALIDATION_FAILED) {
+                nmo_last_error_setf(level_status, NMO_SEVERITY_ERROR, __FILE__, __LINE__,
+                                    "Object %u ('%s') holds a replaced object where its class is not expected",
+                                    object->id, object->name ? object->name : "");
             }
-            if (copied_level != NULL) {
-                const nmo_status_t status = nmo_level_scene_replace(copied_level, arena, r->from[k], r->to[k]);
-                if (status != NMO_OK && status != NMO_ERR_NOT_FOUND) {
-                    return status;
-                }
-            }
+            NMO_RETURN_IF_ERROR(level_status);
         }
         const nmo_status_t redirected = nmo_runtime_redirect_refs(type, object->state, r->from, r->to, r->count);
         if (redirected == NMO_ERR_VALIDATION_FAILED) {

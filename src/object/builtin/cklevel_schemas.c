@@ -13,6 +13,7 @@
  */
 
 #include "object/builtin/nmo_level_schemas.h"
+#include "../level_scene_internal.h"
 #include "object/builtin/nmo_scene_schemas.h"
 #include "format/nmo_chunk_residue.h"
 #include "object/nmo_deserialize_context.h"
@@ -456,16 +457,66 @@ nmo_status_t nmo_level_scene_add_like(
     return nmo_level_scene_join(state, arena, object_id, like_id, NULL);
 }
 
+static bool nmo_level_scene_has_runtime_ids(const nmo_level_state_t *state)
+{
+    if (state == NULL || state->level_scene_chunk == NULL) {
+        return false;
+    }
+    if (state->level_scene_id_count != 0u && state->level_scene_id_positions != NULL) {
+        return true;
+    }
+    const nmo_chunk_t *sub = state->level_scene_chunk;
+    return sub->ids.count != 0u &&
+           (sub->chunk_options & (NMO_CHUNK_OPTION_FILE | NMO_CHUNK_OPTION_FILE_KEPT)) ==
+               NMO_CHUNK_OPTION_FILE;
+}
+
+nmo_status_t nmo_level_scene_read_editable(
+    const nmo_level_state_t *state,
+    nmo_arena_t *arena,
+    nmo_scene_state_t *out_scene)
+{
+    if (state == NULL || arena == NULL || out_scene == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (!nmo_level_scene_has_runtime_ids(state)) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    return nmo_level_read_edit_scene(state->level_scene_chunk, arena, out_scene);
+}
+
 bool nmo_level_scene_contains(const nmo_level_state_t *state, nmo_object_id_t object_id)
 {
     const nmo_chunk_t *sub = state != NULL ? state->level_scene_chunk : NULL;
-    if (sub == NULL || object_id == 0u || state->level_scene_id_positions == NULL) {
+    if (sub == NULL || object_id == 0u) {
         return false;
     }
     const uint32_t *data = (const uint32_t *)sub->data.data;
-    for (uint32_t i = 0; i < state->level_scene_id_count; ++i) {
-        const uint32_t pos = state->level_scene_id_positions[i];
-        if (pos < sub->data.count && data[pos] == object_id) return true;
+    if (state->level_scene_id_positions != NULL && state->level_scene_id_count != 0u) {
+        for (uint32_t i = 0; i < state->level_scene_id_count; ++i) {
+            const uint32_t pos = state->level_scene_id_positions[i];
+            if (pos < sub->data.count && data[pos] == object_id) return true;
+        }
+        return false;
+    }
+    if (sub->ids.count == 0u ||
+        (sub->chunk_options & (NMO_CHUNK_OPTION_FILE | NMO_CHUNK_OPTION_FILE_KEPT)) !=
+            NMO_CHUNK_OPTION_FILE) {
+        return false;
+    }
+    const uint32_t *ids = (const uint32_t *)sub->ids.data;
+    for (size_t i = 0; i < sub->ids.count; ++i) {
+        if (ids[i] == 0xFFFFFFFFu) {
+            if (++i >= sub->ids.count || ids[i] >= sub->data.count) return false;
+            const size_t header = ids[i];
+            const size_t count = data[header];
+            if (count > sub->data.count - header - 1u) return false;
+            for (size_t k = 0; k < count; ++k) {
+                if (data[header + 1u + k] == object_id) return true;
+            }
+        } else if (ids[i] < sub->data.count && data[ids[i]] == object_id) {
+            return true;
+        }
     }
     return false;
 }
@@ -479,15 +530,14 @@ nmo_status_t nmo_level_scene_replace(
     if (state == NULL || arena == NULL || from_id == 0u || to_id == 0u || from_id == to_id) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_chunk_t *sub = state->level_scene_chunk;
-    if (sub == NULL || state->level_scene_id_count == 0) {
+    if (!nmo_level_scene_has_runtime_ids(state)) {
         return NMO_ERR_NOT_FOUND;
     }
     nmo_scene_state_t *scene = nmo_arena_alloc(arena, sizeof(*scene), _Alignof(nmo_scene_state_t));
     if (scene == NULL || nmo_scene_vtable.create(scene, NULL, NULL) != NMO_OK) {
         return NMO_ERR_NOMEM;
     }
-    nmo_status_t status = nmo_level_read_edit_scene(sub, arena, scene);
+    nmo_status_t status = nmo_level_read_edit_scene(state->level_scene_chunk, arena, scene);
     nmo_scene_object_desc_t *descs =
         status == NMO_OK ? (nmo_scene_object_desc_t *)scene->object_descs.data : NULL;
     size_t from = SIZE_MAX, to = SIZE_MAX;
@@ -504,13 +554,7 @@ nmo_status_t nmo_level_scene_replace(
          * replaced object has; an entry of its own goes. */
         descs[from].ref = nmo_ref_from_id(to_id);
         if (to != SIZE_MAX) {
-            nmo_scene_object_desc_t gone;
-            status = nmo_array_remove(&scene->object_descs, to, &gone);
-            if (status == NMO_OK) {
-                /* released as the array's lifecycle releases an entry */
-                if (gone.initial_value != NULL) nmo_chunk_destroy(gone.initial_value);
-                if (gone.reserved != NULL) nmo_chunk_destroy(gone.reserved);
-            }
+            status = nmo_array_remove(&scene->object_descs, to, NULL);
         }
     }
     if (status == NMO_OK) status = nmo_level_scene_set(state, arena, scene);
