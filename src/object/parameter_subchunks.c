@@ -1249,12 +1249,21 @@ static bool parameter_subchunk_readable_runtime_ids(const nmo_chunk_t *held, uin
     return true;
 }
 
-static nmo_status_t parameter_validate_runtime_subchunk(
+/* Validate (when `gone == NULL`) or drop matching object references inside a
+ * runtime-ID parameter subchunk tree. */
+static nmo_status_t parameter_drop_subchunk_objects(
     nmo_guid_t type_guid,
     const nmo_chunk_t *held,
+    nmo_arena_t *out_arena,
     nmo_arena_t *scratch,
-    uint32_t depth)
+    bool (*gone)(const void *user, nmo_object_id_t id),
+    const void *user,
+    uint32_t depth,
+    nmo_chunk_t **out_chunk,
+    bool *out_changed)
 {
+    if (out_chunk != NULL) *out_chunk = NULL;
+    if (out_changed != NULL) *out_changed = false;
     if (!parameter_subchunk_readable_runtime_ids(held, depth)) {
         return NMO_OK;
     }
@@ -1269,32 +1278,67 @@ static nmo_status_t parameter_validate_runtime_subchunk(
     if (c == NULL) {
         return NMO_ERR_NOMEM;
     }
-    nmo_status_t status = nmo_chunk_start_read(c);
-    if (status != NMO_OK) {
-        return status;
-    }
+    NMO_RETURN_IF_ERROR(nmo_chunk_start_read(c));
     if (nmo_guid_equals(type_guid, CKPGUID_OBJECTARRAY)) {
-        status = nmo_chunk_seek_identifier(c, CK_PARAM_OBJARRAY_ID);
+        nmo_status_t status = nmo_chunk_seek_identifier(c, CK_PARAM_OBJARRAY_ID);
         if (status == NMO_ERR_NOT_FOUND) return NMO_OK;
-        if (status != NMO_OK) return status;
+        NMO_RETURN_IF_ERROR(status);
         nmo_object_id_t *ids = NULL;
         size_t count = 0u;
-        return nmo_chunk_read_object_id_array(c, &ids, &count, scratch);
+        NMO_RETURN_IF_ERROR(nmo_chunk_read_object_id_array(c, &ids, &count, scratch));
+        if (gone == NULL) {
+            return NMO_OK;
+        }
+        size_t kept = 0u;
+        for (size_t i = 0u; i < count; ++i) {
+            if (!gone(user, ids[i])) {
+                ids[kept++] = ids[i];
+            }
+        }
+        if (kept != count) {
+            nmo_chunk_t *rebuilt = NULL;
+            NMO_RETURN_IF_ERROR(parameter_build_object_array_chunk(
+                out_arena, held->class_id, held->data_version, NULL, ids, kept, &rebuilt));
+            *out_chunk = rebuilt;
+            *out_changed = true;
+        }
+        return NMO_OK;
     }
-    status = nmo_chunk_seek_identifier(c, CK_PARAM_STRUCT_ID);
+
+    nmo_status_t status = nmo_chunk_seek_identifier(c, CK_PARAM_STRUCT_ID);
     if (status == NMO_ERR_NOT_FOUND) return NMO_OK;
-    if (status != NMO_OK) return status;
+    NMO_RETURN_IF_ERROR(status);
     nmo_parameter_struct_member_t *members = NULL;
     size_t member_count = 0u;
-    status = parameter_decode_struct_members(c, scratch, &members, &member_count);
-    if (status != NMO_OK) {
-        return status;
-    }
+    NMO_RETURN_IF_ERROR(parameter_decode_struct_members(c, scratch, &members, &member_count));
+    bool changed = false;
     for (size_t i = 0u; i < member_count; ++i) {
-        if (members[i].mode == CKPARAM_MODE_SUBCHUNK && members[i].subchunk != NULL) {
-            NMO_RETURN_IF_ERROR(parameter_validate_runtime_subchunk(
-                members[i].type_guid, members[i].subchunk, scratch, depth + 1u));
+        if (gone != NULL &&
+            members[i].mode == CKPARAM_MODE_OBJECT &&
+            members[i].object_id != NMO_OBJECT_ID_NONE &&
+            gone(user, members[i].object_id)) {
+            members[i].object_id = NMO_OBJECT_ID_NONE;
+            changed = true;
+        } else if (members[i].mode == CKPARAM_MODE_SUBCHUNK && members[i].subchunk != NULL) {
+            nmo_chunk_t *updated = NULL;
+            bool nested_changed = false;
+            NMO_RETURN_IF_ERROR(parameter_drop_subchunk_objects(
+                members[i].type_guid, members[i].subchunk,
+                gone != NULL ? scratch : NULL, scratch,
+                gone, user, depth + 1u, &updated, &nested_changed));
+            if (nested_changed) {
+                members[i].subchunk = updated;
+                changed = true;
+            }
         }
+    }
+    if (changed) {
+        nmo_chunk_t *rebuilt = NULL;
+        NMO_RETURN_IF_ERROR(parameter_build_struct_chunk(
+            out_arena, scratch, held->class_id, held->data_version, NULL,
+            members, member_count, depth, &rebuilt));
+        *out_chunk = rebuilt;
+        *out_changed = true;
     }
     return NMO_OK;
 }
@@ -1312,105 +1356,11 @@ nmo_status_t nmo_parameter_validate_drop_objects(const nmo_parameter_state_t *st
     if (scratch == NULL) {
         return NMO_ERR_NOMEM;
     }
-    nmo_status_t status = parameter_validate_runtime_subchunk(
-        nmo_parameter_effective_type_guid(state), held, scratch, 0u);
+    nmo_status_t status = parameter_drop_subchunk_objects(
+        nmo_parameter_effective_type_guid(state), held, NULL, scratch,
+        NULL, NULL, 0u, NULL, NULL);
     nmo_arena_destroy(scratch);
     return status;
-}
-
-static nmo_status_t parameter_drop_subchunk_objects(
-    nmo_guid_t type_guid,
-    const nmo_chunk_t *held,
-    nmo_arena_t *out_arena,
-    nmo_arena_t *scratch,
-    bool (*gone)(const void *user, nmo_object_id_t id),
-    const void *user,
-    uint32_t depth,
-    nmo_chunk_t **out_chunk,
-    bool *out_changed)
-{
-    *out_chunk = NULL;
-    *out_changed = false;
-    if (!parameter_subchunk_readable_runtime_ids(held, depth)) {
-        return NMO_OK;
-    }
-    if (depth == 0u && nmo_guid_equals(type_guid, CKPGUID_OBJECTARRAY) &&
-        (held->chunk_options & NMO_CHUNK_OPTION_FILE) != 0u) {
-        return NMO_OK;
-    }
-    if (depth >= PARAMETER_SUBCHUNK_MAX_DEPTH) {
-        return NMO_ERR_CORRUPT;
-    }
-    nmo_chunk_t *c = nmo_chunk_clone(held, scratch);
-    if (c == NULL) {
-        return NMO_ERR_NOMEM;
-    }
-    nmo_status_t status = nmo_chunk_start_read(c);
-    if (status != NMO_OK) {
-        return status;
-    }
-    if (nmo_guid_equals(type_guid, CKPGUID_OBJECTARRAY)) {
-        status = nmo_chunk_seek_identifier(c, CK_PARAM_OBJARRAY_ID);
-        if (status == NMO_ERR_NOT_FOUND) return NMO_OK;
-        if (status != NMO_OK) return status;
-        nmo_object_id_t *ids = NULL;
-        size_t count = 0u;
-        status = nmo_chunk_read_object_id_array(c, &ids, &count, scratch);
-        if (status != NMO_OK) return status;
-        size_t kept = 0u;
-        for (size_t i = 0u; i < count; ++i) {
-            if (!gone(user, ids[i])) {
-                ids[kept++] = ids[i];
-            }
-        }
-        if (kept != count) {
-            nmo_chunk_t *rebuilt = NULL;
-            status = parameter_build_object_array_chunk(
-                out_arena, held->class_id, held->data_version, NULL, ids, kept, &rebuilt);
-            if (status != NMO_OK) return status;
-            *out_chunk = rebuilt;
-            *out_changed = true;
-        }
-        return NMO_OK;
-    }
-
-    status = nmo_chunk_seek_identifier(c, CK_PARAM_STRUCT_ID);
-    if (status == NMO_ERR_NOT_FOUND) return NMO_OK;
-    if (status != NMO_OK) return status;
-    nmo_parameter_struct_member_t *members = NULL;
-    size_t member_count = 0u;
-    status = parameter_decode_struct_members(c, scratch, &members, &member_count);
-    if (status != NMO_OK) return status;
-    bool changed = false;
-    for (size_t i = 0u; i < member_count; ++i) {
-        if (members[i].mode == CKPARAM_MODE_OBJECT &&
-            members[i].object_id != NMO_OBJECT_ID_NONE &&
-            gone(user, members[i].object_id)) {
-            members[i].object_id = NMO_OBJECT_ID_NONE;
-            changed = true;
-        } else if (members[i].mode == CKPARAM_MODE_SUBCHUNK && members[i].subchunk != NULL) {
-            nmo_chunk_t *updated = NULL;
-            bool nested_changed = false;
-            status = parameter_drop_subchunk_objects(
-                members[i].type_guid, members[i].subchunk, scratch, scratch,
-                gone, user, depth + 1u, &updated, &nested_changed);
-            if (status != NMO_OK) return status;
-            if (nested_changed) {
-                members[i].subchunk = updated;
-                changed = true;
-            }
-        }
-    }
-    if (changed) {
-        nmo_chunk_t *rebuilt = NULL;
-        status = parameter_build_struct_chunk(
-            out_arena, scratch, held->class_id, held->data_version, NULL,
-            members, member_count, depth, &rebuilt);
-        if (status != NMO_OK) return status;
-        *out_chunk = rebuilt;
-        *out_changed = true;
-    }
-    return NMO_OK;
 }
 
 nmo_status_t nmo_parameter_drop_objects(nmo_parameter_state_t *state,
