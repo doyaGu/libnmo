@@ -1153,6 +1153,43 @@ TEST(physics_ivp, restoring_both_regions_replays_the_falling_body_each_frame)
     nmo_engine_checkpoint_destroy(root);
 }
 
+TEST(physics_ivp, replay_clock_is_restored_with_the_checkpoint)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 4u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    nmo_physics_ivp_diagnostic_t before, reset, expected, actual;
+    ASSERT_TRUE(nmo_physics_ivp_diagnostic(physics, &before) && before.has_env);
+    ASSERT_TRUE(before.time_bits != 0);
+    ASSERT_FALSE(nmo_physics_ivp_reset_clock(physics, 0.125, 0));
+    ASSERT_TRUE(nmo_physics_ivp_diagnostic(physics, &actual));
+    ASSERT_EQ(before.time_bits, actual.time_bits);
+    ASSERT_EQ(before.next_psi_time_bits, actual.next_psi_time_bits);
+    const double next = 0.015625;
+    ASSERT_TRUE(nmo_physics_ivp_reset_clock(physics, next, 12.0f));
+    ASSERT_TRUE(nmo_physics_ivp_diagnostic(physics, &reset));
+    ASSERT_EQ(0, reset.time_bits);
+    ASSERT_MEM_EQ(&next, &reset.next_psi_time_bits, sizeof(next));
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &root));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_TRUE(nmo_physics_ivp_diagnostic(physics, &expected));
+    ASSERT_TRUE(nmo_physics_ivp_reset_clock(physics, 0.125, 30.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_TRUE(nmo_physics_ivp_diagnostic(physics, &actual));
+    ASSERT_EQ(expected.time_bits, actual.time_bits);
+    ASSERT_EQ(expected.next_psi_time_bits, actual.next_psi_time_bits);
+    nmo_engine_checkpoint_destroy(root);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
 static void stop_during_frame_begin(const nmo_engine_event_t *event, void *user)
 {
     if (event->kind == NMO_ENGINE_EVENT_FRAME_BEGIN)
@@ -1999,6 +2036,7 @@ REGISTER_TEST(physics_ivp, removing_the_other_body_ends_a_continuous_contact);
     REGISTER_TEST(physics_ivp, decoded_siblings_survive_release_and_switch_roots);
     REGISTER_TEST(physics_ivp, restoring_queued_forces_preserves_installation_order_and_motion);
     REGISTER_TEST(physics_ivp, restoring_both_regions_replays_the_falling_body_each_frame);
+    REGISTER_TEST(physics_ivp, replay_clock_is_restored_with_the_checkpoint);
     REGISTER_TEST(physics_ivp, deferred_shutdown_retires_checkpoint_access_before_detach);
     REGISTER_TEST(physics_ivp, shared_module_cache_dedups_renames_and_rolls_back);
     REGISTER_TEST(physics_ivp, restoring_springs_and_hinge_constraints_replays_exact_motion);

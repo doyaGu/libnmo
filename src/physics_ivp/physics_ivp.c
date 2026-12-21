@@ -99,7 +99,16 @@ static inline void read_body(const ivp_body_t *body, nmo_physics_ivp_body_state_
 
 bool nmo_physics_ivp_reset_clock(nmo_physics_ivp_t *physics, double next_psi_seconds, float delta_ms)
 {
-    if (!physics || !physics->env || !isfinite(next_psi_seconds) || next_psi_seconds <= 0) return false;
+    if (!physics || !isfinite(next_psi_seconds) || next_psi_seconds <= 0) return false;
+#ifdef NMO_IVP_HANDLE_WORLD
+    if (physics->world) {
+        if (!physics->world_open || physics->world_failed || physics->in_event) return false;
+        if (!nmo_engine_set_physics_delta(physics->engine, physics, delta_ms)) return false;
+        ivp_world_reset_replay_clock(physics->world, next_psi_seconds);
+        return true;
+    }
+#endif
+    if (!physics->env) return false;
     if (!nmo_engine_set_physics_delta(physics->engine, physics, delta_ms)) return false;
     ivp_environment_reset_replay_clock(physics->env, next_psi_seconds);
     return true;
