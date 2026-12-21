@@ -1096,6 +1096,88 @@ nmo_status_t nmo_parameter_remap_subchunk(
     return NMO_OK;
 }
 
+nmo_status_t nmo_parameter_load_object_array(nmo_chunk_t *loaded, nmo_chunk_t **out_sub)
+{
+    if (out_sub == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    *out_sub = loaded;
+    const nmo_chunk_file_context_t *ctx = loaded != NULL ? loaded->file_context : NULL;
+    if (ctx == NULL || ctx->file_to_runtime == NULL ||
+        (loaded->chunk_options & NMO_CHUNK_OPTION_FILE) == 0u ||
+        loaded->chunk_version < NMO_CHUNK_VERSION1) {
+        return NMO_OK;
+    }
+    nmo_arena_t *scratch = nmo_arena_create(NULL, 4096u);
+    if (scratch == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    /* An empty array holds no places; it is kept as the file has it. */
+    nmo_chunk_t *probe = nmo_chunk_clone(loaded, scratch);
+    int32_t count = 0;
+    nmo_status_t status = probe != NULL ? nmo_chunk_start_read(probe) : NMO_ERR_NOMEM;
+    if (status == NMO_OK) {
+        status = nmo_chunk_seek_identifier(probe, CK_PARAM_OBJARRAY_ID);
+    }
+    if (status == NMO_OK) {
+        status = nmo_chunk_read_int(probe, &count);
+    }
+    nmo_chunk_t *mapped = NULL;
+    if (status == NMO_OK && count > 0) {
+        status = parameter_convert_subchunk(
+            CKPGUID_OBJECTARRAY, loaded, NULL, NULL, NULL, loaded->arena, scratch, 0u, &mapped);
+    }
+    nmo_arena_destroy(scratch);
+    if (status == NMO_ERR_NOT_FOUND) {
+        return NMO_OK;
+    }
+    if (status == NMO_OK && mapped != NULL) {
+        *out_sub = mapped;
+    }
+    return status;
+}
+
+nmo_status_t nmo_parameter_drop_objects(nmo_parameter_state_t *state,
+                                       bool (*gone)(const void *user, nmo_object_id_t id),
+                                       const void *user)
+{
+    if (state == NULL || gone == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_chunk_t *held = state->subchunk;
+    if (state->mode != CKPARAM_MODE_SUBCHUNK || held == NULL ||
+        !nmo_guid_equals(nmo_parameter_effective_type_guid(state), CKPGUID_OBJECTARRAY) ||
+        (held->chunk_options & (NMO_CHUNK_OPTION_FILE | NMO_CHUNK_OPTION_FILE_KEPT)) != 0u ||
+        held->chunk_version < NMO_CHUNK_VERSION1) {
+        return NMO_OK;
+    }
+    nmo_arena_t *scratch = nmo_arena_create(NULL, 4096u);
+    if (scratch == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    nmo_chunk_t *c = nmo_chunk_clone(held, scratch);
+    nmo_object_id_t *ids = NULL;
+    size_t count = 0u;
+    nmo_status_t status = c != NULL ? nmo_chunk_start_read(c) : NMO_ERR_NOMEM;
+    if (status == NMO_OK) {
+        status = nmo_chunk_seek_identifier(c, CK_PARAM_OBJARRAY_ID);
+    }
+    if (status == NMO_OK) {
+        status = nmo_chunk_read_object_id_array(c, &ids, &count, scratch);
+    }
+    size_t kept = 0u;
+    for (size_t i = 0u; status == NMO_OK && i < count; ++i) {
+        if (!gone(user, ids[i])) {
+            ids[kept++] = ids[i];
+        }
+    }
+    if (status == NMO_OK && kept != count) {
+        status = nmo_parameter_set_object_array(state, held->arena, ids, kept);
+    }
+    nmo_arena_destroy(scratch);
+    return status == NMO_ERR_NOT_FOUND ? NMO_OK : status;
+}
+
 nmo_status_t nmo_parameter_set_object_array(
     nmo_parameter_state_t *state,
     nmo_arena_t *arena,

@@ -351,6 +351,7 @@ nmo_add_unit_suite(test_suite_document
         test_load_options
         test_document_clone
         test_document_build
+        test_collection_load
         test_document_objects
         test_scene_query_raster
         test_export_gltf

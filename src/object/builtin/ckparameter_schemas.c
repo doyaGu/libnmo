@@ -211,6 +211,14 @@ static nmo_status_t nmo_parameter_deserialize_internal(
             if (subchunk != NULL) nmo_chunk_destroy(subchunk);
             return NMO_ERR_INVALID_FORMAT;
         }
+        if (subchunk != NULL &&
+            nmo_guid_equals(nmo_parameter_effective_type_guid(out_state), CKPGUID_OBJECTARRAY)) {
+            result = nmo_parameter_load_object_array(subchunk, &subchunk);
+            if (result != NMO_OK) {
+                nmo_chunk_destroy(subchunk);
+                return result;
+            }
+        }
         out_state->mode = CKPARAM_MODE_SUBCHUNK;
         out_state->subchunk = subchunk;
         return NMO_OK;

@@ -11,6 +11,7 @@
 #include "object/nmo_ref.h"
 #include "object/nmo_class_ids.h"
 #include "../object/mutable_refs_internal.h"
+#include "../object/parameter_subchunks_internal.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/builtin/nmo_behaviorlink_schemas.h"
 #include "object/builtin/nmo_beobject_schemas.h"
@@ -46,6 +47,12 @@ static bool runtime_id_set_contains(const runtime_id_set_t *set, nmo_object_id_t
         return false;
     }
     return nmo_bit_array_test(&set->bits, (size_t)id) != 0;
+}
+
+/* nmo_parameter_drop_objects's test: an object the delete set holds. */
+static bool runtime_id_deleted(const void *user, nmo_object_id_t id)
+{
+    return runtime_id_set_contains((const runtime_id_set_t *)user, id);
 }
 
 static bool runtime_resolve_deleted_ref(
@@ -744,6 +751,14 @@ static nmo_status_t runtime_delete_detach_atomic_refs(
                     nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
             }
         }
+    }
+
+    nmo_parameter_state_t *parameter = (nmo_parameter_state_t *)
+        nmo_type_query_object_get_ancestor_state_by_guid(
+            type_rt->types, obj, CKPGUID_PARAMETER);
+    if (parameter != NULL) {
+        NMO_RETURN_IF_ERROR(nmo_parameter_drop_objects(
+            parameter, runtime_id_deleted, delete_set));
     }
 
     nmo_dataarray_state_t *dataarray = (nmo_dataarray_state_t *)
