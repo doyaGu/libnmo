@@ -385,7 +385,7 @@ static nmo_status_t document_edit_apply_redirect(nmo_document_edit_t *edit,
         /* The copy's buffers live as long as the object, the old ones too:
          * a rollback puts the old state's bytes back. */
         nmo_arena_t *arena = object->storage_arena != NULL ? object->storage_arena : document_arena;
-        void *copy = nmo_arena_alloc(arena, object->state_size, _Alignof(max_align_t));
+        void *copy = nmo_arena_alloc(arena, object->state_size, NMO_MAX_ALIGN);
         if (copy == NULL) {
             return NMO_ERR_NOMEM;
         }
