@@ -583,6 +583,15 @@ static void visit_queue(eng_transfer_visitor_t *v, const nmo_array_t *a, size_t 
     v->visit(v, a->data, a->capacity * width);
 }
 
+/* Data array values without pointers, held by a cell or by its parameter object. */
+static bool portable_cell(nmo_guid_t type, size_t size)
+{
+    return (size == 2 * sizeof(float) && nmo_guid_equals(type, CKPGUID_2DVECTOR)) ||
+           (size == 16 * sizeof(float) && nmo_guid_equals(type, CKPGUID_MATRIX)) ||
+           (size == sizeof(uint32_t) && (nmo_guid_equals(type, CKPGUID_BOOL) ||
+            nmo_guid_equals(type, CKPGUID_3DENTITY) || nmo_guid_equals(type, CKPGUID_GROUP)));
+}
+
 static void visit_execution(nmo_engine_t *e, eng_transfer_visitor_t *v)
 {
     eng_messages_t *m = &e->messages;
@@ -648,11 +657,7 @@ static void visit_execution(nmo_engine_t *e, eng_transfer_visitor_t *v)
                 ENG_TRANSFER(v, cell->value);
                 if (!cell->data) continue;
                 nmo_guid_t type = array->columns[j % array->column_count].param_type;
-                if ((cell->size == 2 * sizeof(float) && nmo_guid_equals(type, CKPGUID_2DVECTOR)) ||
-                    (cell->size == 16 * sizeof(float) && nmo_guid_equals(type, CKPGUID_MATRIX)) ||
-                    (cell->size == sizeof(uint32_t) && (nmo_guid_equals(type, CKPGUID_BOOL) ||
-                     nmo_guid_equals(type, CKPGUID_3DENTITY) || nmo_guid_equals(type, CKPGUID_GROUP))))
-                    v->visit(v, cell->data, cell->size);
+                if (portable_cell(type, cell->size)) v->visit(v, cell->data, cell->size);
             }
         }
     }
@@ -712,8 +717,9 @@ static bool transfer_schema(nmo_engine_t *e, transfer_schema_t *s)
     /* Only standard value types. A custom inline parameter can hide a pointer. */
     for (uint32_t i = 0; i < e->params.count; ++i) {
         const eng_param_t *p = &NMO_ARRAY_DATA(eng_param_t, &e->params)[i];
-        if (p->slot_plus_one == i + 1 && p->value.payload && p->value.size == 16 * sizeof(float) &&
-            nmo_guid_equals(p->type, CKPGUID_MATRIX)) {
+        if (p->slot_plus_one == i + 1 && p->value.payload &&
+            ((p->value.size == 16 * sizeof(float) && nmo_guid_equals(p->type, CKPGUID_MATRIX)) ||
+             (p->array_value && !p->deletion_shortcuts.value && portable_cell(p->type, p->value.size)))) {
             visit_field(v, eng_param_payload(e, p), p->value.size);
             continue;
         }

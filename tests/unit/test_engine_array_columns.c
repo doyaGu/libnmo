@@ -403,7 +403,67 @@ TEST(engine_arrays, column_conversion_is_atomic_when_allocation_fails_mid_column
     fixture_end(&f);
 }
 
+#ifdef NMO_COW_ENABLED
+TEST(engine_arrays, transfer_carries_parameter_cells_of_inserted_rows)
+{
+    static const nmo_guid_t types[] = {CKPGUID_BOOL, CKPGUID_2DVECTOR, CKPGUID_MATRIX};
+    static const size_t sizes[] = {sizeof(uint32_t), 2 * sizeof(float), 16 * sizeof(float)};
+    enum { COLUMNS = sizeof(sizes) / sizeof(sizes[0]) };
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "State");
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    nmo_engine_t *e = f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(e, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16.0f));
+    for (int c = 0; c < COLUMNS; ++c)
+        ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(e, array, -1, CKARRAYTYPE_PARAMETER, types[c]));
+    /* The inserted row's parameters own the values, not the cells. */
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(e, array, -1, NULL));
+    for (int c = 0; c < COLUMNS; ++c)
+        ASSERT_TRUE(nmo_engine_array_cell_parameter(e, array, 0, c) != 0);
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(e, 0, &root));
+
+    float written[16];
+    for (int i = 0; i < 16; ++i) written[i] = 1.5f + (float)i;
+    nmo_engine_transfer_begin(e);
+    for (int c = 0; c < COLUMNS; ++c) {
+        nmo_engine_cell_t cell = {.type = CKARRAYTYPE_PARAMETER, .data = written, .size = sizes[c]};
+        ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(e, array, 0, c, &cell));
+    }
+    size_t bytes = 0;
+    nmo_engine_transfer_status_t status;
+    nmo_engine_checkpoint_stats_t stats;
+    nmo_engine_transfer_t *packet = nmo_engine_transfer_publish(e, root, 41, NULL, &bytes,
+                                                                &status, &stats, NULL);
+    ASSERT_EQ(NMO_ENGINE_TRANSFER_OK, status);
+    ASSERT_NOT_NULL(packet);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    nmo_engine_cell_t actual;
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(e, array, 0, 1, &actual));
+    ASSERT_TRUE(memcmp(written, actual.data, sizes[1]) != 0);
+    ASSERT_TRUE(nmo_engine_transfer_apply(e, root, 41, packet));
+    for (int c = 0; c < COLUMNS; ++c) {
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(e, array, 0, c, &actual));
+        ASSERT_EQ(sizes[c], actual.size);
+        ASSERT_EQ(0, memcmp(written, actual.data, sizes[c]));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(e, root));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(e, root));
+    nmo_engine_transfer_release(packet);
+    nmo_engine_checkpoint_destroy(root);
+    fixture_end(&f);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_COW_ENABLED
+    REGISTER_TEST(engine_arrays, transfer_carries_parameter_cells_of_inserted_rows);
+#endif
     REGISTER_TEST(engine_arrays, inserted_rows_own_distinct_output_parameters);
     REGISTER_TEST(engine_arrays, column_conversion_is_atomic_when_allocation_fails_mid_column);
 #ifdef NMO_HAS_CHECKPOINTS
