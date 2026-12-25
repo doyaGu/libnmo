@@ -2,9 +2,12 @@
 
 import io
 import json
+import sys
 import unittest
+from pathlib import Path
 from zipfile import ZipFile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ballance.verify.checkpoint import BODY, FIXTURES, read_frames
 from ballance.verify.checkpoint_record import TraceWriter, command_histories, short_trace
 
