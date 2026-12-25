@@ -1,7 +1,7 @@
 {
   "build": {
-    "libnmo_base": "6ae2e4855cdee4a784de94928b87b549ba301271",
-    "libivp": "b9d379720f3aba68005e9d3efd5bce110b152768",
+    "libnmo_base": "ab5caf1c975bba66dfea9ce7eed6fd39c12551cd",
+    "libivp": "8dd468d5aaa606423dc5324aebfee3cb23baa7c0",
     "machine": "arm64",
     "macOS": "26.6.2",
     "type": "Release",
@@ -29,71 +29,71 @@
     }
   },
   "sha256": {
-    "short.zip": "36872824de462f21f6766fc84634a106851715640046ec9aca369d1e3216e739",
-    "nodes.csv": "615edc279404812c8c80a409cf409b7bf20be4fe006d80d160e6ef1ef81f2307",
-    "pre-M1-evidence.zip": "34697abacd19ad3a7ff69a5247baea9df2b3faec690e8575d4238e409473e1cd",
+    "short.zip": "411eff79612b71f0320f3cf90b2017f21fb1c3d0fbc4816c66d50a3ba193cb3c",
+    "nodes.csv": "03827ac605a23bb6d4dcb1952b0f6aad973a5948a0c3441fed5d4c03561fe93c",
+    "pre-M1-evidence.zip": "3e8017fbfd2dc1c31c26fde62acb738ba81c934332c9a05e18bd2ef4373f6e07",
     "ivp-codec-benchmark.zip": "3882a346e02a8edc7bf601bab418a1c1b1f53dfa04bc68a31a8d599033c8db82"
   },
   "routes": {
     "level-1": {
       "frames": 6941,
       "keys_sha256": "7e9e7eefdc4b99851711dfd37fe5f9c17fe984f55e7d431e823cb24fa95327a3",
-      "trace_sha256": "b56191ff8eff5df45bec62a15d6b246d9981e7e2d4e9a099187f5471f0194cc0"
+      "trace_sha256": "2a6fe1bbda6446c50a13448f5318b2dceeb008c624b8978cef35f88aae7dee39"
     },
     "level-1-s1": {
       "frames": 2125,
       "keys_sha256": "bd254124e8f3eba2c656d61ff9e4fe6dac50a93e15d40720ff0fadaf745164bb",
-      "trace_sha256": "3a4c0580d2fd9e41714bc041f80a4c3107f73fe0f9575845afa1ab5770f1fc7a"
+      "trace_sha256": "0e258a9d242399b33dcd36f85ea22c1219fe450518a746fa8c1805856ce74306"
     },
     "level-1-s2": {
       "frames": 1781,
       "keys_sha256": "d72dc64b12727e9b3bf27da94b51187bf7352ca6960c2168c7af2fcade5748bc",
-      "trace_sha256": "89394c1f2448df7f7045f1b5319376715910145b9bf9eddce37a4beb127b5b7d"
+      "trace_sha256": "00bcee8f01f75e6493cc0b0f9f5f1b3a6562d831cc2d409743d4e4b5c0780ff6"
     },
     "level-1-s3": {
       "frames": 1872,
       "keys_sha256": "5bfcd4f743d6000ef71250454baa1ce4ded2a699e8eac864fbdce7b27fc09944",
-      "trace_sha256": "9d496e38f2699188114a0927ccab5b7cf12284b589532b852bd31e18dee37f96"
+      "trace_sha256": "2ffeebe167ac728ad9b2fa62d94c85affbb3c2da20757c1d91bbfde3ed80068a"
     },
     "level-1-s4": {
       "frames": 1933,
       "keys_sha256": "53703d2290e8a9b35075e4cc017567190e12b2822f926b8c4d5ee53bbf5992d7",
-      "trace_sha256": "e8acea44a4b9e98e8e1d46caaa885d61b8ec5e9e096b185db49f4fab22fb939f"
+      "trace_sha256": "3a727280c8c2aa9584811054d1c43015cb12a9a247c45b66e00058f96d19c5e9"
     },
     "level-6": {
       "frames": 42739,
       "keys_sha256": "0cb34a7bd0765fc055163689017a5c9a8719e3a87612296d63efa4ee4fd4a65c",
-      "trace_sha256": "756d03f93aed0ae17986ed3199e924a19273f6b1891ef33634ad0039e9497817"
+      "trace_sha256": "3acc05c591ef395123c6be4180472f1717b47f44b8e9d70385ec1cb449f706eb"
     },
     "level-6-s1": {
       "frames": 1285,
       "keys_sha256": "db728c3f8e3425200e9d0b9a584faf0a4e41dc155a28bae718dbe1d2f7559f0b",
-      "trace_sha256": "650936a44b712006c5182f1ac84cd1c08419e4510261b7b012f4ee362400ded6"
+      "trace_sha256": "9bac70d853b409d8ae3a6514411d41ff60cd0ea93f3cfcfa9b8d425dcd5a6867"
     },
     "level-6-s2": {
       "frames": 1669,
       "keys_sha256": "b534fb90bff177d6f2aa7c6924ca37b309da49a777285c1f050c0efb556b8e63",
-      "trace_sha256": "23c9ed48b93352a2630ed64579864db368fd3b1534fc86c61a8923865cbcc8eb"
+      "trace_sha256": "8f26b1c39be34e07aab1fec742f3521fa3449fdc51d270d2bccd86b90812232f"
     },
     "level-6-s3": {
       "frames": 1791,
       "keys_sha256": "1f7f68ce77016fd9cca2a3a5b9ab7e06c9d610903d78e78979720b99a9108001",
-      "trace_sha256": "564226e32d0ab895fe4946b1ce4d7f0a26bedc21f1c96ed18bedd87b30b200b1"
+      "trace_sha256": "fd8b9d54b2ffe2654f97b6a621d7db0537372963b7d40ebb623141045ddc5d5d"
     },
     "level-6-s4": {
       "frames": 1915,
       "keys_sha256": "8d9865280fc0610a711c2f4db47710af9a7cc56a4d98220f0de231f08a19452d",
-      "trace_sha256": "f43d21876233bbcf9c816e403d388d544b3df1ae85db3e43a545ad937a58ac71"
+      "trace_sha256": "a204e0ba7cca405a3071f7dae50965f97f8236fd4f3f5eb3ef2badda13a668fb"
     },
     "level-6-s5": {
       "frames": 2200,
       "keys_sha256": "345fa659792745f3fb6b8849a12e4d3e142f0147da97c63e04ebc412a6945063",
-      "trace_sha256": "1066c4507bc6786a1ddf428b357fa6333b17bce5f86ed2ec5c727021bc0dd576"
+      "trace_sha256": "80afac702f026a923ff8ad6854a435e8e3be1db6d1c16731beb65019089c153e"
     }
   },
   "node_observations": {
-    "libnmo_base": "6ae2e4855cdee4a784de94928b87b549ba301271",
-    "libivp_base": "b9d379720f3aba68005e9d3efd5bce110b152768",
+    "libnmo_base": "ab5caf1c975bba66dfea9ce7eed6fd39c12551cd",
+    "libivp_base": "8dd468d5aaa606423dc5324aebfee3cb23baa7c0",
     "source": "Frame-zero replay of every recorded command path on the legacy heap-backed IVP adapter, with control ivp-state enabled at the endpoint. Native RETAIL Release, x87 off, macOS arm64.",
     "sha256_layout": "Little-endian <7I frame, keys, ball, deaths, checkpoints, finished, body count. Followed by <4I13d records in ascending entity ID order: id, present, movement, fixed, position xyz, orientation xyzw, linear and angular velocity xyz."
   }
