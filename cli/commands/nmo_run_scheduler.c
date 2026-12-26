@@ -310,10 +310,8 @@ static void execute(run_pool_local_t *local, job_t *job) {
                                                (const char *const *)job->commands, job->count,
                                                job->observe, job->omit_bodies, doc, out,
                                                &job->observation);
-#ifdef NMO_COW_ENABLED
         if (!job->error && job->child && !run_pool_local_freeze(local, &job->child->view, out))
             job->error = "release_failed";
-#endif
     }
 }
 
@@ -1249,6 +1247,7 @@ static bool simulation_stats(yyjson_mut_doc *doc, yyjson_mut_val *out,
         [RUN_REPLAY_ROOT] = "root",
         [RUN_REPLAY_IMPORT] = "import",
 #endif
+        [RUN_REPLAY_DEFERRED] = "deferred",
     };
     yyjson_mut_val *sim = yyjson_mut_obj_add_obj(doc, out, "simulation");
     if (!sim) return false;

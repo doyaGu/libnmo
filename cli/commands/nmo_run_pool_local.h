@@ -31,6 +31,9 @@ typedef struct run_logical_node {
     /* Set monotonically by the scheduler once a non-root node has no public
      * handles and only one remaining reference (linear intermediate edge). */
     run_pool_atomic_bool_t ephemeral;
+    /* Published without an image or packet because its commands ended in a death.
+     * Continuing from it replays the recorded edge like any other missing image. */
+    bool deferred;
 #ifdef NMO_COW_ENABLED
     struct run_node_transfer *transfer;
     size_t transfer_bytes;
@@ -39,8 +42,9 @@ typedef struct run_logical_node {
 } run_logical_node_t;
 
 typedef struct run_pool_local run_pool_local_t;
-#ifdef NMO_COW_ENABLED
+/* Complete a new child on its worker before the scheduler publishes it. */
 bool run_pool_local_freeze(run_pool_local_t *local, run_logical_node_t *child, yyjson_mut_val *out);
+#ifdef NMO_COW_ENABLED
 void run_node_transfer_free(struct run_node_transfer *transfer);
 #endif
 /* Older roots stay restorable until the scheduler retires them. */
@@ -55,6 +59,7 @@ enum {
     RUN_REPLAY_ROOT = NMO_ENGINE_TRANSFER_PROVIDER + 1,
     RUN_REPLAY_IMPORT,
 #endif
+    RUN_REPLAY_DEFERRED,
     RUN_REPLAY_REASONS
 };
 

@@ -599,7 +599,9 @@ size_t nmo_platform_overlay_bytes(const nmo_page_overlay_t *o) {
         for (size_t i = 0; i < o->band_count; ++i) {
             const page_band_t *b = &o->bands[i];
             size_t count = b->private_pages;
-            if (b->entry && o->pid == getpid())
+            /* Callers ask right after a capture or restore, which has just
+             * counted an indexed root. Only the other layout needs a query. */
+            if (!o->probing && b->entry && o->pid == getpid())
                 (void)shadow_count(b->entry, band_size(o, i) / o->page, &count);
             private_pages += count;
         }

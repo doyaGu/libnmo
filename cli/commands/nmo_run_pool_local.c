@@ -384,9 +384,10 @@ static const char *execute_commands(run_pool_local_t *local, const char *const *
     return NULL;
 }
 
-#ifdef NMO_COW_ENABLED
 bool run_pool_local_freeze(run_pool_local_t *local, run_logical_node_t *child, yyjson_mut_val *out) {
-    if (!child->parent || !local->worker->store->external_history) return true;
+    child->deferred = yyjson_mut_get_bool(yyjson_mut_obj_get(out, "deferred"));
+#ifdef NMO_COW_ENABLED
+    if (!child->parent || !local->worker->store->external_history || child->deferred) return true;
     uint64_t start, end;
     bool timed = nmo_platform_monotonic_ns(&start);
     child->transfer = run_node_freeze(local->worker->store, &local->worker->world,
@@ -407,9 +408,11 @@ bool run_pool_local_freeze(run_pool_local_t *local, run_logical_node_t *child, y
     yyjson_mut_val *size = yyjson_mut_obj_get(out, "bytes");
     if (size && yyjson_mut_get_uint(size) >= released)
         yyjson_mut_set_uint(size, yyjson_mut_get_uint(size) - released);
+#else
+    (void)local;
+#endif
     return true;
 }
-#endif
 
 static const char *replay_edge(run_pool_local_t *local, const run_logical_node_t *node,
                                bool cache_node, uint32_t rollback_serial) {
@@ -457,9 +460,9 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
         local->lane.retired = true;
         return "root_mismatch";
     }
-    unsigned reason = RUN_REPLAY_DISABLED;
+    unsigned reason = source->deferred ? RUN_REPLAY_DEFERRED : RUN_REPLAY_DISABLED;
 #ifdef NMO_COW_ENABLED
-    reason = source->transfer_status;
+    if (!source->deferred) reason = source->transfer_status;
     /* Only consider packets closer than the best local hit. Packets are
      * relative to the full encoding root, never to their search parent. */
     const run_logical_node_t *packet = source;
@@ -675,11 +678,18 @@ typedef struct run_rollout {
     yyjson_mut_doc *doc;
     yyjson_mut_val *out;
     bool observe, omit_bodies, lookahead, advance;
+    uint64_t deaths; /* at the source */
 } run_rollout_t;
+
+static uint64_t death_count(const run_pool_local_t *local) {
+    const run_progress_t *progress = local->worker->world.progress;
+    return progress ? progress->gameplay.deaths : 0;
+}
 
 static const char *load_source(void *ctx, const void *source, uint32_t *borrowed) {
     run_rollout_t *r = ctx;
     const char *error = materialize(r->local, source, borrowed);
+    r->deaths = death_count(r->local);
 #ifdef NMO_COW_ENABLED
     if (!error && r->advance && r->local->presence)
         nmo_engine_transfer_begin(r->local->worker->world.engine);
@@ -706,21 +716,22 @@ static const char *observe_output(void *ctx, void *output) {
 
 static const char *capture_output(void *ctx, const void *child) {
     run_rollout_t *r = ctx;
+    /* A search almost never continues past a death, so its scheduler gets the
+     * observation without an image. The parent edge can still rebuild the node. */
+    if (r->local->presence && death_count(r->local) > r->deaths) {
+        const run_node_metrics_t none = {0};
+        return add_metrics(r->doc, r->out, &none, 0) &&
+               yyjson_mut_obj_add_bool(r->doc, r->out, "deferred", true)
+                   ? NULL : "allocation_failed";
+    }
     return save_child(r->local, child, r->doc, r->out);
 }
 
+/* An imported source has no local image. Return to the encoding root it was applied
+ * to. Every request materializes its own source, and the next import starts there. */
 static const char *rollback_source(void *ctx, const void *snapshot, uint32_t borrowed) {
-    run_pool_local_t *local = ((run_rollout_t *)ctx)->local;
     const run_logical_node_t *source = snapshot;
-    const char *error = restore(local, borrowed ? borrowed : source->serial, true);
-#ifdef NMO_COW_ENABLED
-    run_pool_worker_t *w = local->worker;
-    if (!error && borrowed &&
-        (!run_node_import(w->store, &w->world, borrowed, source->transfer) ||
-         verify_state(local, source->observation)))
-        return "rollback_failed";
-#endif
-    return error;
+    return restore(((run_rollout_t *)ctx)->local, borrowed ? borrowed : source->serial, true);
 }
 
 static const char *report_time(void *ctx, sim_phase_t phase, uint64_t ns) {

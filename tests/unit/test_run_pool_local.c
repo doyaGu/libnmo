@@ -7,6 +7,7 @@
 struct nmo_engine {
     uint64_t frame;
     unsigned hidden_physics;
+    run_progress_t progress;
     bool reject_restore, reject_capture;
 #ifdef NMO_COW_ENABLED
     run_node_transfer_t *packet;
@@ -107,7 +108,10 @@ static int command(void *ctx, run_node_world_t *world, const char *line) {
         world->engine->frame += 2;
     else if (!strcmp(line, "step 3 1"))
         world->engine->frame += 3;
-    else if (!strcmp(line, "step fail-rollback")) {
+    else if (!strcmp(line, "step 4 0")) {
+        world->engine->frame += 4;
+        ++world->progress->gameplay.deaths;
+    } else if (!strcmp(line, "step fail-rollback")) {
         ++world->engine->frame;
         world->engine->reject_restore = true;
         return -1;
@@ -141,7 +145,7 @@ typedef struct local_fixture {
 
 static bool start(local_fixture_t *f, size_t cap) {
     f->worker = (run_pool_worker_t){.store = &f->store,
-                                    .world = {.engine = &f->engine},
+                                    .world = {.engine = &f->engine, .progress = &f->engine.progress},
                                     .command = command,
                                     .snapshot = snapshot,
                                     .digest = digest};
@@ -174,15 +178,14 @@ static run_pool_observation_t *observation(uint64_t frame, uint64_t physics) {
     return obs;
 }
 
+static void track_presence(void *context, const run_logical_node_t *node, bool present) {
+    (void)node;
+    if (context) *(int *)context += present ? 1 : -1;
+}
+
 #ifdef NMO_COW_ENABLED
 void nmo_engine_transfer_begin(nmo_engine_t *engine) {
     ++engine->begins;
-}
-
-static void track_presence(void *context, const run_logical_node_t *node, bool present) {
-    (void)context;
-    (void)node;
-    (void)present;
 }
 
 struct run_node_transfer {
@@ -272,6 +275,9 @@ TEST(pool_local, borrows_verified_prefix_and_checks_rejected_imports) {
 
     packets[1].rejected = false;
     ASSERT_NULL(request(&f, "probe", &b, NULL, three, 1, &unused));
+    /* The imported source has no image here, so the probe returns to the root. */
+    ASSERT_EQ(0u, f.engine.frame);
+    ASSERT_NULL(request(&f, "restore", &b, NULL, NULL, 0, &unused));
     ASSERT_EQ(5u, f.engine.frame);
     packets[1].frame = 6;
     ASSERT_STR_EQ("replay_mismatch", request(&f, "restore", &c, NULL, NULL, 0, &unused));
@@ -280,6 +286,57 @@ TEST(pool_local, borrows_verified_prefix_and_checks_rejected_imports) {
     finish(&f);
 }
 #endif
+
+TEST(pool_local, defers_the_image_of_a_death_until_a_search_continues_from_it) {
+    local_fixture_t f = {0};
+    ASSERT_TRUE(start(&f, 4));
+    int present = 0;
+    run_pool_local_set_presence(f.local, track_presence, &present);
+    const char *alive[] = {"step 2 0"}, *dies[] = {"step 3 1", "step 4 0"};
+    run_pool_observation_t *a_obs, *b_obs, *c_obs, *unused;
+    run_logical_node_t a = {.parent = &f.root, .serial = 2, .commands = alive, .count = 1};
+    ASSERT_NULL(request(&f, "advance", &f.root, &a, alive, 1, &a_obs));
+    a.observation = a_obs;
+    ASSERT_EQ(1, present);
+
+    run_logical_node_t b = {.parent = &a, .serial = 3, .commands = dies, .count = 2};
+    yyjson_mut_val *out = yyjson_mut_obj(f.doc);
+    ASSERT_NULL(run_pool_local_execute(f.local, "advance", &a, &b, dies, 2, false, f.doc, out,
+                                       &b_obs));
+    ASSERT_TRUE(yyjson_mut_get_bool(yyjson_mut_obj_get(out, "deferred")));
+    ASSERT_TRUE(yyjson_mut_is_uint(yyjson_mut_obj_get(out, "bytes")));
+    b.observation = b_obs;
+    ASSERT_TRUE(run_pool_local_freeze(f.local, &b, out));
+    ASSERT_TRUE(b.deferred);
+    ASSERT_EQ(9u, b_obs->lo);
+    ASSERT_EQ(1, present);
+
+    /* Continuing rebuilds and verifies the state once, then keeps its image.
+     * An earlier death is part of the source and does not defer the child. */
+    f.engine.progress.gameplay.deaths = 1;
+    run_logical_node_t c = {.parent = &b, .serial = 4, .commands = alive, .count = 1};
+    ASSERT_NULL(request(&f, "advance", &b, &c, alive, 1, &c_obs));
+    c.observation = c_obs;
+    ASSERT_EQ(11u, c_obs->lo);
+    ASSERT_EQ(3, present);
+    ASSERT_NULL(request(&f, "restore", &b, NULL, NULL, 0, &unused));
+    ASSERT_EQ(9u, f.engine.frame);
+    run_pool_local_stats_t stats;
+    run_pool_local_stats(f.local, &stats);
+    ASSERT_EQ(1u, stats.replay[RUN_REPLAY_DEFERRED].requests);
+    ASSERT_EQ(7u, stats.replayed_frames);
+    ASSERT_EQ(3u, stats.cached_nodes);
+
+    /* The replay still has to reproduce the published observation. */
+    ASSERT_TRUE(run_pool_local_forget(f.local, 3));
+    f.engine.hidden_physics = 1;
+    ASSERT_STR_EQ("replay_mismatch", request(&f, "restore", &b, NULL, NULL, 0, &unused));
+    ASSERT_TRUE(run_pool_local_retired(f.local));
+    finish(&f);
+    free(a_obs);
+    free(b_obs);
+    free(c_obs);
+}
 
 TEST(pool_local, replays_missing_edges_from_the_closest_verified_ancestor) {
     local_fixture_t f = {0};
@@ -610,6 +667,7 @@ TEST_MAIN_BEGIN()
 #endif
     REGISTER_TEST(pool_local, canonical_digest_distinguishes_bits_and_string_boundaries);
     REGISTER_TEST(pool_local, serial_index_closes_wrapped_clusters);
+    REGISTER_TEST(pool_local, defers_the_image_of_a_death_until_a_search_continues_from_it);
     REGISTER_TEST(pool_local, replays_missing_edges_from_the_closest_verified_ancestor);
     REGISTER_TEST(pool_local, skips_caching_ephemeral_intermediates_during_replay);
     REGISTER_TEST(pool_local, validates_replayed_observations_and_discards_unpublished_state);
