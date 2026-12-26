@@ -257,6 +257,11 @@ def main():
                 report['rerun'] = confirm_misses(
                     misses, lambda *key: run(*key, attempt='-again'), timing_samples
                 )
+                report['rerun']['size_misses'] = [
+                    dict(level=sector['level'], sector=sector['sector'], serial=node['serial'], bytes=node['bytes'])
+                    for sector in report['rerun']['sectors'] for node in sector['children']
+                    if node['bytes'] > 200000
+                ]
                 for title in ('misses', 'repeated'):
                     print(describe_misses(f'Rerun {title}', report['rerun'][title]),
                           file=sys.stderr)
@@ -277,6 +282,7 @@ def main():
     if args.require_budget:
         if (
             report.get('summary', {}).get('bytes', {}).get('over', 0)
+            or report.get('rerun', {}).get('size_misses')
             or report.get('rerun', {}).get('repeated')
             or any(
                 m['peak_rss'] >= 400000000 for m in report.get('memory', []) if m['states'] == 320

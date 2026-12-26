@@ -240,6 +240,10 @@ class CheckpointBaselineTests(unittest.TestCase):
             ('same node', [child(1, restore=slow), child(2)],
              [child(1, restore=slow), child(2)], True),
             ('size', [child(1, size=200001), child(2)], None, True),
+            ('retry size at limit', [child(1, restore=slow), child(2)],
+             [child(1), child(2, size=200000)], False),
+            ('retry size over limit', [child(1, restore=slow), child(2)],
+             [child(1), child(2, size=200001)], True),
         ]
         groups = {(1, 1): []}, {'1': {'roots': 1, 'children': 2}}
         for name, first, again, fails in cases:
@@ -279,6 +283,13 @@ class CheckpointBaselineTests(unittest.TestCase):
                         report['summary']['restore_ns']['over'], len(report['timing_misses'])
                     )
                     self.assertEqual('rerun' in report, again is not None)
+                    if name.startswith('retry size'):
+                        self.assertEqual(
+                            report['rerun']['size_misses'],
+                            [dict(level=1, sector=1, serial=2, bytes=200001)] if fails else [],
+                        )
+                        self.assertEqual(report['summary']['bytes']['over'], 0)
+                        self.assertEqual(report['rerun']['repeated'], [])
 
     def test_only_sectors_with_a_miss_run_again_and_metrics_do_not_mix(self):
         def samples(values):

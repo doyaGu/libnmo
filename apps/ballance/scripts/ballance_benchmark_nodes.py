@@ -221,10 +221,15 @@ def main():
         timing_misses=misses,
     )
     if rerun:
+        rerun['size_misses'] = [
+            dict(level=group['level'], sector=group['sector'], serial=node['serial'], bytes=node['bytes'])
+            for group in rerun['sectors'] for node in group['nodes']
+            if node['parent'] and node['bytes'] > 200000
+        ]
         report['rerun'] = rerun
     args.output.write_text(json.dumps(report, separators=(',', ':')) + '\n')
     print(json.dumps(summary, indent=2))
-    if args.require_budget and (summary['bytes']['over'] or rerun.get('repeated')):
+    if args.require_budget and (summary['bytes']['over'] or rerun.get('size_misses') or rerun.get('repeated')):
         raise SystemExit(1)
 
 
