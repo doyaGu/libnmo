@@ -27,7 +27,12 @@ from ballance.verify.checkpoint import (
     record_node_inputs,
     replay_nodes,
 )
-from ballance.verify.checkpoint_benchmark import restore_orders, windows_peak_working_set
+from ballance.verify.checkpoint_benchmark import (
+    confirm_misses,
+    restore_orders,
+    timing_misses,
+    windows_peak_working_set,
+)
 from ballance.autoplay.sim import Sim
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -149,7 +154,8 @@ class CheckpointBaselineTests(unittest.TestCase):
             resumed_step_roundtrip_ns=100, unsaved_restore_phases_ns={'engine_commit': 200000},
             unsaved_ns=200000, edge_rollback_ns=200000, roundtrip_ns=100,
         )
-        root = dict(parent='', unsaved_restore_phases_ns=phases)
+        child['serial'] = 1
+        root = dict(parent='', serial=0, unsaved_restore_phases_ns=phases)
         groups = {(1, 1): []}, {'1': {'roots': 1, 'children': 1}}
         with TemporaryDirectory() as directory:
             output = Path(directory) / 'report.json'
@@ -177,6 +183,12 @@ class CheckpointBaselineTests(unittest.TestCase):
                     self.assertEqual(stats['over'], 1)
                     self.assertEqual(stats['count'], 1)
                     self.assertEqual(stats['max'], 200001)
+                    # The rerun measures the same slow root, so the miss repeats.
+                    for misses in (report['timing_misses'], report['rerun']['repeated']):
+                        self.assertEqual(
+                            [(m['metric'], m['serial'], m['over_ns']) for m in misses],
+                            [('root_unsaved_restore_ns', None, [200001])],
+                        )
                     if driver is benchmark_nodes:
                         with patch.object(sys, 'argv', [*sys.argv, '--root-limit-us', '500']):
                             driver.main()
@@ -207,6 +219,83 @@ class CheckpointBaselineTests(unittest.TestCase):
         root['unsaved_restore_phases_ns']['engine_commit'] += 1
         summary = benchmark_nodes.summarize([root, child], root_limit_ns=500000)
         self.assertEqual(summary['root_unsaved_restore_ns']['over'], 1)
+
+    def test_one_timing_miss_passes_but_repeats_and_sizes_fail(self):
+        def child(serial, size=10, restore=(1000,)):
+            return dict(
+                parent='0', serial=serial, bytes=size, engine=2, physics=2, host=2, handle=2,
+                waves=0, geometry=2, capture_ns=100, restore_ns=list(restore),
+                original_step_roundtrip_ns=100, resumed_step_roundtrip_ns=100,
+                unsaved_restore_phases_ns={'engine_commit': 1000}, unsaved_ns=1000,
+                edge_rollback_ns=1000, roundtrip_ns=100,
+            )
+
+        slow = (1000, 200001)
+        quiet = [child(1), child(2)]
+        cases = [
+            ('quiet', quiet, None, False),
+            ('one miss', [child(1, restore=slow), child(2)], quiet, False),
+            ('another node', [child(1, restore=slow), child(2)],
+             [child(1), child(2, restore=slow)], False),
+            ('same node', [child(1, restore=slow), child(2)],
+             [child(1, restore=slow), child(2)], True),
+            ('size', [child(1, size=200001), child(2)], None, True),
+        ]
+        groups = {(1, 1): []}, {'1': {'roots': 1, 'children': 2}}
+        for name, first, again, fails in cases:
+            for driver, entry, extra in [
+                (benchmark_nodes, 'measure', []),
+                (benchmark_pool, 'inventory', ['--suite', 'inventory']),
+            ]:
+                root = dict(parent='', serial=0, unsaved_restore_phases_ns={'engine_commit': 1})
+                runs = [
+                    dict(level=1, sector=1, nodes=[root, *nodes]) if driver is benchmark_nodes
+                    else dict(level=1, sector=1, root={'unsaved_restore_ns': 1}, children=nodes)
+                    for nodes in (first, again) if nodes
+                ]
+                with (
+                    self.subTest(name=name, entry=entry), TemporaryDirectory() as directory,
+                    patch.object(driver, 'read_node_inventory', return_value=groups),
+                    patch.object(driver, entry, side_effect=runs) as measured,
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()),
+                ):
+                    output = Path(directory) / 'report.json'
+                    argv = [entry, '--game', directory, '--nmo', sys.executable, '--output',
+                            str(output), '--require-budget', *extra]
+                    with patch.object(sys, 'argv', argv):
+                        if fails:
+                            with self.assertRaises(SystemExit) as stopped:
+                                driver.main()
+                            self.assertEqual(stopped.exception.code, 1)
+                        else:
+                            driver.main()
+                    self.assertEqual(measured.call_count, len(runs))
+                    folders = [call.args[2] for call in measured.call_args_list]
+                    self.assertEqual(len(set(folders)), len(folders))
+                    report = json.loads(output.read_text())
+                    # The summary and samples stay those of the first run.
+                    self.assertEqual(report['sectors'], json.loads(json.dumps(runs[:1])))
+                    self.assertEqual(
+                        report['summary']['restore_ns']['over'], len(report['timing_misses'])
+                    )
+                    self.assertEqual('rerun' in report, again is not None)
+
+    def test_only_sectors_with_a_miss_run_again_and_metrics_do_not_mix(self):
+        def samples(values):
+            return [('restore_ns', 1, s, 5, [v], 200) for s, v in values.items()]
+
+        misses = timing_misses(samples({1: 200, 2: 201, 3: 500}))
+        self.assertEqual([(m['sector'], m['over_ns']) for m in misses], [(2, [201]), (3, [500])])
+        ran = []
+
+        def other_metric(sectors):
+            return [('edge_rollback_ns', 1, s, 5, [900], 200) for s in sectors]
+
+        result = confirm_misses(misses, lambda level, sector: ran.append(sector) or sector,
+                                other_metric)
+        self.assertEqual(ran, [2, 3])
+        self.assertEqual(len(result['misses']), 2)
+        self.assertEqual(result['repeated'], [])
 
     def test_restore_orders_cover_all_children_without_self_transitions(self):
         previous = 0

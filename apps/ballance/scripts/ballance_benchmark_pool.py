@@ -17,10 +17,26 @@ from ballance.core.nmo import Nmo, add_nmo_argument
 from ballance.verify.checkpoint import FIXTURES, observation_digest, read_node_inventory
 from ballance.verify.checkpoint_benchmark import (
     check_inventory_counts,
+    confirm_misses,
+    describe_misses,
     distribution,
     restore_orders,
+    timing_misses,
 )
 from ballance.verify.checkpoint_pool import sector_worker
+
+
+LIMIT_NS = 200000
+
+
+def timing_samples(sectors):
+    for s in sectors:
+        where = s['level'], s['sector']
+        yield 'root_unsaved_restore_ns', *where, None, [s['root']['unsaved_restore_ns']], LIMIT_NS
+        for node in s['children']:
+            yield 'restore_ns', *where, node['serial'], node['restore_ns'], LIMIT_NS
+            for metric in ('unsaved_ns', 'edge_rollback_ns'):
+                yield metric, *where, node['serial'], [node[metric]], LIMIT_NS
 
 
 def first_root_rollback(nmo, game, folder, level, sector, inventory_root):
@@ -182,7 +198,8 @@ def main():
     parser.add_argument(
         '--require-budget',
         action='store_true',
-        help='fail after writing all results on a budget miss',
+        help='after writing all results, fail on a size or memory miss, or on a timing miss '
+        'that the same node repeats when its sector is measured again',
     )
     parser.add_argument('--rounds', type=int, default=30)
     args = parser.parse_args()
@@ -205,18 +222,14 @@ def main():
     with TemporaryDirectory() as temp:
         if args.suite != 'memory':
             sectors = report['sectors'] = []
+
+            def run(level, sector, attempt=''):
+                folder = Path(temp) / f'L{level}S{sector}{attempt}'
+                rows = groups[level, sector]
+                return inventory(nmo, game, folder, level, sector, rows, args.rounds)
+
             for (level, sector), rows in groups.items():
-                sectors.append(
-                    inventory(
-                        nmo,
-                        game,
-                        Path(temp) / f'L{level}S{sector}',
-                        level,
-                        sector,
-                        rows,
-                        args.rounds,
-                    )
-                )
+                sectors.append(run(level, sector))
                 print(
                     f'L{level} S{sector}: {len(rows) - 1} children verified',
                     file=sys.stderr,
@@ -229,15 +242,24 @@ def main():
             ns = sum(node['roundtrip_ns'] for node in nodes)
             report['summary'] = dict(
                 bytes=distribution([n['bytes'] for n in nodes], 200000),
-                restore_ns=distribution([t for n in nodes for t in n['restore_ns']], 200000),
+                restore_ns=distribution([t for n in nodes for t in n['restore_ns']], LIMIT_NS),
                 root_unsaved_restore_ns=distribution(
-                    [s['root']['unsaved_restore_ns'] for s in sectors], 200000
+                    [s['root']['unsaved_restore_ns'] for s in sectors], LIMIT_NS
                 ),
-                unsaved_ns=distribution([n['unsaved_ns'] for n in nodes], 200000),
-                edge_rollback_ns=distribution([n['edge_rollback_ns'] for n in nodes], 200000),
+                unsaved_ns=distribution([n['unsaved_ns'] for n in nodes], LIMIT_NS),
+                edge_rollback_ns=distribution([n['edge_rollback_ns'] for n in nodes], LIMIT_NS),
                 advance_roundtrip_ns=distribution([n['roundtrip_ns'] for n in nodes]),
                 children_per_second=len(nodes) * 1e9 / ns,
             )
+            misses = report['timing_misses'] = timing_misses(timing_samples(sectors))
+            print(describe_misses('Timing misses', misses), file=sys.stderr)
+            if misses and args.require_budget:
+                report['rerun'] = confirm_misses(
+                    misses, lambda *key: run(*key, attempt='-again'), timing_samples
+                )
+                for title in ('misses', 'repeated'):
+                    print(describe_misses(f'Rerun {title}', report['rerun'][title]),
+                          file=sys.stderr)
         if args.suite != 'inventory':
             if sys.platform != 'win32' and not hasattr(os, 'wait4'):
                 parser.error('this platform has no peak process memory collector')
@@ -253,14 +275,12 @@ def main():
         output.write('\n')
     print(json.dumps(report.get('summary', report.get('memory')), indent=2))
     if args.require_budget:
-        summary = report.get('summary', {})
-        if any(
-            summary.get(k, {}).get('over', 0)
-            for k in (
-                'bytes', 'restore_ns', 'root_unsaved_restore_ns', 'unsaved_ns', 'edge_rollback_ns'
+        if (
+            report.get('summary', {}).get('bytes', {}).get('over', 0)
+            or report.get('rerun', {}).get('repeated')
+            or any(
+                m['peak_rss'] >= 400000000 for m in report.get('memory', []) if m['states'] == 320
             )
-        ) or any(
-            m['peak_rss'] >= 400000000 for m in report.get('memory', []) if m['states'] == 320
         ):
             raise SystemExit(1)
 

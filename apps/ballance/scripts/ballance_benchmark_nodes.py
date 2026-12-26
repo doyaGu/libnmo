@@ -18,8 +18,11 @@ from ballance.core.nmo import Nmo, add_nmo_argument
 from ballance.verify.checkpoint import FIXTURES, check_node, read_node_inventory
 from ballance.verify.checkpoint_benchmark import (
     check_inventory_counts,
+    confirm_misses,
+    describe_misses,
     distribution,
     restore_orders,
+    timing_misses,
 )
 
 
@@ -99,6 +102,18 @@ def measure(nmo, game, folder, level, sector, rows, rounds):
     return dict(level=level, sector=sector, workspace_bytes=workspace_bytes, nodes=nodes)
 
 
+def timing_samples(sectors, root_limit_ns):
+    for s in sectors:
+        for node in s['nodes']:
+            where = s['level'], s['sector'], node['serial'] if node['parent'] else None
+            unsaved = [sum(node['unsaved_restore_phases_ns'].values())]
+            if node['parent']:
+                yield 'unsaved_restore_ns', *where, unsaved, 200000
+                yield 'restore_ns', *where, node['restore_ns'], 200000
+            else:
+                yield 'root_unsaved_restore_ns', *where, unsaved, root_limit_ns
+
+
 def summarize(nodes, root_limit_ns=200000):
     children = [item for item in nodes if item['parent']]
     result = {
@@ -141,7 +156,8 @@ def main():
     parser.add_argument(
         '--require-budget',
         action='store_true',
-        help='fail on node size, root or child rollback, or shuffled restore budget misses',
+        help='fail on a node size miss, or on a root rollback, child rollback or shuffled '
+        'restore miss that the same node repeats when its sector is measured again',
     )
     parser.add_argument(
         '--root-limit-us', type=int, default=200,
@@ -155,24 +171,33 @@ def main():
         parser.error('--rounds must be positive')
     groups, expected = read_node_inventory()
     results = []
+    rerun = {}
     with TemporaryDirectory() as temp:
-        for (level, sector), rows in groups.items():
-            results.append(
-                measure(
-                    Nmo(args.nmo),
-                    args.game.resolve(),
-                    Path(temp) / f'L{level}-S{sector}',
-                    level,
-                    sector,
-                    rows,
-                    args.rounds,
-                )
+
+        def run(level, sector, attempt=''):
+            folder = Path(temp) / f'L{level}-S{sector}{attempt}'
+            rows = groups[level, sector]
+            return measure(
+                Nmo(args.nmo), args.game.resolve(), folder, level, sector, rows, args.rounds
             )
+
+        for (level, sector), rows in groups.items():
+            results.append(run(level, sector))
             print(
                 f'Level {level} sector {sector}, {len(rows) - 1} children verified',
                 file=sys.stderr,
                 flush=True,
             )
+        misses = timing_misses(timing_samples(results, root_limit_ns))
+        print(describe_misses('Timing misses', misses), file=sys.stderr)
+        if misses and args.require_budget:
+            rerun = confirm_misses(
+                misses,
+                lambda *key: run(*key, attempt='-again'),
+                lambda sectors: timing_samples(sectors, root_limit_ns),
+            )
+            for title in ('misses', 'repeated'):
+                print(describe_misses(f'Rerun {title}', rerun[title]), file=sys.stderr)
     nodes = [node for group in results for node in group['nodes']]
     summary = summarize(nodes, root_limit_ns)
     check_inventory_counts(
@@ -193,13 +218,13 @@ def main():
             for level in sorted({group['level'] for group in results})
         },
         sectors=results,
+        timing_misses=misses,
     )
+    if rerun:
+        report['rerun'] = rerun
     args.output.write_text(json.dumps(report, separators=(',', ':')) + '\n')
     print(json.dumps(summary, indent=2))
-    if args.require_budget and any(
-        summary[key]['over']
-        for key in ('bytes', 'root_unsaved_restore_ns', 'unsaved_restore_ns', 'restore_ns')
-    ):
+    if args.require_budget and (summary['bytes']['over'] or rerun.get('repeated')):
         raise SystemExit(1)
 
 

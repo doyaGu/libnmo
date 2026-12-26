@@ -34,6 +34,45 @@ def restore_orders(serials, rounds, level, sector):
         previous = order[-1]
 
 
+def timing_misses(samples):
+    """List every (metric, level, sector, serial) with samples over its limit."""
+    misses = []
+    for metric, level, sector, serial, values, limit in samples:
+        over = [value for value in values if value > limit]
+        if over:
+            misses.append(
+                dict(metric=metric, level=level, sector=sector, serial=serial, over_ns=over)
+            )
+    return misses
+
+
+def confirm_misses(misses, rerun, samples):
+    """Measure each sector with a timing miss once more, from a new process.
+
+    Scheduling noise lands on a different node every time. A node that is slow
+    by itself misses the same metric again, and only that fails the gate.
+    """
+    sectors = [rerun(*key) for key in sorted({(m['level'], m['sector']) for m in misses})]
+    again = timing_misses(samples(sectors))
+
+    def key(miss):
+        return miss['metric'], miss['level'], miss['sector'], miss['serial']
+
+    first = {key(miss) for miss in misses}
+    return dict(
+        sectors=sectors, misses=again, repeated=[miss for miss in again if key(miss) in first]
+    )
+
+
+def describe_misses(title, misses):
+    lines = [f'{title}: {len(misses)}']
+    for miss in misses:
+        node = 'root' if miss['serial'] is None else f'node {miss["serial"]}'
+        times = ', '.join(f'{value / 1000:.0f}' for value in miss['over_ns'])
+        lines.append(f'  L{miss["level"]} S{miss["sector"]} {node} {miss["metric"]}: {times} us')
+    return '\n'.join(lines)
+
+
 def check_inventory_counts(observed, expected):
     actual = {}
     for (level, _), children in observed.items():
