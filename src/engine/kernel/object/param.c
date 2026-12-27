@@ -455,6 +455,72 @@ bool eng_param_publish_plan(nmo_engine_t *engine, eng_param_h src, eng_publish_p
 #endif
 }
 
+typedef struct fixed_write {
+    uint32_t index;
+    uint32_t size;
+    const void *data;
+} fixed_write_t;
+
+static bool stage_fixed_write(nmo_engine_t *engine, eng_fixed_writes_t *batch, uint32_t index,
+                              const void *data, size_t size)
+{
+    eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
+    if (param->kind == ENG_PARAM_INPUT || param->myself || param->value.size != size ||
+        (param->array_value && eng_destroyed(engine, param->id))) return false;
+    int32_t previous = eng_map_get(&batch->visited, index + 1u);
+    if (previous >= 0) {
+        const fixed_write_t *write = &NMO_ARRAY_DATA(fixed_write_t, &batch->writes)[previous];
+        return write->data == data || (!batch->pending_values && memcmp(write->data, data, size) == 0);
+    }
+    fixed_write_t *write;
+    if (!eng_param_bytes_mut(engine, param) ||
+        !eng_map_put(&batch->visited, index + 1u, (int32_t)batch->writes.count) ||
+        !NMO_ARRAY_PUSH(&batch->writes, engine->host_allocator, write)) return false;
+    *write = (fixed_write_t){index, (uint32_t)size, data};
+    return true;
+}
+
+/* With plain copies a diamond or cycle needs only one write per slot. A
+ * conflicting second value cannot be represented by that slot. Preflight
+ * every edge before changing any bytes, including the roots themselves. */
+bool eng_prepare_fixed_write(nmo_engine_t *engine, eng_fixed_writes_t *batch,
+                             eng_param_t *param, const void *data, size_t size)
+{
+    if (!param || !data || !size) return false;
+    batch->visited.allocator = engine->host_allocator;
+    size_t first = batch->writes.count;
+    eng_param_t *params = engine->params.data;
+    if (!stage_fixed_write(engine, batch, (uint32_t)(param - params), data, size)) return false;
+    for (size_t i = first; i < batch->writes.count; ++i) {
+        eng_param_t *src = &params[NMO_ARRAY_DATA(fixed_write_t, &batch->writes)[i].index];
+        if (src->kind != ENG_PARAM_OUTPUT) continue;
+        for (uint32_t j = 0; j < src->destination_count; ++j) {
+            int32_t index = *eng_index(engine, src->first_destination + j);
+            if (index < 0 || (size_t)index >= engine->params.count) continue;
+            eng_param_t *dest = &params[index];
+            const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, dest->type);
+            if ((hooks && hooks->copy_value) || !eng_types_compatible(engine, dest, src) ||
+                !stage_fixed_write(engine, batch, (uint32_t)index, data, size)) return false;
+        }
+    }
+    return true;
+}
+
+void eng_finish_fixed_writes(nmo_engine_t *engine, eng_fixed_writes_t *batch, bool commit)
+{
+    if (commit) {
+        /* Row creation may move the parameter table or materialize COW pages.
+         * Resolve the prepared writable slots again by ordinal. */
+        for (size_t i = 0; i < batch->writes.count; ++i) {
+            const fixed_write_t *write = &NMO_ARRAY_DATA(fixed_write_t, &batch->writes)[i];
+            eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[write->index];
+            memcpy(eng_param_bytes_mut(engine, param), write->data, write->size);
+        }
+    }
+    nmo_array_dispose(&batch->writes);
+    eng_map_release(&batch->visited);
+}
+
 typedef struct eng_publish_frame {
     eng_param_t *source;
     uint32_t next;

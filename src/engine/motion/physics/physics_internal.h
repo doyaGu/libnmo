@@ -124,7 +124,6 @@ static inline int32_t *eng_physics_binding(nmo_engine_block_t *block)
     return &NMO_ARRAY_DATA(eng_node_t, &block->engine->nodes)[block->node].physics_binding;
 }
 
-void eng_physics_clear_block_constraint(nmo_engine_t *engine, int32_t *slot);
 bool eng_physics_call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
                                  nmo_engine_physics_constraint_kind_t kind);
 bool eng_physics_call_wake_up(nmo_engine_t *engine, int32_t node);

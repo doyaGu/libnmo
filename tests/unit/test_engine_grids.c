@@ -592,6 +592,14 @@ TEST(engine_grids, solver_starts_a_new_route_after_an_export_error)
     fixture_end(&f);
 }
 
+static void ignore_follow_event(nmo_engine_block_t *block, nmo_engine_grid_follow_event_t event,
+                                nmo_object_id_t entity)
+{
+    (void)block;
+    (void)event;
+    (void)entity;
+}
+
 TEST(engine_grids, solver_reports_failure_when_cost_cannot_reach_its_destination)
 {
     path_test_heap_t heap = {.base = nmo_allocator_default()};
@@ -613,7 +621,9 @@ TEST(engine_grids, solver_reports_failure_when_cost_cannot_reach_its_destination
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_TRUE(nmo_engine_grid_path_build(f.engine, (int32_t[]){2}, 1));
     nmo_engine_block_t block = {f.engine, eng_map_get(&f.engine->node_map, solver)};
-    bool failed_during_publication = false;
+    const nmo_engine_grid_follow_settings_t settings = {.min_distance_factor = 1};
+    const int32_t sentinel = -7;
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_output_value(&block, 0, &sentinel, sizeof(sentinel)));
     for (heap.fail_at = 0;; ++heap.fail_at) {
         float source = -1, destination = -1;
         ASSERT_EQ(NMO_OK, nmo_engine_block_set_output_value(&block, 1, &source, sizeof(source)));
@@ -626,17 +636,26 @@ TEST(engine_grids, solver_reports_failure_when_cost_cannot_reach_its_destination
         read_value(&f, cost, &source, sizeof(source));
         read_value(&f, last, &destination, sizeof(destination));
         if (rc == NMO_ENGINE_BR_OK) {
+            ASSERT_TRUE(heap.fail_at > 0);
+            ASSERT_EQ(0, output_int(&f, solver, 0));
             ASSERT_TRUE(source > 0);
             ASSERT_FLOAT_EQ(source, destination, 0);
+            ASSERT_TRUE(nmo_engine_grid_follow_start(&block, walker, 0, &settings, ignore_follow_event));
+            nmo_engine_grid_follow_cancel(f.engine, 0);
+            ASSERT_FALSE(nmo_engine_grid_follow_start(&block, walker, 0, &settings, ignore_follow_event));
             break;
         }
         ASSERT_TRUE(heap.attempts > heap.fail_at);
         ASSERT_EQ(NMO_ENGINE_BR_GENERICERROR, rc);
         ASSERT_FALSE(nmo_engine_block_is_output_active(&block, 0));
         ASSERT_TRUE(nmo_engine_block_is_output_active(&block, 1));
-        if (source > 0 && destination < 0) failed_during_publication = true;
+        ASSERT_EQ(NMO_ENGINE_GRID_PATH_NONE, nmo_engine_grid_path_status(f.engine, walker));
+        /* No failure may consume even the first follower ID or publish half a result. */
+        ASSERT_FALSE(nmo_engine_grid_follow_start(&block, walker, 0, &settings, ignore_follow_event));
+        ASSERT_EQ(sentinel, output_int(&f, solver, 0));
+        ASSERT_FLOAT_EQ(-1, source, 0);
+        ASSERT_FLOAT_EQ(-1, destination, 0);
     }
-    ASSERT_TRUE(failed_during_publication);
     fixture_end(&f);
     ASSERT_EQ(0u, heap.live);
 }
@@ -775,6 +794,109 @@ static void check_straight_path(engine_fixture_t *f, nmo_engine_grid_path_form_t
         ASSERT_FLOAT_EQ(0.5f + t * (x - 0.5f), point[0], 0.001f);
         ASSERT_FLOAT_EQ(0.5f + t * (z - 0.5f), point[2], 0.001f);
     }
+}
+
+static void find_two_point_path(engine_fixture_t *f, nmo_object_id_t walker)
+{
+    fixture_commit(f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f->engine, NMO_ENGINE_START_ALL));
+    ASSERT_TRUE(nmo_engine_grid_path_build(f->engine, (int32_t[]){2}, 1));
+    nmo_engine_grid_path_request_t request = {
+        .goal = {1.5f, 1, 0.5f}, .obstacle_layer = 2, .heuristic = 1,
+        .heuristic_weight = 2, .slowing_factor = 1, .use_linkers = true,
+    };
+    ASSERT_TRUE(nmo_engine_grid_path_start(f->engine, walker, &request));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f->engine, 20));
+    ASSERT_EQ(NMO_ENGINE_GRID_PATH_FOUND, nmo_engine_grid_path_status(f->engine, walker));
+}
+
+TEST(engine_grids, shared_cells_cannot_collapse_a_path_to_its_endpoint)
+{
+    engine_fixture_t f;
+    nmo_object_id_t walker = begin_open_grid(&f, NULL);
+    nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Shared cells");
+    nmo_object_id_t point = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_OUT,
+                                                   CKPGUID_VECTOR, "Shared point", &point));
+    bind_saved_parameter_cells(&f, array, point, CKPGUID_VECTOR, 2);
+    find_two_point_path(&f, walker);
+    nmo_vector_t before = {-1, -2, -3}, after;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, point, &before, sizeof(before)));
+    uint32_t result = array;
+    float cost = -1;
+    ASSERT_FALSE(nmo_engine_grid_path_take(f.engine, walker, NMO_ENGINE_GRID_PATH_ARRAY, &result, &cost));
+    ASSERT_EQ(array, result);
+    ASSERT_FLOAT_EQ(-1, cost, 0);
+    ASSERT_EQ(NMO_ENGINE_GRID_PATH_FOUND, nmo_engine_grid_path_status(f.engine, walker));
+    ASSERT_EQ(2, nmo_engine_array_row_count(f.engine, array));
+    ASSERT_EQ(point, nmo_engine_array_cell_parameter(f.engine, array, 0, 0));
+    ASSERT_EQ(point, nmo_engine_array_cell_parameter(f.engine, array, 1, 0));
+    read_value(&f, point, &after, sizeof(after));
+    ASSERT_EQ(0, memcmp(&before, &after, sizeof(before)));
+    result = 0;
+    ASSERT_TRUE(nmo_engine_grid_path_take(f.engine, walker, NMO_ENGINE_GRID_PATH_ARRAY, &result, &cost));
+    check_straight_path(&f, NMO_ENGINE_GRID_PATH_ARRAY, result, 2, 1.5f, 0.5f);
+    fixture_end(&f);
+}
+
+static void take_connected_path(size_t fail_at, size_t *attempts)
+{
+    path_test_heap_t heap = {.base = nmo_allocator_default(), .fail_at = fail_at};
+    nmo_allocator_t allocator = nmo_allocator_custom(path_test_alloc, path_test_free, &heap);
+    engine_fixture_t f;
+    nmo_object_id_t walker = begin_open_grid(&f, &allocator);
+    nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Forwarded path");
+    nmo_object_id_t outputs[21] = {0};
+    for (int i = 0; i <= 20; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_OUT,
+                                                       CKPGUID_VECTOR, "Point", &outputs[i]));
+        if (i) ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, outputs[i - 1], outputs[i]));
+    }
+    bind_saved_parameter_cells(&f, array, outputs[0], CKPGUID_VECTOR, 1);
+    find_two_point_path(&f, walker);
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, array, -1, NULL));
+    nmo_object_id_t last = nmo_engine_array_cell_parameter(f.engine, array, 1, 0);
+    nmo_vector_t sentinel = {-1, -2, -3};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, outputs[0], &sentinel, sizeof(sentinel)));
+    float cost = -1;
+    uint32_t id = array;
+    heap.armed = true;
+    bool taken = nmo_engine_grid_path_take(f.engine, walker, NMO_ENGINE_GRID_PATH_ARRAY, &id, &cost);
+    heap.armed = false;
+    if (attempts) *attempts = heap.attempts;
+    ASSERT_EQ(array, id);
+    ASSERT_EQ(outputs[0], nmo_engine_array_cell_parameter(f.engine, array, 0, 0));
+    ASSERT_EQ(last, nmo_engine_array_cell_parameter(f.engine, array, 1, 0));
+    if (!taken) {
+        ASSERT_TRUE(heap.attempts > fail_at);
+        ASSERT_FLOAT_EQ(-1, cost, 0);
+        ASSERT_EQ(NMO_ENGINE_GRID_PATH_FOUND, nmo_engine_grid_path_status(f.engine, walker));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20));
+        for (int i = 0; i <= 20; ++i) {
+            nmo_vector_t actual;
+            read_value(&f, outputs[i], &actual, sizeof(actual));
+            ASSERT_EQ(0, memcmp(&sentinel, &actual, sizeof(actual)));
+        }
+        ASSERT_TRUE(nmo_engine_grid_path_take(f.engine, walker, NMO_ENGINE_GRID_PATH_ARRAY, &id, &cost));
+    }
+    check_straight_path(&f, NMO_ENGINE_GRID_PATH_ARRAY, id, 2, 1.5f, 0.5f);
+    for (int i = 0; i <= 20; ++i) {
+        nmo_vector_t actual;
+        read_value(&f, outputs[i], &actual, sizeof(actual));
+        ASSERT_FLOAT_EQ(0.5f, actual.x, 0);
+        ASSERT_FLOAT_EQ(0.5f, actual.z, 0);
+    }
+    fixture_end(&f);
+    ASSERT_EQ(0u, heap.live);
+}
+
+TEST(engine_grids, failed_path_take_preserves_every_forwarded_point)
+{
+    /* Some allocations have fallbacks. Try every site in a fresh world. */
+    size_t attempts = 0;
+    take_connected_path(SIZE_MAX, &attempts);
+    ASSERT_TRUE(attempts > 0);
+    for (size_t i = 0; i < attempts; ++i) take_connected_path(i, NULL);
 }
 
 static void exercise_reused_path(nmo_engine_grid_path_form_t form)
@@ -1179,6 +1301,41 @@ TEST(engine_grids, follower_steers_along_the_path_to_its_end)
 }
 
 #ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_grids, publishing_an_array_after_restore_reuses_the_same_route_and_id)
+{
+    engine_fixture_t f;
+    nmo_object_id_t walker = begin_open_grid(&f, NULL);
+    nmo_object_id_t solver = solver_of(&f, walker, 3.5f, 0.5f, f.script_in);
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    fixture_attach_stub_checkpoint_provider(&f);
+    int32_t form = NMO_ENGINE_GRID_PATH_ARRAY;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local_param(&f, solver, 0), &form, sizeof(form)));
+    int32_t optimize = 0; /* Keep the intermediate cells of this straight route. */
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local_param(&f, solver, 1), &optimize, sizeof(optimize)));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_TRUE(nmo_engine_grid_path_build(f.engine, (int32_t[]){2}, 1));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20));
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_sector_root(f.engine, 0, &root));
+    uint32_t first = 0;
+    for (int branch = 0; branch < 2; ++branch) {
+        if (branch) ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+        ASSERT_EQ(0, output_int(&f, solver, 0));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20));
+        uint32_t id = (uint32_t)output_int(&f, solver, 0);
+        ASSERT_TRUE(id != 0);
+        if (branch) ASSERT_EQ(first, id);
+        first = id;
+        float cost;
+        read_value(&f, BLOCK_POUT(&f, solver, 1), &cost, sizeof(cost));
+        ASSERT_FLOAT_EQ(3.0f, cost, 0);
+        check_straight_path(&f, NMO_ENGINE_GRID_PATH_ARRAY, id, 4, 3.5f, 0.5f);
+    }
+    nmo_engine_checkpoint_destroy(root);
+    fixture_end(&f);
+}
+
 TEST(engine_grids, checkpoints_resume_grid_search_and_follower_across_handoff)
 {
     exercise_grid_follower(true);
@@ -1232,6 +1389,7 @@ TEST(engine_grids, checkpoints_restore_layer_values_and_replaceable_save_handles
 TEST_MAIN_BEGIN()
 #ifdef NMO_HAS_CHECKPOINTS
 REGISTER_TEST(engine_grids, checkpoints_restore_layer_values_and_replaceable_save_handles);
+REGISTER_TEST(engine_grids, publishing_an_array_after_restore_reuses_the_same_route_and_id);
 REGISTER_TEST(engine_grids, checkpoints_resume_grid_search_and_follower_across_handoff);
 #endif
 REGISTER_TEST(engine_grids, squares_come_from_the_preferred_grid);
@@ -1242,6 +1400,8 @@ REGISTER_TEST(engine_grids, switch_on_layer_and_entity_fill);
 REGISTER_TEST(engine_grids, path_solver_goes_round_the_wall);
 REGISTER_TEST(engine_grids, solver_starts_a_new_route_after_an_export_error);
 REGISTER_TEST(engine_grids, solver_reports_failure_when_cost_cannot_reach_its_destination);
+REGISTER_TEST(engine_grids, shared_cells_cannot_collapse_a_path_to_its_endpoint);
+REGISTER_TEST(engine_grids, failed_path_take_preserves_every_forwarded_point);
 REGISTER_TEST(engine_grids, failed_curve_reuse_preserves_control_points);
 REGISTER_TEST(engine_grids, failed_array_reuse_preserves_rows);
 REGISTER_TEST(engine_grids, shorter_routes_replace_the_whole_array);

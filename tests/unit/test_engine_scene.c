@@ -23,6 +23,7 @@
 #include "object/builtin/nmo_synchro_schemas.h"
 
 #define GUID_RESTORE_IC NMO_GUID(0x766e4e44, 0x4fac6d52)
+#define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
 
 static void make_other_scene(engine_fixture_t *f, const nmo_object_id_t *ids, size_t count,
                              uint32_t flags, nmo_chunk_t *ic, nmo_object_id_t *out);
@@ -198,6 +199,7 @@ TEST(engine_scene, pause_from_pause_is_idempotent)
 
 typedef struct shutdown_log {
     unsigned later, ended;
+    bool ended_in_callback;
 } shutdown_log_t;
 
 static void stop_frame(nmo_engine_t *engine, void *state)
@@ -224,6 +226,101 @@ static void record_shutdown(nmo_engine_t *engine, void *state)
 {
     (void)engine;
     ((shutdown_log_t *)state)->ended++;
+}
+
+typedef struct direct_call_probe {
+    unsigned calls;
+    nmo_status_t step, elapsed, capture;
+    bool boundary;
+} direct_call_probe_t;
+
+static int step_inside_behavior(nmo_engine_block_t *block)
+{
+    direct_call_probe_t *probe = nmo_engine_block_user_data(block);
+    nmo_engine_t *engine = nmo_engine_block_engine(block);
+    ++probe->calls;
+    probe->step = nmo_engine_step(engine, 16);
+    probe->elapsed = nmo_engine_step_elapsed(engine, 16);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *image = NULL;
+    probe->boundary = nmo_engine_at_checkpoint_boundary(engine);
+    probe->capture = nmo_engine_checkpoint_capture(engine, 0, &image);
+    if (image) nmo_engine_checkpoint_destroy(image);
+#endif
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_scene, direct_behavior_call_excludes_steps_and_checkpoints)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t leaf = fixture_block(&f, GUID_NOP, "Direct");
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_commit(&f, NULL);
+    direct_call_probe_t probe = {0};
+    const nmo_engine_block_desc_t desc = {
+        .guid = GUID_NOP, .name = "Direct", .function = step_inside_behavior, .user_data = &probe,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(f.engine, &desc, NMO_ENGINE_BLOCK_CHECKPOINT_SAFE));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    for (int wait = 0; wait < 2; ++wait) {
+        nmo_engine_call_behavior(f.engine, leaf, wait != 0);
+        ASSERT_EQ((unsigned)wait + 1, probe.calls);
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.step);
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.elapsed);
+#ifdef NMO_HAS_CHECKPOINTS
+        ASSERT_FALSE(probe.boundary);
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.capture);
+        ASSERT_TRUE(nmo_engine_at_checkpoint_boundary(f.engine));
+#endif
+        ASSERT_EQ(0u, nmo_engine_frame(f.engine));
+        ASSERT_FLOAT_EQ(0, nmo_engine_time(f.engine), 0);
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    fixture_end(&f);
+}
+
+static int stop_on_deactivation(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_DEACTIVATESCRIPT) {
+        shutdown_log_t *log = nmo_engine_block_user_data(block);
+        if (++log->later == 1) {
+            nmo_engine_destroy(nmo_engine_block_engine(block));
+            log->ended_in_callback = log->ended != 0;
+        }
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_scene, shutdown_stops_script_notifications_before_manager_end)
+{
+    static const nmo_engine_manager_desc_t observer = {
+        .name = "Observer", .state_size = sizeof(shutdown_log_t), .end = record_shutdown,
+    };
+    for (int object = 0; object < 2; ++object) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        ASSERT_TRUE(fixture_block(&f, GUID_NOP, "First") != 0);
+        ASSERT_TRUE(fixture_block(&f, GUID_NOP, "Second") != 0);
+        fixture_commit(&f, NULL);
+        void *state = NULL;
+        ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &observer, NULL, &state));
+        shutdown_log_t *log = state;
+        const nmo_engine_block_desc_t desc = {
+            .guid = GUID_NOP, .name = "Stop", .callback = stop_on_deactivation, .user_data = log,
+        };
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        nmo_status_t status = object ? nmo_engine_activate_object(f.engine, f.owner_id, false)
+                                     : nmo_engine_activate_script(f.engine, f.script_id, false, false);
+        ASSERT_EQ(1u, log->later);
+        ASSERT_FALSE(log->ended_in_callback);
+        ASSERT_EQ(1u, log->ended);
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, status);
+        fixture_end(&f);
+    }
 }
 
 TEST(engine_scene, shutdown_stops_remaining_frame_and_render_hooks)
@@ -1026,6 +1123,88 @@ TEST(engine_scene, equal_manager_priorities_follow_native_buckets_and_rehash)
     ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
     ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
     ASSERT_EQ(0, strcmp(registration_log.events, "BAABC"));
+    fixture_end(&f);
+}
+
+TEST(engine_scene, large_lifecycle_dispatch_keeps_bucket_order_without_allocating)
+{
+    engine_fixture_t f;
+    fail_once_state_t faults = {0};
+    nmo_allocator_t allocator = fail_once_allocator(&faults);
+    fixture_begin_document_with_allocator(&f, &allocator);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    nmo_engine_manager_desc_t managers[65] = {0};
+    for (unsigned i = 0; i < 65; ++i) {
+        managers[i].name = "Padding";
+        if (i < 2) {
+            managers[i].guid = NMO_GUID((i + 1) * 0x100, 1);
+            managers[i].state_size = 1;
+            managers[i].pause = record_tied_manager;
+            managers[i].end = record_tied_manager;
+        }
+        void *state = NULL;
+        ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &managers[i], NULL, &state));
+        if (i < 2) *(char *)state = (char)('A' + i);
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    registration_log = (manager_registration_log_t){0};
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_STR_EQ("BA", registration_log.events);
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    faults.fail_at = faults.calls + 1;
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_STR_EQ("BABA", registration_log.events);
+    ASSERT_FALSE(nmo_engine_is_playing(f.engine));
+    ASSERT_EQ(faults.fail_at - 1, faults.calls);
+    fixture_end(&f);
+    ASSERT_STR_EQ("BABABA", registration_log.events);
+}
+
+static void register_during_pause(nmo_engine_t *engine, void *state)
+{
+    static const nmo_engine_manager_desc_t added = {
+        .name = "C", .guid = NMO_GUID_INIT(0x103, 2), .state_size = 1, .pause = record_tied_manager,
+    };
+    record_tied_manager(engine, state);
+    void *next = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_register_manager(engine, &added, NULL, &next));
+    *(char *)next = 'C';
+}
+
+static void pause_during_play(nmo_engine_t *engine, void *state)
+{
+    lowercase_manager(engine, state);
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(engine));
+}
+
+TEST(engine_scene, rehash_during_nested_pause_only_changes_the_next_notification)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    fixture_commit_bare(&f, NULL);
+    static const nmo_engine_manager_desc_t managers[] = {
+        {.name = "A", .guid = NMO_GUID_INIT(0x100, 3), .state_size = 1,
+         .play = lowercase_manager, .pause = record_tied_manager},
+        {.name = "B", .guid = NMO_GUID_INIT(0x200, 1), .state_size = 1,
+         .play = pause_during_play, .pause = register_during_pause},
+    };
+    static const nmo_engine_manager_desc_t padding = {.name = "Input", .guid = NMO_GUID_INIT(0xf787c904, 0)};
+    if (f.engine->native_manager_count == 9)
+        ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &padding, NULL, NULL));
+    for (int i = 0; i < 2; ++i) {
+        void *state = NULL;
+        ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &managers[i], NULL, &state));
+        *(char *)state = (char)('A' + i);
+    }
+    registration_log = (manager_registration_log_t){0};
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    /* Lowercase is Play. Register C during the nested Pause (uppercase).
+       Both active notifications finish in BA order, then both see the rehash. */
+    ASSERT_STR_EQ("bBAa", registration_log.events);
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_STR_EQ("bBAaabABC", registration_log.events);
     fixture_end(&f);
 }
 
@@ -3299,6 +3478,8 @@ REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_rea
     REGISTER_TEST(engine_scene, reset_without_a_level_runs_managers_before_reporting_the_missing_level);
     REGISTER_TEST(engine_scene, pause_from_pause_is_idempotent);
     REGISTER_TEST(engine_scene, shutdown_stops_remaining_frame_and_render_hooks);
+    REGISTER_TEST(engine_scene, direct_behavior_call_excludes_steps_and_checkpoints);
+    REGISTER_TEST(engine_scene, shutdown_stops_script_notifications_before_manager_end);
     REGISTER_TEST(engine_scene, shutdown_in_pre_draw_skips_the_entity_draw);
     REGISTER_TEST(engine_scene, shutdown_in_pre_launch_preserves_the_current_scene);
     REGISTER_TEST(engine_scene, a_failed_schedule_snapshot_reports_the_error);
@@ -3311,6 +3492,8 @@ REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_rea
     REGISTER_TEST(engine_scene, input_lifecycle_discards_old_events_and_restores_reset_cursor);
     REGISTER_TEST(engine_scene, managers_initialize_and_end_around_scene_launch_phases);
     REGISTER_TEST(engine_scene, equal_manager_priorities_follow_native_buckets_and_rehash);
+    REGISTER_TEST(engine_scene, large_lifecycle_dispatch_keeps_bucket_order_without_allocating);
+    REGISTER_TEST(engine_scene, rehash_during_nested_pause_only_changes_the_next_notification);
     REGISTER_TEST(engine_scene, duplicate_managers_stay_inactive_until_replaced_and_join_ordered_frames);
     REGISTER_TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks);
     REGISTER_TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation);

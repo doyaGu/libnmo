@@ -55,6 +55,7 @@
 #include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/builtin/nmo_behaviorio_schemas.h"
+#include "object/builtin/nmo_dataarray_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_manager_guids.h"
 #include "object/nmo_object_enum_defs.h"
@@ -109,6 +110,28 @@ static inline void *fixture_state(engine_fixture_t *f, nmo_object_id_t id)
     /* NULL for a missing object; nmo_object_get_state checks, so no inlined NULL branch
        leaves GCC's fortified memset and memcpy a zero-size destination */
     return nmo_object_get_state(nmo_object_repository_find_by_id(f->repo, id));
+}
+
+static inline void bind_saved_parameter_cells(engine_fixture_t *f, nmo_object_id_t array,
+                                              nmo_object_id_t parameter, nmo_guid_t type, uint32_t rows)
+{
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
+    nmo_dataarray_state_t *table = fixture_state(f, array);
+    table->column_count = 1;
+    table->row_count = rows;
+    table->column_formats = nmo_arena_alloc(arena, sizeof(*table->column_formats),
+                                            _Alignof(nmo_dataarray_column_format_t));
+    table->rows = nmo_arena_alloc(arena, rows * sizeof(*table->rows), _Alignof(nmo_dataarray_row_t));
+    ASSERT_NOT_NULL(table->column_formats);
+    ASSERT_NOT_NULL(table->rows);
+    table->column_formats[0] = (nmo_dataarray_column_format_t){
+        .type = CKARRAYTYPE_PARAMETER, .parameter_type_guid = type};
+    for (uint32_t r = 0; r < table->row_count; r++) {
+        nmo_dataarray_cell_t *cell = nmo_arena_alloc(arena, sizeof(*cell), _Alignof(nmo_dataarray_cell_t));
+        ASSERT_NOT_NULL(cell);
+        *cell = (nmo_dataarray_cell_t){.parameter = {.ref = nmo_ref_from_id(parameter)}};
+        table->rows[r] = (nmo_dataarray_row_t){.column_count = 1, .cells = cell};
+    }
 }
 
 /* Object `id`'s state in the document the engine loaded it from, which the engine never writes;

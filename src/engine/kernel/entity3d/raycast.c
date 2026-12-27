@@ -99,7 +99,7 @@ bool eng_entity_floor_height(nmo_engine_t *engine, int32_t index, const eng_vect
     const nmo_mesh_state_t *mesh = eng_entity_mesh(engine,index,NULL,&runtime);
     if (mesh == NULL || mesh->vertex_count == 0 || mesh->vertices == NULL || mesh->face_count == 0) return false;
     eng_vector_t min, max;
-    eng_entity_world_box(engine,index,&min,&max);
+    if (!eng_entity_world_box(engine, index, &min, &max)) return false;
     if (position->x < min.x || position->x > max.x || position->z < min.z || position->z > max.z) return false;
     eng_vector_t origin, direction, up = {0,1,0};
     eng_entity_inverse_transform(engine,index,&origin,position,-1);

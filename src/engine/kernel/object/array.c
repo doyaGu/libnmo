@@ -695,7 +695,7 @@ bool eng_array_replace_vectors(nmo_engine_t *engine, nmo_object_id_t id,
     if (!nmo_guid_equals(nmo_engine_array_column_parameter_type(engine, id, 0), CKPGUID_VECTOR) ||
         count > INT32_MAX) return false;
     eng_array_t *array = eng_find_array(engine, id);
-    size_t original = array->row_count, common = count < original ? count : original;
+    size_t original = array->row_count;
     bool sorted = array->sorted;
     if (count < original) {
         if (!eng_reserve_array_retirements(engine, array, -1, -1)) return false;
@@ -705,49 +705,32 @@ bool eng_array_replace_vectors(nmo_engine_t *engine, nmo_object_id_t id,
             !eng_reserve_parameter_retirements(engine, added * array->column_count)) return false;
     }
 
-    /* Keep cell parameter IDs, connections and unrelated columns. Finish
-       allocating new rows before writing through any existing parameter. */
-    nmo_vector_t *saved = common ? nmo_alloc_zeroed_array(engine->host_allocator, common, sizeof(*saved), 0) : NULL;
-    if (common && !saved) return false;
-    size_t written = 0;
+    /* Allocate the rows and validate all connected writes before publishing
+       any point. Existing cell IDs, connections and unrelated columns survive. */
+    eng_fixed_writes_t batch = {0};
     while (array->row_count < count) {
         if (nmo_engine_array_insert_row(engine, id, -1, NULL) != NMO_OK) goto failed;
     }
-    for (size_t i = 0; i < common; ++i) {
+    for (size_t i = 0; i < count; ++i) {
         eng_cell_t view = eng_cell_view(engine, eng_array_cell(array, i, 0));
         if (!view.data || view.size != sizeof(*values) || !nmo_guid_equals(view.param_type, CKPGUID_VECTOR))
             goto failed;
-        memcpy(&saved[i], view.data, sizeof(*saved));
+        if (view.parameter && !eng_prepare_fixed_write(engine, &batch,
+                eng_live_value_parameter(engine, view.parameter), &values[i], sizeof(*values))) goto failed;
     }
+    eng_finish_fixed_writes(engine, &batch, true);
     for (size_t i = 0; i < count; ++i) {
         eng_cell_t *cell = eng_array_cell(array, i, 0);
-        if (cell->parameter) {
-            eng_param_t *param = eng_live_value_parameter(engine, cell->parameter);
-            if (!param || !eng_param_bytes_mut(engine, param)) goto failed;
-            /* Publication can fail after updating the parameter itself. */
-            written = i + 1;
-            if (eng_param_write(engine, param, &values[i], sizeof(*values)) != NMO_OK) goto failed;
-        } else {
-            memcpy(cell->data, &values[i], sizeof(*values));
-            written = i + 1;
-        }
+        if (!cell->parameter) memcpy(cell->data, &values[i], sizeof(*values));
     }
     truncate_rows(engine, array, count);
     array->sorted = false;
-    nmo_free(engine->host_allocator, saved);
     return true;
 
 failed:
-    /* Written vectors have fixed size and their pages are already writable. */
-    for (size_t i = 0; i < written && i < common; ++i) {
-        eng_cell_t *cell = eng_array_cell(array, i, 0);
-        void *dst = cell->parameter ? eng_param_bytes_mut(engine, eng_live_value_parameter(engine, cell->parameter))
-                                    : cell->data;
-        memcpy(dst, &saved[i], sizeof(*saved));
-    }
+    eng_finish_fixed_writes(engine, &batch, false);
     truncate_rows(engine, array, original);
     array->sorted = sorted;
-    nmo_free(engine->host_allocator, saved);
     return false;
 }
 

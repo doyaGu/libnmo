@@ -321,6 +321,8 @@ typedef struct body_step_probe {
     nmo_status_t step, elapsed;
     unsigned *ended;
     unsigned ended_in_release;
+    unsigned calls, simulations;
+    bool sampling;
 } body_step_probe_t;
 
 static nmo_status_t step_during_create(void *user, const nmo_engine_physics_object_t *desc,
@@ -383,6 +385,94 @@ TEST(engine_physics_provider, body_changes_exclude_reentrant_steps)
     ASSERT_EQ(1u, *probe.ended);
     ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.step);
     ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.elapsed);
+    ASSERT_EQ(1u, nmo_engine_frame(f.engine));
+    ASSERT_FLOAT_EQ(16, nmo_engine_time(f.engine), 0);
+    fixture_end(&f);
+}
+
+static void check_provider_boundary(body_step_probe_t *probe)
+{
+    if (!probe->sampling) return;
+    ++probe->calls;
+    nmo_engine_t *engine = probe->engine;
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_step(engine, 16));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_step_elapsed(engine, 16));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *image = NULL;
+    ASSERT_FALSE(nmo_engine_at_checkpoint_boundary(engine));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_capture(engine, 0, &image));
+    ASSERT_NULL(image);
+#endif
+}
+
+static void check_gravity(void *user, const float gravity[3])
+{
+    (void)gravity;
+    check_provider_boundary(user);
+}
+
+static void check_wake(void *user, void *handle)
+{
+    (void)handle;
+    check_provider_boundary(user);
+}
+
+static void check_push(void *user, void *handle, const float position[3], const float impulse[3])
+{
+    (void)handle;
+    (void)position;
+    (void)impulse;
+    check_provider_boundary(user);
+}
+
+static void count_simulation(void *user, nmo_engine_t *engine, float seconds)
+{
+    (void)engine;
+    (void)seconds;
+    ++((body_step_probe_t *)user)->simulations;
+}
+
+TEST(engine_physics_provider, direct_provider_calls_exclude_steps_and_checkpoints)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_commit(&f, NULL);
+    body_step_probe_t probe = {.engine = f.engine};
+    nmo_engine_physics_provider_t provider = {
+        .user_data = &probe, .create_object = step_during_create,
+        .wake_up = check_wake, .push = check_push, .set_gravity = check_gravity, .simulate = count_simulation,
+    };
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_checkpoint_provider(
+                          f.engine, &provider, NULL, NULL, fixture_checkpoint_ops()));
+#else
+    ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider(f.engine, &provider, NULL));
+#endif
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    const nmo_engine_physics_object_t body = {.entity = f.owner_id};
+    ASSERT_EQ(NMO_ENGINE_BR_OK, nmo_engine_physics_create_body(
+                  f.engine, body, &(nmo_engine_physics_shapes_t){0}));
+    probe.sampling = true;
+    nmo_engine_set_key(f.engine, 30, true);
+    nmo_engine_physics_set_globals(f.engine, &(nmo_vector_t){0, -10, 0}, 1);
+    const nmo_engine_physics_push_t push = {.direction = {1, 0, 0}, .magnitude = 1};
+    ASSERT_TRUE(nmo_engine_physics_apply_impulse(f.engine, f.owner_id, &push, false, false));
+    ASSERT_EQ(3u, probe.calls);
+    nmo_engine_physics_reset(f.engine);
+    ASSERT_EQ(4u, probe.calls);
+    probe.sampling = false;
+    ASSERT_EQ(0u, probe.simulations);
+    ASSERT_EQ(0u, nmo_engine_frame(f.engine));
+    ASSERT_FLOAT_EQ(0, nmo_engine_time(f.engine), 0);
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_TRUE(nmo_engine_at_checkpoint_boundary(f.engine));
+#endif
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, probe.simulations);
+    ASSERT_EQ(1, nmo_engine_key_buffer_count(f.engine));
     ASSERT_EQ(1u, nmo_engine_frame(f.engine));
     ASSERT_FLOAT_EQ(16, nmo_engine_time(f.engine), 0);
     fixture_end(&f);
@@ -454,6 +544,7 @@ TEST(engine_physics_provider, checkpoint_requires_a_fully_installed_body)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_physics_provider, body_changes_exclude_reentrant_steps);
+REGISTER_TEST(engine_physics_provider, direct_provider_calls_exclude_steps_and_checkpoints);
 #ifdef NMO_HAS_CHECKPOINTS
 REGISTER_TEST(engine_physics_provider, checkpoint_requires_a_fully_installed_body);
 #endif

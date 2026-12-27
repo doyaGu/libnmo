@@ -10,6 +10,18 @@ typedef struct eng_param_hot_slot {
 
 #define ENG_PARAM_TAG_OVERFLOW 0xffu
 
+/* Fixed-width values with no copy callbacks can be staged together. The caller
+ * owns the source bytes through finish. No parameter graph edits in between. */
+typedef struct eng_fixed_writes {
+    eng_map_t visited;
+    nmo_array_t writes;
+    bool pending_values; /* Distinct sources must not alias before their values are known. */
+} eng_fixed_writes_t;
+
+bool eng_prepare_fixed_write(nmo_engine_t *engine, eng_fixed_writes_t *batch,
+                             eng_param_t *param, const void *data, size_t size);
+void eng_finish_fixed_writes(nmo_engine_t *engine, eng_fixed_writes_t *batch, bool commit);
+
 #ifdef NMO_COW_ENABLED
 /* One immutable page stores 32 scattered slots in first-write order. The
  * lookup directory is local to the receiver and never travels with it. */

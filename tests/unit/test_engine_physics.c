@@ -2660,6 +2660,58 @@ TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_body_is_remo
     fixture_end(&f);
 }
 
+static void step_on_constraint_release(void *user, void *handle)
+{
+    recorder_t *r = user;
+    rec_destroy_constraint(user, handle);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_step(r->engine, 16));
+}
+
+static void step_on_unlisten(void *user, void *object, bool listen)
+{
+    recorder_t *r = user;
+    rec_listen(user, object, listen);
+    if (!listen) ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_step_elapsed(r->engine, 16));
+}
+
+TEST(engine_physics, stopping_bindings_between_frames_excludes_reentrant_steps)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 0, 0, 0), b = place(&f, "B", 1, 0, 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "A", a, 0, 0));
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "B", b, 0, 0));
+    nmo_object_id_t joint = block_of(&f, GUID_BALL_JOINT, "Joint", b, 0, 1);
+    fixture_input_int(&f, BLOCK_PIN(&f, joint, 0), (int32_t)a);
+    nmo_object_id_t collision = block_of(&f, GUID_COLL_DETECTION, "Collision", a, 0, 1);
+    nmo_object_id_t contact = block_of(&f, GUID_CONTINUOUS_CONTACT, "Contact", b, 0, 1);
+    fixture_commit(&f, NULL);
+    recorder_t r = {.engine = f.engine};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &r, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+        .create_constraint = rec_create_constraint, .destroy_constraint = step_on_constraint_release,
+        .listen = step_on_unlisten,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider(f.engine, &provider, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20));
+    ASSERT_EQ(1, r.constraints);
+    ASSERT_EQ(2, r.listens);
+    nmo_engine_block_t constraint = {f.engine, eng_map_get(&f.engine->node_map, joint)};
+    nmo_engine_block_t listener = {f.engine, eng_map_get(&f.engine->node_map, collision)};
+    nmo_engine_physics_stop_constraint(&constraint);
+    nmo_engine_physics_stop_listener(&listener);
+    nmo_engine_physics_stop_contact(f.engine, contact, false);
+    ASSERT_EQ(1, r.constraints_destroyed);
+    ASSERT_EQ(2, r.unlistens);
+    ASSERT_EQ(2u, nmo_engine_frame(f.engine));
+    ASSERT_FLOAT_EQ(40, nmo_engine_time(f.engine), 0);
+    fixture_end(&f);
+}
+
 TEST(engine_physics, dephysicalize_retires_installed_and_current_bindings)
 {
     engine_fixture_t f;
@@ -3397,6 +3449,7 @@ REGISTER_TEST(engine_physics, spring_samples_referential_one_before_position_two
 REGISTER_TEST(engine_physics, spring_waits_for_an_initially_unbound_second_object);
 REGISTER_TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_body_is_removed);
 REGISTER_TEST(engine_physics, dephysicalize_retires_installed_and_current_bindings);
+REGISTER_TEST(engine_physics, stopping_bindings_between_frames_excludes_reentrant_steps);
 REGISTER_TEST(engine_physics, dephysicalize_ends_contacts_before_releasing_handles_and_activating_out2);
 REGISTER_TEST(engine_physics, impulse_core_projection_uses_rotation_without_entity_scale);
 REGISTER_TEST(engine_physics, impulse_samples_referentials_after_waking_the_body);

@@ -1120,28 +1120,6 @@ static void log_shortcut_check(const nmo_engine_t *engine, nmo_object_id_t param
     }
 }
 
-static void bind_saved_parameter_cells(engine_fixture_t *f, nmo_object_id_t array,
-                                       nmo_object_id_t parameter, nmo_guid_t type, uint32_t rows)
-{
-    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
-    nmo_dataarray_state_t *table = fixture_state(f, array);
-    table->column_count = 1;
-    table->row_count = rows;
-    table->column_formats = nmo_arena_alloc(arena, sizeof(*table->column_formats),
-                                            _Alignof(nmo_dataarray_column_format_t));
-    table->rows = nmo_arena_alloc(arena, rows * sizeof(*table->rows), _Alignof(nmo_dataarray_row_t));
-    ASSERT_NOT_NULL(table->column_formats);
-    ASSERT_NOT_NULL(table->rows);
-    table->column_formats[0] = (nmo_dataarray_column_format_t){
-        .type = CKARRAYTYPE_PARAMETER, .parameter_type_guid = type};
-    for (uint32_t r = 0; r < table->row_count; r++) {
-        nmo_dataarray_cell_t *cell = nmo_arena_alloc(arena, sizeof(*cell), _Alignof(nmo_dataarray_cell_t));
-        ASSERT_NOT_NULL(cell);
-        *cell = (nmo_dataarray_cell_t){.parameter = {.ref = nmo_ref_from_id(parameter)}};
-        table->rows[r] = (nmo_dataarray_row_t){.column_count = 1, .cells = cell};
-    }
-}
-
 TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cells)
 {
     delete_queue_allocator_t heap = {.system = nmo_allocator_default()};

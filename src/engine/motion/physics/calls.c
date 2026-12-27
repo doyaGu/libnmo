@@ -56,26 +56,6 @@ void eng_physics_release_constraint(eng_physics_constraint_t *record,
     }
 }
 
-static void retire_constraint(nmo_engine_t *engine, eng_physics_constraint_t *record)
-{
-    eng_physics_t *physics = eng_physics_of(engine);
-    if (eng_physics_busy(physics)) {
-        record->release_pending = true;
-        physics->releases_pending = true;
-    } else {
-        eng_physics_release_constraint(record, eng_physics_provider_of(engine));
-    }
-}
-
-void eng_physics_clear_block_constraint(nmo_engine_t *engine, int32_t *slot)
-{
-    if (*slot == 0) return;
-    eng_physics_constraint_t *record =
-        &NMO_ARRAY_DATA(eng_physics_constraint_t, &eng_physics_of(engine)->constraints)[*slot - 1];
-    *slot = 0;
-    retire_constraint(engine, record);
-}
-
 /*
  * PhysicsHingeCall, PhysicsSliderCall, PhysicsSpringCall and
  * PhysicsBallJointCall::Call (and PhysicsForceCall's, on the target

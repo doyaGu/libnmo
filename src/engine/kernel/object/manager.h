@@ -291,7 +291,7 @@ const eng_manager_interface_t *eng_active_manager_interface(const nmo_engine_t *
 nmo_status_t eng_prepare_frame_calls(nmo_engine_t *engine, nmo_array_t *scratch);
 nmo_status_t eng_managers_pre_process(nmo_engine_t *engine);
 void eng_managers_reset(nmo_engine_t *engine);
-nmo_status_t eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase);
+void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase);
 void eng_restore_inactive_managers(nmo_engine_t *engine);
 nmo_status_t eng_managers_post_process(nmo_engine_t *engine);
 void eng_managers_sequence_to_be_deleted(nmo_engine_t *engine, const nmo_object_id_t *ids, size_t count);

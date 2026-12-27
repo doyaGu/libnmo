@@ -132,7 +132,7 @@ void eng_graph_callback(nmo_engine_t *engine, int32_t node, uint32_t message)
         eng_block_callback(engine, node, message);
         return;
     }
-    for (uint32_t i = 0; i < eng_node(engine, node)->child_count; i++) {
+    for (uint32_t i = 0; !engine->shutdown_requested && i < eng_node(engine, node)->child_count; i++) {
         eng_graph_callback(engine, *eng_index(engine, eng_node(engine, node)->first_child + i),
                            message);
     }
@@ -475,13 +475,11 @@ void nmo_engine_reset_behavior_for_call(nmo_engine_t *engine, nmo_object_id_t be
     if (index >= 0) eng_behavior_activate(engine, index, false, true);
 }
 
-void nmo_engine_call_behavior(nmo_engine_t *engine, nmo_object_id_t behavior, bool wait)
+static void call_behavior(nmo_engine_t *engine, int32_t index, bool wait)
 {
-    int32_t index = engine != NULL ? eng_map_get(&engine->node_map, behavior) : -1;
-    if (index < 0) return;
     if (!wait) {
         eng_execute_behavior(engine, index);
-        eng_behavior_activate(engine, index, false, false);
+        if (!engine->shutdown_requested) eng_behavior_activate(engine, index, false, false);
         return;
     }
     for (int32_t loop = 0;; ++loop) {
@@ -490,10 +488,20 @@ void nmo_engine_call_behavior(nmo_engine_t *engine, nmo_object_id_t behavior, bo
             break;
         }
         int result = eng_execute_behavior(engine, index);
+        if (engine->shutdown_requested) return;
         if (engine->failed || result == NMO_ENGINE_BR_INFINITELOOP) break;
         if (!eng_node_active(engine, index)) return;
     }
     eng_behavior_activate(engine, index, false, false);
+}
+
+void nmo_engine_call_behavior(nmo_engine_t *engine, nmo_object_id_t behavior, bool wait)
+{
+    int32_t index = engine != NULL ? eng_map_get(&engine->node_map, behavior) : -1;
+    if (index < 0 || engine->shutdown_requested) return;
+    eng_enter_callback_scope(engine);
+    call_behavior(engine, index, wait);
+    eng_leave_callback_scope(engine);
 }
 
 /* ============================================================================

@@ -1062,6 +1062,28 @@ bool nmo_engine_grid_path_take(nmo_engine_t *engine, nmo_object_id_t target, nmo
     return true;
 }
 
+bool nmo_engine_grid_path_publish(nmo_engine_block_t *block, nmo_object_id_t target,
+                                  nmo_engine_grid_path_form_t form)
+{
+    if (!block) return false;
+    nmo_engine_t *engine = nmo_engine_block_engine(block);
+    const eng_node_t *node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[block->node];
+    eng_param_t *path_out = eng_node_param(engine, node->first_pout, node->pout_count, 0);
+    eng_param_t *cost_out = eng_node_param(engine, node->first_pout, node->pout_count, 1);
+    uint32_t path = 0;
+    float cost = -1.0f;
+    bool reuse = form == NMO_ENGINE_GRID_PATH_ARRAY || form == NMO_ENGINE_GRID_PATH_CURVE;
+    /* Take transfers the route to the follower table or replaces an existing
+     * object. After that point neither output may require another allocation. */
+    eng_fixed_writes_t batch = {.pending_values = true};
+    bool ok = eng_prepare_fixed_write(engine, &batch, path_out, &path, sizeof(path)) &&
+              eng_prepare_fixed_write(engine, &batch, cost_out, &cost, sizeof(cost)) &&
+              (!reuse || nmo_engine_block_get_output_value(block, 0, &path, sizeof(path)) == NMO_OK) &&
+              nmo_engine_grid_path_take(engine, target, form, &path, &cost);
+    eng_finish_fixed_writes(engine, &batch, ok);
+    return ok;
+}
+
 bool nmo_engine_grid_follow_start(nmo_engine_block_t *block, nmo_object_id_t target, int32_t path_id,
                                   const nmo_engine_grid_follow_settings_t *settings,
                                   nmo_engine_grid_follow_event_fn on_event)

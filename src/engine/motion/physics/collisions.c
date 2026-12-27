@@ -2,6 +2,9 @@
 
 #include "physics_internal.h"
 
+static void begin_provider_call(nmo_engine_t *engine, eng_physics_t *physics);
+static void end_provider_call(nmo_engine_t *engine, eng_physics_t *physics);
+
 /* ============================================================================
  * Collisions and contacts (PhysicsCollDetection, PhysicsContinuousContact)
  * ============================================================================ */
@@ -55,9 +58,9 @@ static void physics_listen(nmo_engine_t *engine, nmo_object_id_t entity, bool li
     object->listening = listen;
     if (provider != NULL && provider->listen != NULL) {
         eng_physics_t *physics = eng_physics_of(engine);
-        physics->provider_callbacks++;
+        begin_provider_call(engine, physics);
         provider->listen(provider->user_data, object->handle, listen);
-        physics->provider_callbacks--;
+        end_provider_call(engine, physics);
     }
 }
 
@@ -740,6 +743,7 @@ void eng_physics_reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mod
     physics->reset_requested = ENG_PHYSICS_WORLD_RESET_NONE;
     const bool reopen = mode == ENG_PHYSICS_WORLD_RESET_REOPEN;
     if (!reopen && !physics->world_open) return; /* startup or a repeated Context reset */
+    eng_enter_callback_scope(engine);
     physics->resetting = true;
     physics->releases_pending = false;
     physics->world_open = false;
@@ -815,6 +819,7 @@ void eng_physics_reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mod
     if (mode == ENG_PHYSICS_WORLD_RESET_CLOSE && engine->playing && !engine->shutdown_requested) {
         eng_physics_manager_play(engine, physics);
     }
+    eng_leave_callback_scope(engine);
 }
 
 static bool call_run(nmo_engine_t *engine, eng_physics_call_t *call)
@@ -906,6 +911,23 @@ static bool finish_physics_mutations(nmo_engine_t *engine, eng_physics_t *physic
     if (engine->shutdown_requested || process_pending_world_reset(engine, physics)) return true;
     finish_resource_releases(engine, physics);
     return engine->shutdown_requested || process_pending_world_reset(engine, physics);
+}
+
+/* Direct SDK calls also run between frames. Keep the world pinned across all
+ * hooks of one operation and drain deferred work before allowing another step. */
+static void begin_provider_call(nmo_engine_t *engine, eng_physics_t *physics)
+{
+    eng_enter_callback_scope(engine);
+    ++physics->provider_callbacks;
+}
+
+static void end_provider_call(nmo_engine_t *engine, eng_physics_t *physics)
+{
+    --physics->provider_callbacks;
+    if (!physics->resetting && !eng_physics_busy(physics)) {
+        (void)finish_physics_mutations(engine, physics);
+    }
+    eng_leave_callback_scope(engine);
 }
 
 static bool known_core_center(const eng_physics_object_t *object)
@@ -1211,12 +1233,9 @@ int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_obje
     if (physics->provider_callbacks || physics->releasing || physics->resetting) {
         return NMO_ENGINE_BR_GENERICERROR;
     }
-    eng_enter_callback_scope(engine);
-    physics->provider_callbacks++;
+    begin_provider_call(engine, physics);
     int result = install_body(engine, desc, shapes);
-    physics->provider_callbacks--;
-    (void)finish_physics_mutations(engine, physics);
-    eng_leave_callback_scope(engine);
+    end_provider_call(engine, physics);
     return result;
 }
 
@@ -1387,7 +1406,7 @@ bool nmo_engine_physics_apply_impulse(nmo_engine_t *engine, nmo_object_id_t targ
     const nmo_engine_physics_provider_t *provider = eng_physics_provider_of(engine);
     if (provider != NULL) {
         void *handle = NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index].handle;
-        physics->provider_callbacks++;
+        begin_provider_call(engine, physics);
         if (provider->wake_up != NULL) {
             provider->wake_up(provider->user_data, handle);
             index = eng_physics_live_object(engine, target);
@@ -1395,7 +1414,7 @@ bool nmo_engine_physics_apply_impulse(nmo_engine_t *engine, nmo_object_id_t targ
         if (impulse_world_active(engine) && index >= 0 && NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index].handle == handle) {
             dispatch_impulse(engine, provider, &NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index], inputs, two_points, magnitude);
         }
-        physics->provider_callbacks--;
+        end_provider_call(engine, physics);
         if (engine->shutdown_requested) return false;
     }
     return true;
@@ -1434,7 +1453,20 @@ void nmo_engine_physics_request_constraint(nmo_engine_block_t *block, nmo_engine
 void nmo_engine_physics_stop_constraint(nmo_engine_block_t *block)
 {
     int32_t *slot = eng_physics_binding(block);
-    if (slot != NULL) eng_physics_clear_block_constraint(nmo_engine_block_engine(block), slot);
+    if (slot == NULL || *slot == 0) return;
+    nmo_engine_t *engine = nmo_engine_block_engine(block);
+    eng_physics_t *physics = eng_physics_of(engine);
+    eng_physics_constraint_t *record =
+        &NMO_ARRAY_DATA(eng_physics_constraint_t, &physics->constraints)[*slot - 1];
+    *slot = 0;
+    if (eng_physics_busy(physics)) {
+        record->release_pending = true;
+        physics->releases_pending = true;
+    } else {
+        begin_provider_call(engine, physics);
+        eng_physics_release_constraint(record, eng_physics_provider_of(engine));
+        end_provider_call(engine, physics);
+    }
 }
 
 void nmo_engine_physics_stop_listener(nmo_engine_block_t *block)
@@ -1499,7 +1531,9 @@ void nmo_engine_physics_set_globals(nmo_engine_t *engine, const nmo_vector_t *gr
     physics->time_factor = factor * 0.001f;
     eng_physics_set3(physics->gravity, *gravity);
     if (provider != NULL && provider->set_gravity != NULL) {
+        begin_provider_call(engine, physics);
         provider->set_gravity(provider->user_data, physics->gravity);
+        end_provider_call(engine, physics);
     }
 }
 

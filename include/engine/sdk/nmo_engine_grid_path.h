@@ -47,9 +47,16 @@ NMO_API nmo_engine_grid_path_status_t nmo_engine_grid_path_status(nmo_engine_t *
                                                                   nmo_object_id_t target);
 NMO_API void nmo_engine_grid_path_cancel(nmo_engine_t *engine, nmo_object_id_t target);
 /** Consume a found route. An array or curve form may reuse the object in `value`.
+ * Reused vector cells and their destinations must support fixed-width plain
+ * copies. Conflicting writes to a shared parameter leave the route available.
  * On success `value` holds the path ID or object ID and `cost` excludes the search's starting cost. */
 NMO_API bool nmo_engine_grid_path_take(nmo_engine_t *engine, nmo_object_id_t target,
                                        nmo_engine_grid_path_form_t form, uint32_t *value, float *cost);
+/** Consume a route into the solver's path and cost outputs together. Both
+ * outputs and their connections must support fixed-width plain copies.
+ * On failure the search remains available for retry or cancellation. */
+NMO_API bool nmo_engine_grid_path_publish(nmo_engine_block_t *block, nmo_object_id_t target,
+                                          nmo_engine_grid_path_form_t form);
 
 typedef struct nmo_engine_grid_follow_settings {
     int32_t direction;

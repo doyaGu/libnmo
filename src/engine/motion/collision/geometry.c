@@ -649,8 +649,8 @@ bool eng_collision_face_face_intersection(nmo_engine_t *engine, int32_t first, i
                                           int32_t *touching, int32_t *touched)
 {
     eng_vector_t wmin1, wmax1, wmin2, wmax2;
-    eng_entity_world_box(engine, first, &wmin1, &wmax1);
-    eng_entity_world_box(engine, second, &wmin2, &wmax2);
+    if (!eng_entity_world_box(engine, first, &wmin1, &wmax1) ||
+        !eng_entity_world_box(engine, second, &wmin2, &wmax2)) return false;
     if (wmin1.x > wmax2.x + FACE_EPSILON || wmin1.y > wmax2.y + FACE_EPSILON ||
         wmin1.z > wmax2.z + FACE_EPSILON || wmax1.x < wmin2.x - FACE_EPSILON ||
         wmax1.y < wmin2.y - FACE_EPSILON || wmax1.z < wmin2.z - FACE_EPSILON) {
@@ -882,6 +882,20 @@ static bool frustum_obb(const frustum_t *f, eng_vector_t min, eng_vector_t max, 
  * The blocks
  * ============================================================================ */
 
+/* Missing geometry contributes a point only after the requested hierarchy
+ * has been searched. A meshless parent must not enlarge its children's box. */
+static void collision_box_or_position(nmo_engine_t *engine, int32_t index, bool hierarchy, bool local,
+                                      eng_vector_t *min, eng_vector_t *max)
+{
+    bool valid = hierarchy ? (local ? eng_collision_local_hierarchical_box(engine, index, min, max)
+                                    : eng_entity_hierarchical_box(engine, index, min, max))
+                           : (local ? eng_entity_local_box(engine, index, min, max)
+                                    : eng_entity_world_box(engine, index, min, max));
+    if (!valid) {
+        *min = *max = local ? v3(0.0f, 0.0f, 0.0f) : eng_entity_position(engine, index, -1);
+    }
+}
+
 /*
  * Sphere Sphere Intersection: True when the two entities' spheres meet: each
  * its mesh's sphere in the world (CK3dEntity::GetBaryCenter and GetRadius),
@@ -892,7 +906,7 @@ static void entity_sphere(nmo_engine_t *engine, int32_t index, bool hierarchy, e
 {
     if (hierarchy) {
         eng_vector_t min, max;
-        eng_entity_hierarchical_box(engine, index, &min, &max);
+        collision_box_or_position(engine, index, true, false, &min, &max);
         eng_vector_t size = vsub(max, min);
         *radius = 0.5f * nmo_vector_magnitude(&size);
         *center = v3((max.x + min.x) * 0.5f, (max.y + min.y) * 0.5f, (max.z + min.z) * 0.5f);
@@ -904,23 +918,15 @@ static void entity_sphere(nmo_engine_t *engine, int32_t index, bool hierarchy, e
 
 void eng_collision_bounding_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min, eng_vector_t *max)
 {
-    bool valid = nmo_world_class(engine->world, eng_entity_at(engine, index)->id) == NMO_CID_CHARACTER
-                     ? eng_entity_hierarchical_box(engine, index, min, max)
-                     : eng_entity_world_box(engine, index, min, max);
-    if (!valid) {
-        *min = *max = eng_entity_position(engine, index, -1);
-    }
+    bool hierarchy = nmo_world_class(engine->world, eng_entity_at(engine, index)->id) == NMO_CID_CHARACTER;
+    collision_box_or_position(engine, index, hierarchy, false, min, max);
 }
 
 void eng_collision_local_bounding_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min,
                                       eng_vector_t *max)
 {
-    bool valid = nmo_world_class(engine->world, eng_entity_at(engine, index)->id) == NMO_CID_CHARACTER
-                     ? eng_collision_local_hierarchical_box(engine, index, min, max)
-                     : eng_entity_local_box(engine, index, min, max);
-    if (!valid) {
-        *min = *max = v3(0.0f, 0.0f, 0.0f);
-    }
+    bool hierarchy = nmo_world_class(engine->world, eng_entity_at(engine, index)->id) == NMO_CID_CHARACTER;
+    collision_box_or_position(engine, index, hierarchy, true, min, max);
 }
 
 bool eng_collision_boxes_meet(eng_vector_t amin, eng_vector_t amax, eng_vector_t bmin, eng_vector_t bmax)
@@ -940,13 +946,7 @@ static bool manager_box(nmo_engine_t *engine, int32_t *index, bool hierarchy, bo
         }
         hierarchy = true;
     }
-    bool valid = hierarchy ? (local ? eng_collision_local_hierarchical_box(engine, *index, min, max)
-                                    : eng_entity_hierarchical_box(engine, *index, min, max))
-                           : (local ? eng_entity_local_box(engine, *index, min, max)
-                                    : eng_entity_world_box(engine, *index, min, max));
-    if (!valid) {
-        *min = *max = local ? v3(0.0f, 0.0f, 0.0f) : eng_entity_position(engine, *index, -1);
-    }
+    collision_box_or_position(engine, *index, hierarchy, local, min, max);
     return true;
 }
 
@@ -1081,8 +1081,8 @@ nmo_engine_collision_vertical_overlap(nmo_engine_t *engine, nmo_object_id_t firs
         return NMO_ENGINE_HEIGHT_CONTAINED;
     }
     nmo_vector_t amin, amax, bmin, bmax;
-    eng_entity_world_box(engine, a, &amin, &amax);
-    eng_entity_world_box(engine, c, &bmin, &bmax);
+    collision_box_or_position(engine, a, false, false, &amin, &amax);
+    collision_box_or_position(engine, c, false, false, &bmin, &bmax);
     if (amin.y > bmax.y) {
         return NMO_ENGINE_FIRST_ABOVE;
     }
@@ -1121,17 +1121,7 @@ bool nmo_engine_collision_frustum(nmo_engine_t *engine, nmo_object_id_t camera, 
     eng_vector_t min, max;
     eng_matrix_t identity;
     eng_matrix_identity(&identity);
-    if (local) {
-        if (hierarchy) {
-            eng_collision_local_hierarchical_box(engine, ent, &min, &max);
-        } else {
-            eng_entity_local_box(engine, ent, &min, &max);
-        }
-    } else if (hierarchy) {
-        eng_entity_hierarchical_box(engine, ent, &min, &max);
-    } else {
-        eng_entity_world_box(engine, ent, &min, &max);
-    }
+    collision_box_or_position(engine, ent, hierarchy, local, &min, &max);
     return frustum_obb(&frustum, min, max, local ? &eng_entity_at(engine, ent)->world : &identity);
 }
 

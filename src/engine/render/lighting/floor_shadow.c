@@ -83,7 +83,7 @@ void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nm
         return;
     }
     float inv_zoom = 1.0f / (zoom * width);
-    eng_entity_world_box(engine, entity, &wmin, &wmax);
+    if (!eng_entity_world_box(engine, entity, &wmin, &wmax)) return;
     float get_inv_zoom = 1.0f / (zoom * (wmax.x - wmin.x));
     nmo_object_id_t old[ENG_SHADOW_FLOORS];
     int32_t old_count = shadow->floor_count;
@@ -99,7 +99,7 @@ void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nm
             continue;
         }
         eng_vector_t fmin, fmax;
-        eng_entity_world_box(engine, floor, &fmin, &fmax);
+        if (!eng_entity_world_box(engine, floor, &fmin, &fmax)) continue;
         if (fmin.x > wmax.x || fmin.z > wmax.z || fmax.x < wmin.x || fmax.z < wmin.z ||
             fmin.y > wmax.y || wmin.y - fmax.y > max_height) {
             continue;

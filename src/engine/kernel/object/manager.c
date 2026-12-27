@@ -329,6 +329,28 @@ static bool bind_manager_state(nmo_engine_t *engine, void *state, eng_manager_st
     return true;
 }
 
+/* Dispatch borrows the live order until a callback changes it. A failed
+ * snapshot rejects the mutation, never a notification (including End). */
+typedef struct eng_lifecycle_order {
+    size_t count;
+    size_t *ranks;
+    struct eng_lifecycle_order *outer;
+} eng_lifecycle_order_t;
+
+static bool preserve_lifecycle_order(nmo_engine_t *engine)
+{
+    for (eng_lifecycle_order_t *order = engine->lifecycle_order; order; order = order->outer) {
+        if (order->ranks) continue;
+        order->ranks = nmo_alloc(engine->host_allocator, order->count * sizeof(size_t), _Alignof(size_t));
+        if (!order->ranks) return false;
+        const eng_manager_t *managers = engine->managers.data;
+        for (size_t i = 0; i < order->count; ++i) {
+            order->ranks[i] = managers[i].active ? managers[i].tie_order : SIZE_MAX - 1;
+        }
+    }
+    return true;
+}
+
 static nmo_status_t add_manager_entry(nmo_engine_t *engine, const eng_manager_desc_t *desc,
                                       const nmo_engine_manager_desc_t *sdk_desc,
                                       eng_manager_desc_t *sdk_adapter_desc,
@@ -369,7 +391,7 @@ static nmo_status_t add_manager_entry(nmo_engine_t *engine, const eng_manager_de
     eng_manager_state_h handle = {0};
     if (!NMO_ARRAY_RESERVE(eng_manager_t, &engine->managers, engine->managers.count + 1, engine->world_allocator) ||
         !reserve_manager_schedules(engine, desc) ||
-        (active && native && !reserve_native_manager(engine)) ||
+        (active && native && (!preserve_lifecycle_order(engine) || !reserve_native_manager(engine))) ||
         !bind_manager_state(engine, state, &handle)) {
         nmo_free(allocator, state);
         return NMO_ERR_NOMEM;
@@ -495,6 +517,7 @@ nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *des
 static nmo_status_t set_manager_active(nmo_engine_t *engine, size_t index, bool active)
 {
     if (NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[index].active == active) return NMO_OK;
+    if (!preserve_lifecycle_order(engine)) return NMO_ERR_NOMEM;
 
     const eng_manager_desc_t *desc = NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[index].desc;
     bool native = !nmo_guid_is_null(desc->guid);
@@ -618,61 +641,51 @@ static eng_manager_hook_t lifecycle_hook(const eng_manager_desc_t *desc, eng_man
     }
 }
 
-nmo_status_t eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
+void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
 {
-    if (phase == ENG_MANAGER_PRE_PROCESS || phase == ENG_MANAGER_POST_PROCESS) {
-        const nmo_array_t *schedule = phase == ENG_MANAGER_PRE_PROCESS
-            ? &engine->ck_pre_process_order : &engine->ck_post_process_order;
-        eng_enter_callback_scope(engine);
-        nmo_status_t status = dispatch_frame(engine, schedule);
-        eng_leave_callback_scope(engine);
-        return status;
-    }
-
     eng_enter_callback_scope(engine);
-    /* Keep this invocation's tie order even if a hook registers another manager. */
-    size_t count = engine->managers.count;
-    size_t ranks[64];
-    size_t *order = count <= sizeof(ranks) / sizeof(*ranks)
-                        ? ranks
-                        : nmo_alloc(engine->host_allocator, count * sizeof(*ranks), _Alignof(size_t));
-    for (size_t i = 0; order != NULL && i < count; i++) {
-        order[i] = NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i].active ? NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i].tie_order : SIZE_MAX - 1;
-    }
+    const size_t count = engine->managers.count;
+    eng_lifecycle_order_t order = {.count = count, .outer = engine->lifecycle_order};
+    engine->lifecycle_order = &order;
     size_t previous = count;
+    size_t previous_rank = 0;
     int previous_priority = 0;
     while (!engine->shutdown_requested || phase == ENG_MANAGER_END || phase == ENG_MANAGER_POST_SAVE) {
         size_t next = count;
+        size_t next_rank = 0;
         int next_priority = 0;
         eng_manager_hook_t hook = NULL;
+        const eng_manager_t *managers = engine->managers.data;
         for (size_t i = 0; i < count; i++) {
-            if (!NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i].active || (order != NULL && order[i] == SIZE_MAX - 1)) continue;
-            const eng_manager_desc_t *desc = NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i].desc;
+            if (!managers[i].active) continue;
+            size_t rank = order.ranks ? order.ranks[i] : managers[i].tie_order;
+            if (rank == SIZE_MAX - 1) continue; /* inactive at entry */
+            const eng_manager_desc_t *desc = managers[i].desc;
             eng_manager_hook_t candidate = lifecycle_hook(desc, phase);
             if (candidate == NULL) continue;
             int priority = phase != ENG_MANAGER_SAVE_DATA ? desc->lifecycle_priority[phase] : 0;
-            size_t rank = order != NULL ? order[i] : i;
-            size_t previous_rank = order != NULL && previous != count ? order[previous] : previous;
             if (previous != count && (priority > previous_priority ||
                 (priority == previous_priority && (rank < previous_rank ||
                  (rank == previous_rank && i <= previous))))) {
                 continue;
             }
             if (next == count || priority > next_priority ||
-                (priority == next_priority && order != NULL && rank < order[next])) {
+                (priority == next_priority && rank < next_rank)) {
                 next = i;
+                next_rank = rank;
                 next_priority = priority;
                 hook = candidate;
             }
         }
         if (next == count) break;
         previous = next;
+        previous_rank = next_rank;
         previous_priority = next_priority;
         hook(engine, manager_state_at(engine, next));
     }
-    if (order != ranks) nmo_free(engine->host_allocator, order);
+    engine->lifecycle_order = order.outer;
+    if (order.ranks) nmo_free(engine->host_allocator, order.ranks);
     eng_leave_callback_scope(engine);
-    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
 void eng_managers_reset(nmo_engine_t *engine)
@@ -680,14 +693,22 @@ void eng_managers_reset(nmo_engine_t *engine)
     eng_managers_lifecycle(engine, ENG_MANAGER_RESET);
 }
 
+static nmo_status_t process_managers(nmo_engine_t *engine, const nmo_array_t *schedule)
+{
+    eng_enter_callback_scope(engine);
+    nmo_status_t status = dispatch_frame(engine, schedule);
+    eng_leave_callback_scope(engine);
+    return status;
+}
+
 nmo_status_t eng_managers_pre_process(nmo_engine_t *engine)
 {
-    return eng_managers_lifecycle(engine, ENG_MANAGER_PRE_PROCESS);
+    return process_managers(engine, &engine->ck_pre_process_order);
 }
 
 nmo_status_t eng_managers_post_process(nmo_engine_t *engine)
 {
-    return eng_managers_lifecycle(engine, ENG_MANAGER_POST_PROCESS);
+    return process_managers(engine, &engine->ck_post_process_order);
 }
 
 void eng_managers_sequence_to_be_deleted(nmo_engine_t *engine, const nmo_object_id_t *ids, size_t count)

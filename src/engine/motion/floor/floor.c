@@ -397,7 +397,7 @@ static bool floor_fast_rejection(nmo_engine_t *engine, int32_t floor, const nmo_
         return true;
     }
     eng_vector_t min, max;
-    eng_entity_world_box(engine, floor, &min, &max);
+    if (!eng_entity_world_box(engine, floor, &min, &max)) return true;
     if (position->x < min.x || position->x > max.x || position->z < min.z || position->z > max.z) {
         return true;
     }

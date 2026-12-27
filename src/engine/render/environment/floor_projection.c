@@ -148,7 +148,7 @@ static void collect_projected_floors(nmo_engine_block_t *block, nmo_engine_floor
         eng_vector_t vmax = {1000.0f, 0.0f, 1000.0f}, vmin = {-1000.0f, 0.0f, -1000.0f};
         eng_vector_t floor_position = eng_entity_position(engine, floor, -1);
         eng_vector_t box_min, box_max;
-        eng_entity_world_box(engine, floor, &box_min, &box_max);
+        if (!eng_entity_world_box(engine, floor, &box_min, &box_max)) continue;
         if (!(light.y > 0.0f && pos.y > box_min.y)) {
             continue;
         }

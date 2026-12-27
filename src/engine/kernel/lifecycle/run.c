@@ -171,10 +171,10 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     if (engine->has_level_scene) {
         engine->scene_transition.previous = scene->id;
         engine->scene_transition.next = scene->id;
-        scene_status = eng_managers_lifecycle(engine, ENG_MANAGER_PRE_LAUNCH_SCENE);
-        if (scene_status != NMO_OK) {
+        eng_managers_lifecycle(engine, ENG_MANAGER_PRE_LAUNCH_SCENE);
+        if (engine->shutdown_requested) {
             eng_leave_callback_scope(engine);
-            return scene_status;
+            return NMO_ERR_INVALID_STATE;
         }
         eng_scene_apply_environment(engine, scene);
     }
@@ -244,8 +244,10 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     eng_sort_listed(engine);
     eng_warn_new_scene(engine);
     if (engine->has_level_scene) eng_managers_lifecycle(engine, ENG_MANAGER_POST_LAUNCH_SCENE);
-    engine->playing = true;
-    eng_managers_lifecycle(engine, ENG_MANAGER_PLAY);
+    if (!engine->shutdown_requested) {
+        engine->playing = true;
+        eng_managers_lifecycle(engine, ENG_MANAGER_PLAY);
+    }
     if (!engine->shutdown_requested) eng_vm_prepare_scripts(engine);
     engine->reset_pending = false;
     eng_leave_callback_scope(engine);
@@ -388,8 +390,8 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
     int32_t reset_mode = engine->scene_launch_reset;
     engine->scene_transition.previous = eng_current_scene_id(engine);
     engine->scene_transition.next = scene->id;
-    status = eng_managers_lifecycle(engine, ENG_MANAGER_PRE_LAUNCH_SCENE);
-    if (status != NMO_OK) return status;
+    eng_managers_lifecycle(engine, ENG_MANAGER_PRE_LAUNCH_SCENE);
+    if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
     scene = eng_scene_by_id(engine, engine->scene_transition.next);
     if (scene == NULL) return NMO_OK;
     bool switching = scene != eng_current_scene(engine);
@@ -470,7 +472,8 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
     eng_sort_listed(engine);
     eng_warn_new_scene(engine);
     if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
-    return eng_managers_lifecycle(engine, ENG_MANAGER_POST_LAUNCH_SCENE);
+    eng_managers_lifecycle(engine, ENG_MANAGER_POST_LAUNCH_SCENE);
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
 nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t script_id,
@@ -479,6 +482,7 @@ nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t sc
     if (engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
     int32_t index = eng_map_get(&engine->node_map, script_id);
     if (index < 0 || eng_destroyed(engine, script_id) ||
         (NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[index].flags & CKBEHAVIOR_SCRIPT) == 0) {
@@ -512,8 +516,11 @@ nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t sc
                                          : desc->flags & ~(uint32_t)CK_SCENEOBJECT_ACTIVE;
     if (node->scene_active != active) {
         node->scene_active = active;
+        eng_enter_callback_scope(engine);
         eng_graph_callback(engine, index,
                            active ? NMO_ENGINE_MSG_ACTIVATESCRIPT : NMO_ENGINE_MSG_DEACTIVATESCRIPT);
+        eng_leave_callback_scope(engine);
+        if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
     }
     return NMO_OK;
 }
@@ -522,9 +529,10 @@ void nmo_engine_activate_object_scripts(nmo_engine_t *engine, nmo_object_id_t id
 {
     const eng_object_t *object = eng_beobject_find(engine, id);
     if (object == NULL) return;
-    for (uint32_t i = 0; i < object->script_count; ++i) {
+    for (uint32_t i = 0; !engine->shutdown_requested && i < object->script_count; ++i) {
         int32_t script = *eng_index(engine, object->first_script + i);
         nmo_engine_activate_script(engine, NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[script].id, true, reset);
+        if (engine->shutdown_requested) break;
         object = eng_beobject_find(engine, id);
         if (object == NULL) break;
     }
@@ -536,6 +544,7 @@ nmo_status_t nmo_engine_activate_object_ex(nmo_engine_t *engine, nmo_object_id_t
     if (engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
     if (!eng_in_scene(engine, object_id)) return NMO_OK;
     if (eng_destroyed(engine, object_id)) return NMO_ERR_NOT_FOUND;
     eng_scene_member_t *desc = eng_find_scene_member(eng_current_scene(engine), object_id);
@@ -557,14 +566,18 @@ nmo_status_t nmo_engine_activate_object_ex(nmo_engine_t *engine, nmo_object_id_t
     if (object->active != active && !object->destroyed) {
         object->active = active;
         eng_object_next_frame(engine, object_id, active ? 1 : -1);
+        eng_enter_callback_scope(engine);
         for (uint32_t s = 0; s < object->script_count; s++) {
             int32_t script = *eng_index(engine, object->first_script + s);
             eng_graph_callback(engine, script,
                                active ? NMO_ENGINE_MSG_ACTIVATESCRIPT
                                       : NMO_ENGINE_MSG_DEACTIVATESCRIPT);
+            if (engine->shutdown_requested) break;
             object = eng_beobject_find(engine, object_id);
             if (object == NULL) break;
         }
+        eng_leave_callback_scope(engine);
+        if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
     }
     return NMO_OK;
 }
