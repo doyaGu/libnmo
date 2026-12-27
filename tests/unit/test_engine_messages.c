@@ -138,6 +138,53 @@ TEST(engine_messages, waiting_keeps_the_script_active_until_the_message_comes)
     fixture_end(&f);
 }
 
+TEST(engine_messages, ordinary_and_ticketed_waits_cancel_independently)
+{
+    engine_fixture_t f;
+    begin(&f);
+    nmo_object_id_t after = 0;
+    nmo_object_id_t wait = add_wait(&f, MSG_A, &after);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    nmo_engine_block_t block = {f.engine, eng_map_get(&f.engine->node_map, wait)};
+    ASSERT_EQ(NMO_OK, nmo_engine_block_arm_message(&block, MSG_B, f.owner_id, 17));
+    nmo_engine_block_clear_messages(&block);
+    ASSERT_TRUE(nmo_engine_behavior_flags(f.engine, wait) & CKBEHAVIOR_WAITSFORMESSAGE);
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_engine_block_register_wait(&block, MSG_A, 0, f.owner_id));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_block_arm_message(&block, MSG_B, f.owner_id, 18));
+    nmo_engine_block_unregister_wait(&block, MSG_A, 0);
+    ASSERT_TRUE(nmo_engine_behavior_flags(f.engine, wait) & CKBEHAVIOR_WAITSFORMESSAGE);
+    ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, MSG_A, f.owner_id, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, MSG_B, f.owner_id, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(18u, nmo_engine_block_take_message(&block));
+    ASSERT_FALSE(nmo_engine_behavior_flags(f.engine, wait) & CKBEHAVIOR_WAITSFORMESSAGE);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(0u, runs(&f, after));
+    fixture_end(&f);
+}
+
+TEST(engine_messages, resetting_a_waiting_script_rearms_its_message)
+{
+    engine_fixture_t f;
+    begin(&f);
+    nmo_object_id_t after = 0;
+    nmo_object_id_t wait = add_wait(&f, MSG_A, &after);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(2u, runs(&f, wait));
+    ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, MSG_A, f.owner_id, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, runs(&f, after));
+    fixture_end(&f);
+}
+
 TEST(engine_messages, broadcast_reaches_waiters_of_the_class)
 {
     for (int matching = 0; matching < 2; matching++) {
@@ -632,6 +679,83 @@ TEST(engine_messages, nested_groups_deliver_once_to_a_shared_deep_member)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
     ASSERT_EQ(0u, runs(&f, after)); /* one-shot group waits still match direct members */
     fixture_end(&f);
+}
+
+static int wait_for_both(nmo_engine_block_t *block)
+{
+    nmo_engine_block_activate_input(block, 0, false);
+    nmo_object_id_t owner = nmo_engine_block_owner(block);
+    if (nmo_engine_block_register_wait(block, MSG_A, 0, owner) != NMO_OK ||
+        nmo_engine_block_register_wait(block, MSG_B, 1, owner) != NMO_OK) {
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+typedef struct stop_delivery {
+    nmo_engine_t *engine;
+    unsigned received;
+} stop_delivery_t;
+
+static void stop_on_delivery(const nmo_engine_event_t *event, void *user)
+{
+    stop_delivery_t *log = user;
+    if (event->kind == NMO_ENGINE_EVENT_MESSAGE_RECEIVED && ++log->received == 1)
+        nmo_engine_destroy(log->engine);
+}
+
+TEST(engine_messages, shutdown_stops_delivery_within_a_message_and_between_messages)
+{
+    engine_fixture_t f;
+    begin(&f);
+    nmo_object_id_t first, second, third;
+    add_wait(&f, MSG_A, &first);
+    nmo_object_id_t same = add_wait(&f, MSG_A, &second);
+    nmo_object_id_t later = add_wait(&f, MSG_B, &third);
+    nmo_object_id_t out_a = BLOCK_OUT(&f, same, 0), out_b = BLOCK_OUT(&f, later, 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    stop_delivery_t log = {.engine = f.engine};
+    nmo_engine_set_trace(f.engine, stop_on_delivery, &log);
+    ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, MSG_A, f.owner_id, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, MSG_B, f.owner_id, 0));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, log.received);
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, out_a));
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, out_b));
+    fixture_end(&f);
+}
+
+TEST(engine_messages, separate_outputs_wait_independently)
+{
+    for (int split = 0; split <= 1; split++) {
+        engine_fixture_t f;
+        begin(&f);
+        const nmo_engine_block_desc_t desc = {
+            .guid = NMO_GUID(0xeb506901, 0x984afccc), .name = "Wait Both", .function = wait_for_both,
+        };
+        nmo_object_id_t wait = fixture_block(&f, desc.guid, "Wait Both");
+        nmo_object_id_t a = fixture_block(&f, GUID_NOP, "A");
+        nmo_object_id_t b = fixture_block(&f, GUID_NOP, "B");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, wait, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, wait, 0), BLOCK_IN(&f, a, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, wait, 1), BLOCK_IN(&f, b, 0), 0);
+        fixture_commit_bare(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, split ? MSG_B : MSG_A, f.owner_id, 0));
+        if (split) {
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+            ASSERT_TRUE(nmo_engine_behavior_flags(f.engine, wait) & CKBEHAVIOR_WAITSFORMESSAGE);
+        }
+        ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, split ? MSG_A : MSG_B, f.owner_id, 0));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_FALSE(nmo_engine_behavior_flags(f.engine, wait) & CKBEHAVIOR_WAITSFORMESSAGE);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(1u, runs(&f, a));
+        ASSERT_EQ(1u, runs(&f, b));
+        fixture_end(&f);
+    }
 }
 
 TEST(engine_messages, wait_cannot_mark_a_behavior_waiting_on_an_unregistered_type)
@@ -1263,6 +1387,8 @@ REGISTER_TEST(engine_messages, wait_cannot_mark_a_behavior_waiting_on_an_unregis
 REGISTER_TEST(engine_messages, nested_groups_deliver_once_to_a_shared_deep_member);
 REGISTER_TEST(engine_messages, sent_message_ends_the_wait_in_the_next_frame);
 REGISTER_TEST(engine_messages, waiting_keeps_the_script_active_until_the_message_comes);
+REGISTER_TEST(engine_messages, resetting_a_waiting_script_rearms_its_message);
+REGISTER_TEST(engine_messages, ordinary_and_ticketed_waits_cancel_independently);
 REGISTER_TEST(engine_messages, broadcast_reaches_waiters_of_the_class);
 REGISTER_TEST(engine_messages, switch_on_message_sees_last_frame_messages);
 REGISTER_TEST(engine_messages, execute_script_waits_for_the_script_to_finish);
@@ -1273,5 +1399,7 @@ REGISTER_TEST(engine_messages, call_script_runs_the_script_now);
 REGISTER_TEST(engine_messages, activate_script_can_awake_an_inactive_owner);
 REGISTER_TEST(engine_messages, object_deactivated_in_the_frame_it_awakes_still_runs);
 REGISTER_TEST(engine_messages, object_delete_stops_the_object_for_good);
+REGISTER_TEST(engine_messages, separate_outputs_wait_independently);
+REGISTER_TEST(engine_messages, shutdown_stops_delivery_within_a_message_and_between_messages);
 REGISTER_TEST(engine_messages, send_message_to_group_reaches_the_members);
 TEST_MAIN_END()

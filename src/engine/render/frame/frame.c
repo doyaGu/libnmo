@@ -371,15 +371,15 @@ static nmo_status_t eng_render_entity(nmo_engine_t *engine, int32_t index, const
         }
     }
     eng_run_entity_callbacks(engine, id, ENG_ENTITY_PRE_RENDER, last, true);
-    if (eng_run_entity_callbacks(engine, id, ENG_ENTITY_RENDER, last, true) || !has_mesh) {
-        eng_run_entity_callbacks(engine, id, ENG_ENTITY_POST_RENDER, last, true);
-        return NMO_OK;
-    }
-    if (eng_render_entity_mesh(engine, id, mesh, &eng_entity_at(engine, index)->world, last) == NULL) {
+    if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
+    bool replaced = eng_run_entity_callbacks(engine, id, ENG_ENTITY_RENDER, last, true);
+    if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
+    if (!replaced && has_mesh &&
+        eng_render_entity_mesh(engine, id, mesh, &eng_entity_at(engine, index)->world, last) == NULL) {
         return NMO_ERR_NOMEM;
     }
     eng_run_entity_callbacks(engine, id, ENG_ENTITY_POST_RENDER, last, true);
-    return NMO_OK;
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
 /* The scene's traversal: an entity renders as it is reached, or joins the transparent objects;
@@ -766,6 +766,10 @@ static nmo_status_t eng_draw_scene(nmo_engine_t *engine, const nmo_engine_frame_
     }
     eng_managers_render(engine, ENG_RENDER_PRE, &args);
     eng_managers_render(engine, ENG_RENDER_BACKGROUND, &args);
+    if (engine->shutdown_requested) {
+        render->scene_view = outer_view;
+        return NMO_ERR_INVALID_STATE;
+    }
     /* Scene traversal sees a character even without a mesh of its own.
      * A plain Hide can leave its children traversable; hierarchy hide cannot. */
     for (size_t i = 0; i < eng_entity_count(engine); i++) {
@@ -789,8 +793,8 @@ static nmo_status_t eng_draw_scene(nmo_engine_t *engine, const nmo_engine_frame_
         return walk.status;
     }
     eng_managers_render(engine, ENG_RENDER_SCENE, &args);
-    nmo_status_t status = eng_render_transparents(engine, frame, pass, NMO_ARRAY_DATA(int32_t, &walk.last),
-                                                  walk.last.count);
+    nmo_status_t status = engine->shutdown_requested ? NMO_ERR_INVALID_STATE :
+        eng_render_transparents(engine, frame, pass, NMO_ARRAY_DATA(int32_t, &walk.last), walk.last.count);
     nmo_array_dispose(&walk.last);
     render->scene_view = outer_view;
     if (status != NMO_OK) {
@@ -806,7 +810,7 @@ static nmo_status_t eng_draw_scene(nmo_engine_t *engine, const nmo_engine_frame_
     }
     eng_managers_render(engine, ENG_RENDER_OVERLAY, &args); /* the post render callbacks */
     eng_managers_render(engine, ENG_RENDER_POST, &args);    /* the post sprite render callbacks */
-    return NMO_OK;
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
 nmo_engine_frame_t *eng_render_begin_pass(nmo_engine_t *engine, nmo_object_id_t texture, int32_t slot)
@@ -992,6 +996,7 @@ static nmo_status_t render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
     eng_prepare_cameras(engine);
     eng_render_args_t args = {out->view, (float)size.width, (float)size.height, 0, false};
     eng_managers_render(engine, ENG_RENDER_PREPARE, &args);
+    if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
     eng_frame_camera(engine, render->camera, out);
     out->background_color = render->background_color;
     out->background_texture = render->background_texture;
@@ -1022,6 +1027,7 @@ static nmo_status_t render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
     render->open_pass = -1;
     eng_managers_render(engine, ENG_RENDER_PASSES, &args);
     render->open_pass = -1;
+    if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
     memset(&render->stencil, 0, sizeof(render->stencil));
     size_t first = render->draws.count;
     nmo_status_t status = eng_draw_scene(engine, out, false);
@@ -1062,14 +1068,11 @@ static nmo_status_t render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
     }
     out->passes = render->passes.data;
     out->pass_count = (int32_t)render->passes.count;
-    /* The copies asked for until now, the frame's; the requests start again */
-    nmo_engine_buffer_copy_t *copy = NULL;
-    render->copies.count = 0;
-    for (size_t c = 0; c < render->copy_requests.count; c++) {
-        if (NMO_ARRAY_PUSH(&render->copies, engine->world_allocator, copy)) {
-            *copy = NMO_ARRAY_DATA(nmo_engine_buffer_copy_t, &render->copy_requests)[c];
-        }
-    }
+    /* Publish the whole batch without allocating. Reuse the previous frame's
+       buffer for requests so new submissions cannot change the borrowed frame. */
+    nmo_array_t previous = render->copies;
+    render->copies = render->copy_requests;
+    render->copy_requests = previous;
     render->copy_requests.count = 0;
     out->copies = render->copies.data;
     out->copy_count = (int32_t)render->copies.count;
@@ -1079,6 +1082,7 @@ static nmo_status_t render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
 nmo_status_t nmo_engine_render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
 {
     if (!engine || !out) return NMO_ERR_INVALID_ARGUMENT;
+    if (engine->shutdown_requested || engine->ending) return NMO_ERR_INVALID_STATE;
     eng_enter_callback_scope(engine);
     nmo_status_t status = render_frame(engine, out);
     eng_leave_callback_scope(engine);

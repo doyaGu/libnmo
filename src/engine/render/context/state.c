@@ -263,7 +263,7 @@ bool eng_run_entity_callbacks(nmo_engine_t *engine, nmo_object_id_t entity,
     eng_render_t *render = eng_render_state(engine);
     if (render == NULL) return false;
     bool found = false;
-    for (size_t i = 0; i < render->entity_callbacks.count; i++) {
+    for (size_t i = 0; i < render->entity_callbacks.count && !engine->shutdown_requested; i++) {
         eng_entity_callback_t callback = NMO_ARRAY_DATA(eng_entity_callback_t, &render->entity_callbacks)[i];
         if (callback.entity == entity && (callback.kind == kind || (int)kind < 0)) {
             found = true;
@@ -426,18 +426,17 @@ void eng_render_request_view(nmo_engine_t *engine, const eng_view_request_t *req
     }
 }
 
-void eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32_t face, const float src[4],
+bool eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32_t face, const float src[4],
                             const float dest[4])
 {
     eng_render_t *render = eng_render_state(engine);
-    if (render == NULL) return;
     nmo_engine_buffer_copy_t *copy = NULL;
-    if (NMO_ARRAY_PUSH(&render->copy_requests, engine->world_allocator, copy)) {
-        copy->texture = texture;
-        copy->face = face;
-        memcpy(copy->src, src, sizeof(copy->src));
-        memcpy(copy->dest, dest, sizeof(copy->dest));
-    }
+    if (!render || !NMO_ARRAY_PUSH(&render->copy_requests, engine->world_allocator, copy)) return false;
+    copy->texture = texture;
+    copy->face = face;
+    memcpy(copy->src, src, sizeof(copy->src));
+    memcpy(copy->dest, dest, sizeof(copy->dest));
+    return true;
 }
 
 static uint32_t *moveable_flags(nmo_engine_t *engine, nmo_object_id_t id)

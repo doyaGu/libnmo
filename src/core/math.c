@@ -11,7 +11,7 @@ void nmo_matrix_identity(nmo_matrix_t *m)
     m->m[0][0] = m->m[1][1] = m->m[2][2] = m->m[3][3] = 1.0f;
 }
 
-void nmo_matrix_inverse_affine(nmo_matrix_t *result, const nmo_matrix_t *a)
+bool nmo_matrix_try_inverse_affine(nmo_matrix_t *result, const nmo_matrix_t *a)
 {
     const float(*m)[4] = a->m;
     /* Vx3DInverseMatrix rounds the first triple product and saves the
@@ -31,8 +31,13 @@ void nmo_matrix_inverse_affine(nmo_matrix_t *result, const nmo_matrix_t *a)
         if (terms[i] < 0) negative += terms[i];
         else positive += terms[i];
     }
+    /* Check rank before relying on the compatibility rounding. Rounding just
+       one product can leave a nonzero residual even for identical rows. */
+    const double wide = first * m[0][0] + terms[1] + terms[2] + terms[3] + terms[4] + terms[5];
+    const double tolerance = (positive - negative) * 1.0e-15;
     const float determinant = (float)(positive + negative);
-    if (determinant == 0.0f || fabs(determinant / (positive - negative)) < 1.0e-15) return;
+    if (!isfinite(determinant) || determinant == 0.0f ||
+        fabs(wide) < tolerance || fabs(determinant) < tolerance) return false;
     const double reciprocal = 1.0 / determinant;
     nmo_matrix_t temp;
     nmo_matrix_identity(&temp);
@@ -51,6 +56,12 @@ void nmo_matrix_inverse_affine(nmo_matrix_t *result, const nmo_matrix_t *a)
         temp.m[3][column] = (float)-(column == 2 ? (z + y) + x : (y + x) + z);
     }
     *result = temp;
+    return true;
+}
+
+void nmo_matrix_inverse_affine(nmo_matrix_t *result, const nmo_matrix_t *a)
+{
+    (void)nmo_matrix_try_inverse_affine(result, a);
 }
 
 void nmo_vector_transform_point(nmo_vector_t *result, const nmo_matrix_t *m, const nmo_vector_t *v)

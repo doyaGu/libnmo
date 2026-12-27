@@ -1,4 +1,7 @@
 #include "engine_fixture.h"
+#include "fail_once_allocator.h"
+#include "engine/sdk/nmo_engine_bitmap.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "engine/sdk/nmo_engine_midi.h"
 #include "engine/sdk/nmo_engine_sound.h"
 #include "../../src/engine/engine_internal.h"
@@ -1308,6 +1311,55 @@ static nmo_object_id_t key_texture(engine_fixture_t *f)
 }
 
 /* CKBitmapData keeps black as the transparent color when the file saves none */
+static void fail_after_render(nmo_engine_t *engine, void *state, nmo_engine_render_stage_t stage,
+                              const nmo_engine_render_args_t *args)
+{
+    (void)engine;
+    (void)args;
+    fail_once_state_t *faults = *(fail_once_state_t **)state;
+    if (faults && stage == NMO_ENGINE_RENDER_POST) faults->fail_at = faults->calls + 1;
+}
+
+TEST(engine_media, buffer_copies_survive_allocation_pressure)
+{
+    fail_once_state_t faults = {0};
+    nmo_allocator_t allocator = fail_once_allocator(&faults);
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &allocator);
+    nmo_object_id_t texture = fixture_create(&f, NMO_CID_TEXTURE, "Target");
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    static const nmo_engine_manager_desc_t manager = {
+        .name = "Copy fault", .state_size = sizeof(fail_once_state_t *), .render = fail_after_render,
+    };
+    void *state = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &manager, NULL, &state));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_frame_t frame;
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    (void)nmo_engine_bitmap_file_name(f.engine, texture);
+    const float rect[] = {0, 0, 4, 4}, dest[] = {4, 4, 8, 8};
+    faults.fail_at = faults.calls + 1;
+    ASSERT_FALSE(nmo_engine_queue_bitmap_buffer_copy(f.engine, texture, rect, rect));
+    ASSERT_TRUE(nmo_engine_queue_bitmap_buffer_copy(f.engine, texture, rect, dest));
+    ASSERT_TRUE(nmo_engine_queue_bitmap_buffer_copy(f.engine, texture, dest, rect));
+
+    /* Publishing a complete batch needs no second allocation. */
+    *(fail_once_state_t **)state = &faults;
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_EQ(faults.calls + 1, faults.fail_at);
+    *(fail_once_state_t **)state = NULL;
+    faults.fail_at = 0;
+    ASSERT_EQ(2, frame.copy_count);
+    ASSERT_EQ(texture, frame.copies[0].texture);
+    ASSERT_EQ(0, memcmp(dest, frame.copies[0].dest, sizeof(dest)));
+    ASSERT_EQ(0, memcmp(rect, frame.copies[1].dest, sizeof(rect)));
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_EQ(0, frame.copy_count);
+    fixture_end(&f);
+}
+
 TEST(engine_media, transparent_texture_clears_black_without_a_saved_color)
 {
     write_key_bmp();
@@ -2928,6 +2980,7 @@ REGISTER_TEST(engine_media, particle_tiles_restore_after_reset_and_replay);
 REGISTER_TEST(engine_media, particle_checkpoint_replays_random_impacts_and_timed_trails);
 REGISTER_TEST(engine_media, movie_player_shows_the_movie_frames_over_its_duration);
 REGISTER_TEST(engine_media, movie_texture_shows_the_decoded_frame_of_its_slot);
+REGISTER_TEST(engine_media, buffer_copies_survive_allocation_pressure);
 REGISTER_TEST(engine_media, transparent_texture_clears_black_without_a_saved_color);
 REGISTER_TEST(engine_media, set_mip_mapping_gives_the_texture_its_mipmaps);
 REGISTER_TEST(engine_media, user_mipmaps_are_decoded_and_keyed);

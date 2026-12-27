@@ -45,10 +45,11 @@ void eng_matrix_multiply(eng_matrix_t *result, const eng_matrix_t *a, const eng_
     *result = temp;
 }
 
-/* Vx3DInverseMatrix: the inverse of an affine matrix; unchanged when it has none. */
-void eng_matrix_inverse(eng_matrix_t *result, const eng_matrix_t *a)
+bool eng_matrix_inverse(eng_matrix_t *result, const eng_matrix_t *a)
 {
-    nmo_matrix_inverse_affine(result, a);
+    if (nmo_matrix_try_inverse_affine(result, a)) return true;
+    eng_matrix_identity(result);
+    return false;
 }
 
 /* Vx3DMultiplyMatrixVector: a point through the matrix. */

@@ -311,7 +311,6 @@ nmo_status_t eng_register_wait(nmo_engine_t *engine, int32_t type, int32_t node,
     eng_node_t *n = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[node];
     eng_io_t *io = eng_node_io(engine, n, true, output_pos);
     int32_t output = io != NULL ? (int32_t)(io - NMO_ARRAY_DATA(eng_io_t, &engine->ios)) : -1;
-    eng_set_node_wait_msg(engine, node, true);
     for (size_t i = 0; i < engine->messages.waits.count; i++) {
         const eng_wait_t *w = &NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[i];
         if (!w->ticket && w->type == type && w->node == node && w->output == output) {
@@ -323,6 +322,7 @@ nmo_status_t eng_register_wait(nmo_engine_t *engine, int32_t type, int32_t node,
         return NMO_ERR_NOMEM;
     }
     *slot = (eng_wait_t){.type = type, .node = node, .output = output, .object = object};
+    eng_set_node_wait_msg(engine, node, true);
     return NMO_OK;
 }
 
@@ -331,6 +331,16 @@ static void eng_remove_wait(nmo_engine_t *engine, size_t index)
     memmove(&NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[index], &NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[index + 1u],
             (engine->messages.waits.count - index - 1u) * sizeof(eng_wait_t));
     engine->messages.waits.count--;
+}
+
+static void clear_wait_if_last(nmo_engine_t *engine, int32_t node)
+{
+    for (size_t i = 0; i < engine->messages.waits.count; i++) {
+        if (NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[i].node == node) {
+            return;
+        }
+    }
+    eng_set_node_wait_msg(engine, node, false);
 }
 
 void eng_unregister_wait(nmo_engine_t *engine, int32_t type, int32_t node, int output_pos)
@@ -355,43 +365,33 @@ void eng_unregister_wait(nmo_engine_t *engine, int32_t type, int32_t node, int o
             i++;
         }
     }
-    if (!removed) {
-        return;
-    }
-    for (size_t i = 0; i < engine->messages.waits.count; i++) {
-        if (NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[i].node == node) {
-            return;
-        }
-    }
-    eng_set_node_wait_msg(engine, node, false);
+    if (removed) clear_wait_if_last(engine, node);
 }
 
-static void clear_ticketed_waits(nmo_engine_t *engine, int32_t node, uint64_t ticket)
+static void clear_waits(nmo_engine_t *engine, int32_t node, uint64_t ticket, bool tickets_only)
 {
-    bool removed = false, has_other = false;
+    bool removed = false;
     for (size_t i = 0; i < engine->messages.waits.count;) {
         const eng_wait_t *w = &NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[i];
-        if (w->node == node && w->ticket && (!ticket || w->ticket == ticket)) {
+        if (w->node == node && (!tickets_only || w->ticket) && (!ticket || w->ticket == ticket)) {
             eng_remove_wait(engine, i);
             removed = true;
         } else {
-            has_other |= w->node == node;
             ++i;
         }
     }
-    if (removed && !has_other)
-        eng_set_node_wait_msg(engine, node, false);
+    if (removed) clear_wait_if_last(engine, node);
 }
 
-void eng_clear_ticketed_waits(nmo_engine_t *engine, int32_t node)
+void eng_clear_node_waits(nmo_engine_t *engine, int32_t node)
 {
-    clear_ticketed_waits(engine, node, 0);
+    clear_waits(engine, node, 0, false);
 }
 
 void nmo_engine_block_cancel_message(nmo_engine_block_t *block, uint64_t ticket)
 {
     if (ticket)
-        clear_ticketed_waits(block->engine, block->node, ticket);
+        clear_waits(block->engine, block->node, ticket, true);
 }
 
 nmo_status_t nmo_engine_block_arm_message(nmo_engine_block_t *block, int32_t type,
@@ -435,16 +435,13 @@ uint64_t nmo_engine_block_take_message(nmo_engine_block_t *block)
         return 0;
     uint64_t ticket = NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[chosen].ticket;
     eng_remove_wait(engine, chosen);
-    for (size_t i = 0; i < engine->messages.waits.count; ++i)
-        if (NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[i].node == block->node)
-            return ticket;
-    eng_set_node_wait_msg(engine, block->node, false);
+    clear_wait_if_last(engine, block->node);
     return ticket;
 }
 
 void nmo_engine_block_clear_messages(nmo_engine_block_t *block)
 {
-    eng_clear_ticketed_waits(block->engine, block->node);
+    clear_waits(block->engine, block->node, 0, true);
 }
 
 static void release_pending(nmo_engine_t *engine)
@@ -648,7 +645,7 @@ void eng_dispatch_messages(nmo_engine_t *engine)
     /* Last frame's messages are gone (RemoveAllLastFrameMessage) */
     release_received(engine);
 
-    for (size_t m = 0; m < engine->messages.sent.count; m++) {
+    for (size_t m = 0; m < engine->messages.sent.count && !engine->shutdown_requested; m++) {
         uint32_t slot = NMO_ARRAY_DATA(uint32_t, &engine->messages.sent)[m];
         nmo_engine_message_t *payload = eng_message_at(&engine->messages, slot);
         eng_message_t message = payload->header;
@@ -667,7 +664,7 @@ void eng_dispatch_messages(nmo_engine_t *engine)
             eng_deliver_to(engine, payload);
         }
 
-        for (size_t i = 0; i < engine->messages.waits.count;) {
+        for (size_t i = 0; i < engine->messages.waits.count && !engine->shutdown_requested;) {
             eng_wait_t wait = NMO_ARRAY_DATA(eng_wait_t, &engine->messages.waits)[i];
             if (wait.ready || wait.type != message.type || wait.object == 0 ||
                 (wait.ticket && !eng_object_class(engine, wait.object)) ||
@@ -689,8 +686,8 @@ void eng_dispatch_messages(nmo_engine_t *engine)
             if (wait.output >= 0 && eng_node_wait_msg(engine, wait.node)) {
                 eng_set_io_active(engine, wait.output, true);
             }
-            eng_set_node_wait_msg(engine, wait.node, false);
             eng_remove_wait(engine, i);
+            clear_wait_if_last(engine, wait.node);
             eng_emit(engine, NMO_ENGINE_EVENT_MESSAGE_RECEIVED, wait.node, wait.object,
                      message.type);
         }

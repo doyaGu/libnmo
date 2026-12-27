@@ -122,6 +122,7 @@ struct nmo_engine {
 
     bool started;
     bool playing;
+    bool pausing;
     bool reset_pending;
     bool resetting;
     bool saving;
@@ -173,6 +174,8 @@ struct nmo_engine {
     nmo_array_t /* eng_frame_call_t */ stage_end_frame;
     nmo_array_t /* eng_frame_call_t */ ck_pre_process_order;
     nmo_array_t /* eng_frame_call_t */ ck_post_process_order;
+    /* Borrowed from step_frame only while stepping, NULL at checkpoint boundaries. */
+    nmo_array_t *frame_calls;
     /* The object kinds the modules added, in order; fixed once the engine starts */
     nmo_array_t /* const eng_object_kind_t * */ object_kinds;
     uint64_t *object_kind_bits; /* cached per-class kind bitsets (kernel/object/object_kind.c) */

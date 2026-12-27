@@ -337,7 +337,7 @@ static void info_box(nmo_engine_t *engine, nmo_engine_block_t *b, const nmo_engi
         valid = eng_entity_hierarchical_box(engine, index, &min, &max);
         if (valid && local) {
             eng_matrix_t inverse;
-            eng_matrix_inverse(&inverse, world);
+            if (!eng_matrix_inverse(&inverse, world)) return;
             box_transform(&min, &max, &inverse);
         }
     } else {

@@ -272,7 +272,7 @@ nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
                 eng_entity_link(engine, index, parent);
                 eng_entity_t *entity = eng_entity_at(engine, index);
                 eng_matrix_t inverse = eng_entity_at(engine, parent)->world;
-                eng_matrix_inverse(&inverse, &eng_entity_at(engine, parent)->world);
+                nmo_matrix_inverse_affine(&inverse, &eng_entity_at(engine, parent)->world);
                 eng_matrix_multiply(&entity->local, &inverse, &entity->world);
             }
         }
@@ -323,7 +323,7 @@ eng_matrix_t eng_entity_inverse(nmo_engine_t *engine, int32_t index)
 {
     const eng_matrix_t *world = &eng_entity_at(engine, index)->world;
     eng_matrix_t inverse = *world;
-    eng_matrix_inverse(&inverse, world);
+    nmo_matrix_inverse_affine(&inverse, world);
     return inverse;
 }
 

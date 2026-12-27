@@ -171,7 +171,11 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     if (engine->has_level_scene) {
         engine->scene_transition.previous = scene->id;
         engine->scene_transition.next = scene->id;
-        eng_managers_lifecycle(engine, ENG_MANAGER_PRE_LAUNCH_SCENE);
+        scene_status = eng_managers_lifecycle(engine, ENG_MANAGER_PRE_LAUNCH_SCENE);
+        if (scene_status != NMO_OK) {
+            eng_leave_callback_scope(engine);
+            return scene_status;
+        }
         eng_scene_apply_environment(engine, scene);
     }
     for (size_t i = 0; i < engine->listed.count; i++) {
@@ -252,7 +256,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
    that has an owner hears of the scene */
 static void eng_warn_new_scene(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->nodes.count; i++) {
+    for (size_t i = 0; i < engine->nodes.count && !engine->shutdown_requested; i++) {
         if (NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i].uses_function && NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[i].owner != 0) {
             eng_block_callback(engine, (int32_t)i, NMO_ENGINE_MSG_NEWSCENE);
         }
@@ -384,7 +388,8 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
     int32_t reset_mode = engine->scene_launch_reset;
     engine->scene_transition.previous = eng_current_scene_id(engine);
     engine->scene_transition.next = scene->id;
-    eng_managers_lifecycle(engine, ENG_MANAGER_PRE_LAUNCH_SCENE);
+    status = eng_managers_lifecycle(engine, ENG_MANAGER_PRE_LAUNCH_SCENE);
+    if (status != NMO_OK) return status;
     scene = eng_scene_by_id(engine, engine->scene_transition.next);
     if (scene == NULL) return NMO_OK;
     bool switching = scene != eng_current_scene(engine);
@@ -433,6 +438,7 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
         }
         if (reset) {
             eng_restore_ic(engine, id);
+            if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
             /* READSTATE can change the descriptor list. */
             desc = eng_find_scene_member(eng_current_scene(engine), id);
             if (desc == NULL) continue;
@@ -463,8 +469,8 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
     }
     eng_sort_listed(engine);
     eng_warn_new_scene(engine);
-    eng_managers_lifecycle(engine, ENG_MANAGER_POST_LAUNCH_SCENE);
-    return NMO_OK;
+    if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
+    return eng_managers_lifecycle(engine, ENG_MANAGER_POST_LAUNCH_SCENE);
 }
 
 nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t script_id,
@@ -821,14 +827,16 @@ bool nmo_engine_exit_requested(const nmo_engine_t *engine)
 static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_ms)
 {
     if (!engine->started || engine->ending || engine->shutdown_requested || engine->resetting ||
-        engine->stepping || engine->saving || engine->owner_change_depth != 0) {
+        engine->stepping || engine->saving || engine->callback_depth || engine->owner_change_depth != 0) {
         return NMO_ERR_INVALID_STATE;
     }
+    if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
     if (!engine->playing) return NMO_OK;
-    if (engine->failed) {
-        return NMO_ERR_VALIDATION_FAILED;
-    }
+    nmo_array_t calls = {0};
+    nmo_status_t status = eng_prepare_frame_calls(engine, &calls);
+    if (status != NMO_OK) return status;
     engine->stepping = true;
+    engine->frame_calls = &calls;
     eng_entities_sync(engine);
     engine->delta = delta_ms;
     engine->raw_delta = raw_ms;
@@ -836,12 +844,17 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
     engine->profile.last = engine->profile.frame;
     engine->profile.last.frame_time = raw_ms;
     memset(&engine->profile.frame, 0, sizeof(engine->profile.frame));
-    eng_managers_begin_frame(engine); /* input, sound and MIDI */
-    eng_clear_console(engine);
-    eng_entities_save_last_frame(engine); /* CKRenderManager::PreProcess */
-    eng_managers_pre_process(engine);
-    eng_managers_after_pre_process(engine); /* MidiManager::PreProcess */
-    nmo_status_t status = engine->scene_launch ? eng_launch_pending_scene(engine) : NMO_OK;
+    status = eng_managers_begin_frame(engine); /* input, sound and MIDI */
+    if (status == NMO_OK) {
+        eng_clear_console(engine);
+        eng_entities_save_last_frame(engine); /* CKRenderManager::PreProcess */
+        status = eng_managers_pre_process(engine);
+    }
+    /* A failed begin/pre schedule snapshot ran no Time Manager. Do not
+       publish a frame end or advance the frame number on a retry. */
+    if (status == NMO_ERR_NOMEM) goto finish_step;
+    if (status == NMO_OK) status = eng_managers_after_pre_process(engine);
+    if (status == NMO_OK && engine->scene_launch) status = eng_launch_pending_scene(engine);
     if (status == NMO_OK && !engine->shutdown_requested) {
         eng_emit(engine, NMO_ENGINE_EVENT_FRAME_BEGIN, -1, 0, 0);
         engine->dynamic.defer = true;
@@ -852,13 +865,11 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
     }
     if (status == NMO_OK && !engine->shutdown_requested) {
         eng_dispatch_messages(engine); /* CKMessageManager::PostProcess */
-        eng_managers_post_process(engine); /* the packs' managers' PostProcess */
+        status = eng_managers_post_process(engine);
     }
-    if (status == NMO_OK && !engine->shutdown_requested) {
-        eng_managers_after_post_process(engine); /* DX7SoundManager, then MidiManager::PostProcess */
-        status = eng_delete_dynamic_objects(engine); /* CKObjectManager::PostProcess */
-        if (status == NMO_OK && !engine->failed) eng_managers_end_frame(engine);
-    }
+    if (status == NMO_OK) status = eng_managers_after_post_process(engine);
+    if (status == NMO_OK) status = eng_delete_dynamic_objects(engine);
+    if (status == NMO_OK && !engine->failed) status = eng_managers_end_frame(engine);
     if (engine->failed) {
         status = NMO_ERR_VALIDATION_FAILED;
     }
@@ -870,9 +881,12 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
         engine->vm_host->verification_size = 0;
         if (status == NMO_OK && !engine->shutdown_requested) status = eng_vm_capture(engine);
     }
+finish_step:
 #ifdef NMO_COW_ENABLED
     if (ENG_UNLIKELY(engine->param_borrow_count)) eng_param_release_borrows(engine);
 #endif
+    engine->frame_calls = NULL;
+    if (calls.data) nmo_array_dispose(&calls);
     engine->stepping = false;
     eng_engine_finish_shutdown(engine);
     return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : status;

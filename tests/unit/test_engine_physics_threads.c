@@ -11,7 +11,7 @@ typedef struct physics_thread_test {
     nmo_engine_t *engine;
     unsigned opened, closed, steps;
     nmo_status_t replacement, release, step, pause;
-    bool rejected_during_step;
+    bool rejected_at_frame_begin, rejected_during_step;
     bool changed_delta;
     float simulated_delta;
 } physics_thread_test_t;
@@ -63,6 +63,14 @@ static void close_world(void *user)
     ((physics_thread_test_t *)user)->closed++;
 }
 
+static void set_delta_in_frame(const nmo_engine_event_t *event, void *user)
+{
+    physics_thread_test_t *test = user;
+    if (event->kind == NMO_ENGINE_EVENT_FRAME_BEGIN) {
+        test->rejected_at_frame_begin = !nmo_engine_set_physics_delta(test->engine, test, 40.0f);
+    }
+}
+
 static void simulate(void *user, nmo_engine_t *engine, float seconds)
 {
     physics_thread_test_t *test = user;
@@ -89,8 +97,10 @@ TEST(engine_physics_threads, only_the_owner_thread_can_replace_a_provider)
     ASSERT_FALSE(nmo_engine_set_physics_delta(f.engine, &test, 0.0f));
     ASSERT_TRUE(foreign_thread_rejected(&test));
     ASSERT_TRUE(nmo_engine_is_playing(f.engine));
+    nmo_engine_set_trace(f.engine, set_delta_in_frame, &test);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1u, test.steps);
+    ASSERT_TRUE(test.rejected_at_frame_begin);
     ASSERT_TRUE(test.simulated_delta > 0.01399f && test.simulated_delta < 0.01401f);
     ASSERT_TRUE(test.rejected_during_step);
 

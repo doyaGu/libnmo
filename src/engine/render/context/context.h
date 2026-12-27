@@ -170,7 +170,7 @@ void eng_render_set_view_rect(nmo_engine_t *engine, const nmo_rect_t *rect);
    render callback); none asked while views are being made */
 void eng_render_request_view(nmo_engine_t *engine, const eng_view_request_t *request);
 /* CKTexture::CopyContext into `face`: the next frame's buffer copies get it */
-void eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32_t face, const float src[4],
+bool eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32_t face, const float src[4],
                             const float dest[4]);
 
 /* CK3dEntity::AddPreRenderCallBack of Environment Mapping, once per block and entity */

@@ -152,8 +152,11 @@ nmo_status_t nmo_engine_pause(nmo_engine_t *engine)
         engine->ending || engine->shutdown_requested) {
         return NMO_ERR_INVALID_STATE;
     }
-    if (engine->playing) {
+    if (engine->playing && !engine->pausing) {
+        /* Pause hooks still observe the playing state during notification. */
+        engine->pausing = true;
         eng_managers_lifecycle(engine, ENG_MANAGER_PAUSE);
+        engine->pausing = false;
         engine->playing = false;
     }
     return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;

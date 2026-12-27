@@ -33,6 +33,8 @@ bool eng_curvepoint_set_properties(nmo_engine_t *engine, nmo_object_id_t point, 
 const eng_curve_points_t *eng_curve_points(nmo_engine_t *engine, nmo_object_id_t curve);
 bool eng_curve_clone_points(nmo_allocator_t *storage, eng_curve_points_t *out, const eng_curve_points_t *points);
 bool eng_curve_set_points(nmo_engine_t *engine, nmo_object_id_t curve, const eng_curve_points_t *points);
+bool eng_curve_set_linear_points(nmo_engine_t *engine, nmo_object_id_t curve,
+                                 const eng_curve_points_t *points, const nmo_vector_t *positions);
 bool eng_curve_remove_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_object_id_t point);
 /* CKCurve::InsertControlPoint inserts before a present precursor, or appends. */
 bool eng_curve_insert_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_object_id_t precursor, nmo_object_id_t point);

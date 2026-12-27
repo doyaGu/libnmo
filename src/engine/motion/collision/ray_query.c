@@ -192,7 +192,7 @@ nmo_status_t nmo_engine_box_raycast(nmo_engine_t *engine, nmo_vector_t origin, n
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out = (nmo_engine_ray_point_t){0};
-    float nearest = 100000.0f;
+    float nearest = depth * depth;
     int32_t found = -1;
     eng_vector_t found_point = {0, 0, 0}, found_normal = {0, 0, 0};
     for (int32_t i = 0; i < nmo_engine_group_count(engine, group); i++) {
@@ -203,7 +203,7 @@ nmo_status_t nmo_engine_box_raycast(nmo_engine_t *engine, nmo_vector_t origin, n
             continue;
         }
         eng_matrix_t inverse;
-        eng_matrix_inverse(&inverse, &eng_entity_at(engine, entity)->world);
+        if (!eng_matrix_inverse(&inverse, &eng_entity_at(engine, entity)->world)) continue;
         eng_vector_t local_origin, local_direction, point, normal;
         eng_vector_transform(&local_origin, &inverse, &origin);
         eng_vector_rotate(&local_direction, &inverse, &direction);
@@ -226,7 +226,7 @@ nmo_status_t nmo_engine_box_raycast(nmo_engine_t *engine, nmo_vector_t origin, n
             found_normal = normal;
         }
     }
-    if (found >= 0 && nearest < depth * depth) {
+    if (found >= 0) {
         *out = (nmo_engine_ray_point_t){
             .object = eng_entity_at(engine, found)->id,
             .point = found_point, .normal = found_normal, .distance = sqrtf(nearest),

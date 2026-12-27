@@ -6,6 +6,7 @@
  */
 
 #include "engine_fixture.h"
+#include "engine/sdk/nmo_engine_collision.h"
 #include "../../src/engine/engine_internal.h"
 
 #include "core/nmo_array.h"
@@ -803,6 +804,59 @@ static nmo_object_id_t local_of(engine_fixture_t *f, nmo_object_id_t behavior, s
                : 0;
 }
 
+TEST(engine_logics, box_raycast_skips_singular_transforms_in_either_order)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t flat = cube_at(&f, "Flat", 5, 0);
+    nmo_object_id_t skew = cube_at(&f, "Dependent axes", 5, 10);
+    nmo_object_id_t front = cube_at(&f, "Front", 100, 0);
+    nmo_object_id_t back = cube_at(&f, "Back", -100, 0);
+    nmo_3dentity_state_t *entity = fixture_state(&f, flat);
+    ASSERT_NOT_NULL(entity);
+    entity->world_matrix[0] = 0;
+    entity = fixture_state(&f, skew);
+    ASSERT_NOT_NULL(entity);
+    entity->world_matrix[0] = entity->world_matrix[4] = 1.1f;
+    entity->world_matrix[1] = entity->world_matrix[5] = 1.2f;
+    nmo_object_id_t groups[] = {
+        make_group(&f, "Front first", (nmo_object_id_t[]){front, flat, skew, back}, 4),
+        make_group(&f, "Back first", (nmo_object_id_t[]){back, skew, flat, front}, 4),
+    };
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int i = 0; i < 2; i++) {
+        nmo_engine_ray_point_t hit;
+        ASSERT_EQ(NMO_OK, nmo_engine_box_raycast(f.engine, (nmo_vector_t){0},
+                      (nmo_vector_t){1, 0, 0}, 200, groups[i], f.owner_id, &hit));
+        ASSERT_EQ(front, hit.object);
+        ASSERT_FLOAT_EQ(99.5f, hit.distance, 0);
+    }
+    fixture_end(&f);
+}
+
+TEST(engine_logics, box_raycast_uses_the_requested_depth)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t far_cube = cube_at(&f, "Far", 400, 0);
+    nmo_object_id_t group = make_group(&f, "Boxes", &far_cube, 1);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_ray_point_t hit;
+    const nmo_vector_t origin = {0}, direction = {1, 0, 0};
+    ASSERT_EQ(NMO_OK, nmo_engine_box_raycast(f.engine, origin, direction, 399.5f, group, 0, &hit));
+    ASSERT_EQ(0u, hit.object);
+    ASSERT_EQ(NMO_OK, nmo_engine_box_raycast(f.engine, origin, direction, 500, group, 0, &hit));
+    ASSERT_EQ(far_cube, hit.object);
+    ASSERT_FLOAT_EQ(399.5f, hit.distance, 0);
+    fixture_end(&f);
+}
+
 TEST(engine_logics, proximity_and_modify_component)
 {
     engine_fixture_t f;
@@ -982,6 +1036,8 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_logics, received_message_resolves_live_objects_and_keeps_its_type_id);
     REGISTER_TEST(engine_logics, group_blocks_add_remove_combine_and_clear);
     REGISTER_TEST(engine_logics, rendezvous_and_critical_sections_hold_objects_back);
+    REGISTER_TEST(engine_logics, box_raycast_skips_singular_transforms_in_either_order);
+    REGISTER_TEST(engine_logics, box_raycast_uses_the_requested_depth);
     REGISTER_TEST(engine_logics, proximity_and_modify_component);
     REGISTER_TEST(engine_logics, ray_boxes_obstacles_and_the_view_frustum);
 TEST_MAIN_END()

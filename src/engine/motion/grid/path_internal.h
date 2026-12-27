@@ -158,7 +158,6 @@ struct path_problem {
     sub_path_t *hyp_start_to_end;
     float hyp_start_to_end_cost;
     gp_path_t path;
-    int32_t follow_path_id;
     int32_t successor_index[12];
     const int32_t *square;
     int32_t square_count;
@@ -424,8 +423,8 @@ bool eng_gp_unregister_problem(gp_t *gp, nmo_object_id_t target, bool give_to_fo
 int eng_gp_st_finish(gp_t *gp, path_problem_t *p, int32_t context);
 int eng_gp_st_get_start_end(gp_t *gp, path_problem_t *p, int32_t context);
 void eng_gp_manage_path_finding(gp_t *gp);
-void eng_gp_path_to_array(nmo_engine_t *engine, const gp_path_t *path, nmo_object_id_t array);
-void eng_gp_path_to_curve(nmo_engine_t *engine, const gp_path_t *path, nmo_object_id_t curve);
+bool eng_gp_export_path(nmo_engine_t *engine, const gp_path_t *path,
+                        nmo_engine_grid_path_form_t form, nmo_object_id_t *result);
 follow_problem_t *eng_gp_follow_of(gp_t *gp, int32_t path_id);
 bool eng_gp_register_follow(gp_t *gp, nmo_engine_t *engine, int32_t node, nmo_object_id_t target, int32_t path_id, const nmo_engine_grid_follow_settings_t *s, nmo_engine_grid_follow_event_fn on_event, int32_t attribute);
 bool eng_gp_unregister_follow(gp_t *gp, nmo_engine_t *engine, int32_t path_id);

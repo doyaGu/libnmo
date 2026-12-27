@@ -1,4 +1,6 @@
 #include "engine_fixture.h"
+#include "engine/sdk/nmo_engine_physics_blocks.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "../fixtures/physics_provider_legacy.h"
 #include "../fixtures/physics_provider_plugin.h"
 #include "../../src/platform/platform.h"
@@ -314,7 +316,147 @@ TEST(engine_physics_provider, loads_the_pre_core_impulse_binary_layout)
     nmo_platform_library_close(library);
 }
 
+typedef struct body_step_probe {
+    nmo_engine_t *engine;
+    nmo_status_t step, elapsed;
+    unsigned *ended;
+    unsigned ended_in_release;
+} body_step_probe_t;
+
+static nmo_status_t step_during_create(void *user, const nmo_engine_physics_object_t *desc,
+                                       void **handle)
+{
+    (void)desc;
+    body_step_probe_t *probe = user;
+    probe->step = nmo_engine_step(probe->engine, 16);
+    probe->elapsed = nmo_engine_step_elapsed(probe->engine, 16);
+    *handle = probe;
+    return NMO_OK;
+}
+
+static void step_during_release(void *user, void *handle)
+{
+    (void)handle;
+    body_step_probe_t *probe = user;
+    probe->step = nmo_engine_step(probe->engine, 16);
+    probe->elapsed = nmo_engine_step_elapsed(probe->engine, 16);
+    nmo_engine_destroy(probe->engine);
+    probe->ended_in_release = *probe->ended;
+}
+
+static void record_provider_end(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    ++*(unsigned *)state;
+}
+
+TEST(engine_physics_provider, body_changes_exclude_reentrant_steps)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    fixture_commit(&f, NULL);
+    body_step_probe_t probe = {.engine = f.engine};
+    static const nmo_engine_manager_desc_t observer = {
+        .name = "Body release", .end = record_provider_end, .state_size = sizeof(unsigned),
+    };
+    void *state = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &observer, NULL, &state));
+    probe.ended = state;
+    nmo_engine_physics_provider_t provider = {
+        .user_data = &probe, .create_object = step_during_create, .destroy_object = step_during_release,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider(f.engine, &provider, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_set_key(f.engine, 30, true);
+    const nmo_engine_physics_object_t body = {.entity = f.owner_id};
+    const nmo_engine_physics_shapes_t shapes = {0};
+    ASSERT_EQ(NMO_ENGINE_BR_OK, nmo_engine_physics_create_body(f.engine, body, &shapes));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.step);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.elapsed);
+    ASSERT_EQ(0u, nmo_engine_frame(f.engine));
+    ASSERT_FLOAT_EQ(0, nmo_engine_time(f.engine), 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1, nmo_engine_key_buffer_count(f.engine));
+    probe.step = probe.elapsed = NMO_OK;
+    nmo_engine_physics_remove_body(f.engine, f.owner_id);
+    ASSERT_EQ(0u, probe.ended_in_release);
+    ASSERT_EQ(1u, *probe.ended);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.step);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.elapsed);
+    ASSERT_EQ(1u, nmo_engine_frame(f.engine));
+    ASSERT_FLOAT_EQ(16, nmo_engine_time(f.engine), 0);
+    fixture_end(&f);
+}
+
+#ifdef NMO_HAS_CHECKPOINTS
+typedef struct body_probe {
+    nmo_engine_t *engine;
+    nmo_status_t capture;
+    void *released;
+    bool reject;
+} body_probe_t;
+
+static nmo_status_t capture_during_create(void *user, const nmo_engine_physics_object_t *desc,
+                                         void **handle)
+{
+    (void)desc;
+    body_probe_t *probe = user;
+    nmo_engine_checkpoint_t *image = NULL;
+    probe->capture = nmo_engine_checkpoint_capture(probe->engine, 0, &image);
+    if (image) nmo_engine_checkpoint_destroy(image);
+    *handle = probe;
+    return probe->reject ? NMO_ERR_INVALID_ARGUMENT : NMO_OK;
+}
+
+static void record_body_release(void *user, void *handle)
+{
+    ((body_probe_t *)user)->released = handle;
+}
+
+TEST(engine_physics_provider, checkpoint_requires_a_fully_installed_body)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    body_probe_t probe = {.engine = f.engine, .reject = true};
+    nmo_engine_physics_provider_t provider = {
+        .user_data = &probe, .create_object = capture_during_create,
+        .destroy_object = record_body_release,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_checkpoint_provider(
+                          f.engine, &provider, NULL, NULL, fixture_checkpoint_ops()));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    const nmo_engine_physics_object_t body = {.entity = f.owner_id};
+    const nmo_engine_physics_shapes_t shapes = {0};
+    ASSERT_TRUE(nmo_engine_physics_create_body(f.engine, body, &shapes) != NMO_ENGINE_BR_OK);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.capture);
+    ASSERT_TRUE(probe.released == &probe);
+    ASSERT_EQ(0, nmo_engine_physics_object_count(f.engine));
+    ASSERT_TRUE(nmo_engine_at_checkpoint_boundary(f.engine));
+
+    probe = (body_probe_t){.engine = f.engine};
+    ASSERT_EQ(NMO_ENGINE_BR_OK, nmo_engine_physics_create_body(f.engine, body, &shapes));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.capture);
+    nmo_engine_checkpoint_t *image = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &image));
+    nmo_engine_physics_remove_body(f.engine, f.owner_id);
+    ASSERT_TRUE(probe.released == &probe);
+    probe.released = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, image));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    nmo_engine_physics_remove_body(f.engine, f.owner_id);
+    ASSERT_TRUE(probe.released == &probe);
+    nmo_engine_checkpoint_destroy(image);
+    fixture_end(&f);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_physics_provider, body_changes_exclude_reentrant_steps);
+#ifdef NMO_HAS_CHECKPOINTS
+REGISTER_TEST(engine_physics_provider, checkpoint_requires_a_fully_installed_body);
+#endif
 REGISTER_TEST(engine_physics_provider, releases_module_resources_before_replacement_or_shutdown);
 REGISTER_TEST(engine_physics_provider, module_publishes_after_the_contact_clock_and_defers_shutdown);
 REGISTER_TEST(engine_physics_provider, self_impulse_fallback_preserves_the_lever_arm_for_an_explicit_center);

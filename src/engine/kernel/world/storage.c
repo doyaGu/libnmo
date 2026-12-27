@@ -668,6 +668,8 @@ nmo_status_t nmo_world_storage_reserve(nmo_world_t *world, nmo_object_id_t count
     return NMO_OK;
 }
 
+static void reclaim_segment(const nmo_world_t *world, ws_storage_t *st, ws_segment_t *segment);
+
 /* Add object `id` named `name`, which the world copies, or with `borrowed` keeps: a name of a
    loaded document, which outlives the row */
 nmo_status_t eng_ws_add_row(nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t class_id,
@@ -705,6 +707,11 @@ nmo_status_t eng_ws_add_row(nmo_world_t *world, nmo_object_id_t id, nmo_class_id
     }
     uint32_t segment_at = eng_ws_segment_index_for(world, st, table, window, loaded, &made_segment);
     ws_segment_t *segment = segment_at != UINT32_MAX ? st->segments[segment_at] : NULL;
+    /* Only adding to this segment can invalidate borrows of surviving rows.
+       Compaction leaves room for this insertion even if shrinking fails. */
+    if (segment != NULL && segment->held_count < segment->capacity) {
+        reclaim_segment(world, st, segment);
+    }
     if (segment == NULL || !reserve_rows(world, segment, segment->count + 1u)) {
         if (made_segment) drop_segment(world, st, segment_at);
         if (made_table) drop_table(world, st, table);
@@ -765,15 +772,13 @@ static void compact_segment(ws_storage_t *st, ws_segment_t *segment)
 
 static void reclaim_segment(const nmo_world_t *world, ws_storage_t *st, ws_segment_t *segment)
 {
-    while (segment->count > 0 && slot_held(st, segment->ids[segment->count - 1u]) == NULL) {
-        segment->count--;
-    }
     if (segment->loaded) return;
-    if (segment->count >= 16u && segment->held_count * 2u <= segment->count) {
+    if (segment->count >= 16u && segment->held_count <= segment->count / 2u) {
         compact_segment(st, segment);
     }
+    if (segment->capacity < 32u || segment->count > segment->capacity / 4u) return;
     uint32_t target = 16u;
-    uint32_t want = segment->count <= UINT32_MAX / 2u ? segment->count * 2u : UINT32_MAX;
+    uint32_t want = segment->count * 2u;
     while (target < want && target <= UINT32_MAX / 2u) target *= 2u;
     if (target <= segment->capacity / 2u) {
         (void)eng_ws_resize_rows(world, segment, target);
@@ -828,7 +833,10 @@ nmo_status_t eng_world_unregister(nmo_world_t *world, nmo_object_id_t id, bool r
         ws_free(world, st->index.pages[page]);
         st->index.pages[page] = NULL;
     }
-    reclaim_segment(world, st, segment);
+    while (segment->count > 0 && slot_held(st, segment->ids[segment->count - 1u]) == NULL) {
+        segment->count--;
+    }
+    if (segment->count == 0) reclaim_segment(world, st, segment);
     return NMO_OK;
 }
 

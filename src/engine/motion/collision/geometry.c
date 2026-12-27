@@ -477,7 +477,7 @@ bool eng_collision_local_hierarchical_box(nmo_engine_t *engine, int32_t root, en
 {
     bool any = eng_entity_local_box(engine, root, min, max);
     eng_matrix_t inverse;
-    eng_matrix_inverse(&inverse, &eng_entity_at(engine, root)->world);
+    if (!eng_matrix_inverse(&inverse, &eng_entity_at(engine, root)->world)) return any;
     add_child_boxes(engine, root, &inverse, &any, min, max);
     return any;
 }
@@ -572,16 +572,12 @@ bool eng_collision_box_face_intersection(nmo_engine_t *engine, int32_t first, bo
         hierarchy = true;
     }
     if (local) {
-        eng_matrix_inverse(&inverse, &eng_entity_at(engine, first)->world);
-        if (hierarchy) {
-            eng_collision_local_hierarchical_box(engine, first, &min, &max);
-        } else {
-            eng_entity_local_box(engine, first, &min, &max);
-        }
-    } else if (hierarchy) {
-        eng_entity_hierarchical_box(engine, first, &min, &max);
-    } else {
-        eng_entity_world_box(engine, first, &min, &max);
+        if (!eng_matrix_inverse(&inverse, &eng_entity_at(engine, first)->world)) return false;
+        if (!(hierarchy ? eng_collision_local_hierarchical_box(engine, first, &min, &max)
+                        : eng_entity_local_box(engine, first, &min, &max))) return false;
+    } else if (!(hierarchy ? eng_entity_hierarchical_box(engine, first, &min, &max)
+                           : eng_entity_world_box(engine, first, &min, &max))) {
+        return false;
     }
     eng_vector_t pts[8];
     for (int k = 0; k < 8; k++) {
@@ -666,8 +662,8 @@ bool eng_collision_face_face_intersection(nmo_engine_t *engine, int32_t first, i
         return false;
     }
     eng_matrix_t inv1, inv2, m21, m12;
-    eng_matrix_inverse(&inv1, &eng_entity_at(engine, first)->world);
-    eng_matrix_inverse(&inv2, &eng_entity_at(engine, second)->world);
+    if (!eng_matrix_inverse(&inv1, &eng_entity_at(engine, first)->world) ||
+        !eng_matrix_inverse(&inv2, &eng_entity_at(engine, second)->world)) return false;
     eng_matrix_multiply(&m21, &inv1, &eng_entity_at(engine, second)->world);
     eng_matrix_multiply(&m12, &inv2, &eng_entity_at(engine, first)->world);
     eng_vector_t lmin1, lmax1, lmin2, lmax2, imin1, imax1, imin2, imax2;

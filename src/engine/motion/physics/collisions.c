@@ -716,11 +716,15 @@ void eng_physics_retire_physical_object(nmo_engine_t *engine, eng_physics_t *phy
     if (physics->resetting) return;
     int32_t index = eng_physics_object_index(engine, entity);
     if (index < 0 || NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index].retiring) return;
+    /* Direct SDK removals can run between frames. Keep the engine alive
+       through provider callbacks and the release of their backing storage. */
+    eng_enter_callback_scope(engine);
     NMO_ARRAY_DATA(eng_physics_object_t, &physics->objects)[index].retiring = true;
     physics->releases_pending = true;
     retire_physical_bindings(engine, physics, entity);
     clear_buoyancy_installations(engine, entity);
     finish_resource_releases(engine, physics);
+    eng_leave_callback_scope(engine);
 }
 
 /* OnCKPostReset closes the world. The Reset blocks additionally clear the
@@ -1020,16 +1024,9 @@ void nmo_engine_physics_remove_body(nmo_engine_t *engine, nmo_object_id_t entity
     eng_physics_retire_physical_object(engine, eng_physics_of(engine), entity);
 }
 
-int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_object_t desc,
-    const nmo_engine_physics_shapes_t *shapes)
+static int install_body(nmo_engine_t *engine, nmo_engine_physics_object_t desc,
+                        const nmo_engine_physics_shapes_t *shapes)
 {
-    if (engine == NULL || shapes == NULL || shapes->convex_count < 0 ||
-        shapes->ball_count < 0 || shapes->concave_count < 0 ||
-        (shapes->convex_count > 0 && shapes->convex == NULL) ||
-        (shapes->ball_count > 0 && shapes->balls == NULL) ||
-        (shapes->concave_count > 0 && shapes->concave == NULL)) {
-        return NMO_ENGINE_BR_GENERICERROR;
-    }
     eng_physics_t *physics = eng_physics_of(engine);
     const nmo_engine_physics_provider_t *provider = eng_physics_provider_of(engine);
     /* The block checked liveness before reading its inputs. Keep using the
@@ -1196,6 +1193,31 @@ int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_obje
 #endif
     if (cached.value) NMO_ARRAY_DATA(eng_blob_h, &physics->surfaces)[physics->surfaces.count++] = cached;
     return NMO_ENGINE_BR_OK;
+}
+
+int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_object_t desc,
+    const nmo_engine_physics_shapes_t *shapes)
+{
+    if (engine == NULL || shapes == NULL || shapes->convex_count < 0 ||
+        shapes->ball_count < 0 || shapes->concave_count < 0 ||
+        (shapes->convex_count > 0 && shapes->convex == NULL) ||
+        (shapes->ball_count > 0 && shapes->balls == NULL) ||
+        (shapes->concave_count > 0 && shapes->concave == NULL)) {
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
+    eng_physics_t *physics = eng_physics_of(engine);
+    /* The provider writes into the new row. Until installation or rollback is
+       complete it must not be relocated, released or captured in a snapshot. */
+    if (physics->provider_callbacks || physics->releasing || physics->resetting) {
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
+    eng_enter_callback_scope(engine);
+    physics->provider_callbacks++;
+    int result = install_body(engine, desc, shapes);
+    physics->provider_callbacks--;
+    (void)finish_physics_mutations(engine, physics);
+    eng_leave_callback_scope(engine);
+    return result;
 }
 
 /* Physicalize's explicit center is an unscaled object-space offset. The

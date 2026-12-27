@@ -1101,6 +1101,10 @@ TEST(engine, strict_unknown_stops_flow_and_other_scripts_without_a_trace)
     ASSERT_EQ(1u, nmo_engine_frame(f.engine));
     ASSERT_TRUE(nmo_engine_time(f.engine) == 16.0);
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step_elapsed(f.engine, 16.0f));
+    ASSERT_TRUE(nmo_engine_time(f.engine) == 16.0);
     ASSERT_EQ(1u, nmo_engine_frame(f.engine));
     ASSERT_EQ(1u, runs(&f, unknown));
     ASSERT_TRUE(nmo_engine_failure(f.engine, &failure));

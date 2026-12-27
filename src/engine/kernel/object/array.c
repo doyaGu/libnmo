@@ -678,6 +678,79 @@ nmo_status_t nmo_engine_array_insert_row(nmo_engine_t *engine, nmo_object_id_t a
     return NMO_OK;
 }
 
+/* Reserve retirement storage before changing any rows. On failure only the
+   appended rows are discarded. On success only the surplus rows are. */
+static void truncate_rows(nmo_engine_t *engine, eng_array_t *array, size_t count)
+{
+    while (array->row_count > count) {
+        size_t row = --array->row_count;
+        for (uint32_t c = 0; c < array->column_count; ++c)
+            eng_cell_retire(engine, &array->columns[c], eng_array_cell(array, row, c));
+    }
+}
+
+bool eng_array_replace_vectors(nmo_engine_t *engine, nmo_object_id_t id,
+                               const nmo_vector_t *values, size_t count)
+{
+    if (!nmo_guid_equals(nmo_engine_array_column_parameter_type(engine, id, 0), CKPGUID_VECTOR) ||
+        count > INT32_MAX) return false;
+    eng_array_t *array = eng_find_array(engine, id);
+    size_t original = array->row_count, common = count < original ? count : original;
+    bool sorted = array->sorted;
+    if (count < original) {
+        if (!eng_reserve_array_retirements(engine, array, -1, -1)) return false;
+    } else if (count > original && engine->dynamic.defer) {
+        size_t added = count - original;
+        if (added > SIZE_MAX / array->column_count ||
+            !eng_reserve_parameter_retirements(engine, added * array->column_count)) return false;
+    }
+
+    /* Keep cell parameter IDs, connections and unrelated columns. Finish
+       allocating new rows before writing through any existing parameter. */
+    nmo_vector_t *saved = common ? nmo_alloc_zeroed_array(engine->host_allocator, common, sizeof(*saved), 0) : NULL;
+    if (common && !saved) return false;
+    size_t written = 0;
+    while (array->row_count < count) {
+        if (nmo_engine_array_insert_row(engine, id, -1, NULL) != NMO_OK) goto failed;
+    }
+    for (size_t i = 0; i < common; ++i) {
+        eng_cell_t view = eng_cell_view(engine, eng_array_cell(array, i, 0));
+        if (!view.data || view.size != sizeof(*values) || !nmo_guid_equals(view.param_type, CKPGUID_VECTOR))
+            goto failed;
+        memcpy(&saved[i], view.data, sizeof(*saved));
+    }
+    for (size_t i = 0; i < count; ++i) {
+        eng_cell_t *cell = eng_array_cell(array, i, 0);
+        if (cell->parameter) {
+            eng_param_t *param = eng_live_value_parameter(engine, cell->parameter);
+            if (!param || !eng_param_bytes_mut(engine, param)) goto failed;
+            /* Publication can fail after updating the parameter itself. */
+            written = i + 1;
+            if (eng_param_write(engine, param, &values[i], sizeof(*values)) != NMO_OK) goto failed;
+        } else {
+            memcpy(cell->data, &values[i], sizeof(*values));
+            written = i + 1;
+        }
+    }
+    truncate_rows(engine, array, count);
+    array->sorted = false;
+    nmo_free(engine->host_allocator, saved);
+    return true;
+
+failed:
+    /* Written vectors have fixed size and their pages are already writable. */
+    for (size_t i = 0; i < written && i < common; ++i) {
+        eng_cell_t *cell = eng_array_cell(array, i, 0);
+        void *dst = cell->parameter ? eng_param_bytes_mut(engine, eng_live_value_parameter(engine, cell->parameter))
+                                    : cell->data;
+        memcpy(dst, &saved[i], sizeof(*saved));
+    }
+    truncate_rows(engine, array, original);
+    array->sorted = sorted;
+    nmo_free(engine->host_allocator, saved);
+    return false;
+}
+
 /* OpCompare: `cmp` is the sign of a compared with b. */
 
 /* A parameter cell as a plain parameter of the column's type (owning a copy of the cell's bytes) */

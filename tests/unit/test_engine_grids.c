@@ -1,4 +1,6 @@
 #include "engine_fixture.h"
+#include "engine/sdk/nmo_engine_curve.h"
+#include "engine/sdk/nmo_engine_grid_path.h"
 
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_behavior_schemas.h"
@@ -530,6 +532,115 @@ static int call_path_solver(nmo_engine_block_t *block, bool start)
     return eng_block_call(block->engine, block->node, NMO_ARRAY_DATA(eng_node_t, &block->engine->nodes)[block->node].fn);
 }
 
+static nmo_object_id_t begin_open_grid(engine_fixture_t *f, const nmo_allocator_t *allocator)
+{
+    fixture_begin_document_with_allocator(f, allocator);
+    nmo_object_id_t grid = grid_at(f, "Grid", 5, 5, 0, 0, 0);
+    const int32_t floor[25] = {0};
+    if (!grid || !layer_of(f, grid, "Floor", floor, 25)) return 0;
+    nmo_object_id_t walker = entity_at(f, NMO_CID_3DENTITY, "Walker", 0.5f, 1, 0.5f);
+    f->script_id = fixture_add_script(f, "Script", &f->script_in);
+    fixture_begin_edit(f);
+    return walker;
+}
+
+TEST(engine_grids, solver_starts_a_new_route_after_an_export_error)
+{
+    engine_fixture_t f;
+    nmo_object_id_t walker = begin_open_grid(&f, NULL);
+    ASSERT_TRUE(walker != 0);
+    nmo_object_id_t solver = solver_of(&f, walker, 3.5f, 0.5f, f.script_in);
+    nmo_object_id_t goal = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, BLOCK_PIN(&f, solver, 1), &goal));
+    fixture_commit(&f, NULL);
+    int32_t form = NMO_ENGINE_GRID_PATH_ARRAY;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local_param(&f, solver, 0), &form, sizeof(form)));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_TRUE(nmo_engine_grid_path_build(f.engine, (int32_t[]){2}, 1));
+    nmo_engine_block_t block = {f.engine, eng_map_get(&f.engine->node_map, solver)};
+    ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, call_path_solver(&block, true));
+    ASSERT_EQ(NMO_OK, eng_managers_pre_process(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_output_value(&block, 0, &walker, sizeof(walker)));
+    ASSERT_EQ(NMO_ENGINE_BR_GENERICERROR, call_path_solver(&block, false));
+    ASSERT_TRUE(nmo_engine_block_is_output_active(&block, 1));
+
+    const float next[3] = {0.5f, 1, 3.5f};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, goal, next, sizeof(next)));
+    uint32_t array = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_output_value(&block, 0, &array, sizeof(array)));
+    ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, call_path_solver(&block, true));
+    ASSERT_EQ(NMO_OK, eng_managers_pre_process(f.engine));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, call_path_solver(&block, false));
+    array = (uint32_t)output_int(&f, solver, 0);
+    nmo_engine_cell_t cell;
+    int32_t last = nmo_engine_array_row_count(f.engine, array) - 1;
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, last, 0, &cell));
+    float point[3];
+    ASSERT_EQ(sizeof(point), cell.size);
+    memcpy(point, cell.data, sizeof(point));
+    ASSERT_FLOAT_EQ(next[0], point[0], 0);
+    ASSERT_FLOAT_EQ(next[2], point[2], 0);
+
+    /* A missing output pin must not turn a failed publication into Found. */
+    ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, call_path_solver(&block, true));
+    ASSERT_EQ(NMO_OK, eng_managers_pre_process(f.engine));
+    nmo_engine_block_remove_parameter(&block, NMO_ENGINE_PARAMETER_OUTPUT, 1);
+    ASSERT_EQ(NMO_ENGINE_BR_GENERICERROR, call_path_solver(&block, false));
+    ASSERT_FALSE(nmo_engine_block_is_output_active(&block, 0));
+    ASSERT_TRUE(nmo_engine_block_is_output_active(&block, 1));
+    ASSERT_EQ(NMO_ENGINE_GRID_PATH_NONE, nmo_engine_grid_path_status(f.engine, walker));
+    fixture_end(&f);
+}
+
+TEST(engine_grids, solver_reports_failure_when_cost_cannot_reach_its_destination)
+{
+    path_test_heap_t heap = {.base = nmo_allocator_default()};
+    nmo_allocator_t allocator = nmo_allocator_custom(path_test_alloc, path_test_free, &heap);
+    engine_fixture_t f;
+    nmo_object_id_t walker = begin_open_grid(&f, &allocator);
+    ASSERT_TRUE(walker != 0);
+    nmo_object_id_t solver = solver_of(&f, walker, 3.5f, 0.5f, f.script_in);
+    nmo_object_id_t cost = BLOCK_POUT(&f, solver, 1), last = cost;
+    /* A long forwarding chain makes publication itself allocate. */
+    for (unsigned i = 0; i < 20; ++i) {
+        nmo_object_id_t output = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id,
+                  NMO_SCRIPT_EDIT_PARAM_OUT, CKPGUID_FLOAT, "Forward", &output));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, last, output));
+        last = output;
+    }
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_TRUE(nmo_engine_grid_path_build(f.engine, (int32_t[]){2}, 1));
+    nmo_engine_block_t block = {f.engine, eng_map_get(&f.engine->node_map, solver)};
+    bool failed_during_publication = false;
+    for (heap.fail_at = 0;; ++heap.fail_at) {
+        float source = -1, destination = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_block_set_output_value(&block, 1, &source, sizeof(source)));
+        ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, call_path_solver(&block, true));
+        ASSERT_EQ(NMO_OK, eng_managers_pre_process(f.engine));
+        heap.attempts = 0;
+        heap.armed = true;
+        int rc = call_path_solver(&block, false);
+        heap.armed = false;
+        read_value(&f, cost, &source, sizeof(source));
+        read_value(&f, last, &destination, sizeof(destination));
+        if (rc == NMO_ENGINE_BR_OK) {
+            ASSERT_TRUE(source > 0);
+            ASSERT_FLOAT_EQ(source, destination, 0);
+            break;
+        }
+        ASSERT_TRUE(heap.attempts > heap.fail_at);
+        ASSERT_EQ(NMO_ENGINE_BR_GENERICERROR, rc);
+        ASSERT_FALSE(nmo_engine_block_is_output_active(&block, 0));
+        ASSERT_TRUE(nmo_engine_block_is_output_active(&block, 1));
+        if (source > 0 && destination < 0) failed_during_publication = true;
+    }
+    ASSERT_TRUE(failed_during_publication);
+    fixture_end(&f);
+    ASSERT_EQ(0u, heap.live);
+}
+
 static void add_door_layer(engine_fixture_t *f, nmo_object_id_t grid, const char *name, const int32_t *cells, size_t count)
 {
     nmo_object_id_t door = layer_of(f, grid, name, cells, count);
@@ -639,6 +750,172 @@ static void fail_each_registration_allocation(size_t existing)
         exercise_path_registration(existing, fail_at, NULL, false);
     }
     exercise_path_registration(existing, attempts - 1u, NULL, true);
+}
+
+static void check_straight_path(engine_fixture_t *f, nmo_engine_grid_path_form_t form,
+                                uint32_t id, int32_t count, float x, float z)
+{
+    if (form == NMO_ENGINE_GRID_PATH_CURVE) {
+        float length;
+        ASSERT_EQ(NMO_OK, nmo_engine_curve_length(f->engine, id, &length));
+        ASSERT_FLOAT_EQ((float)(count - 1), length, 0.001f);
+    } else {
+        ASSERT_EQ(count, nmo_engine_array_row_count(f->engine, id));
+    }
+    for (int32_t i = 0; i < count; ++i) {
+        float point[3], t = (float)i / (float)(count - 1);
+        if (form == NMO_ENGINE_GRID_PATH_CURVE) {
+            ASSERT_TRUE(nmo_engine_curve_position(f->engine, id, t, point));
+        } else {
+            nmo_engine_cell_t cell;
+            ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f->engine, id, i, 0, &cell));
+            ASSERT_EQ(sizeof(point), cell.size);
+            memcpy(point, cell.data, sizeof(point));
+        }
+        ASSERT_FLOAT_EQ(0.5f + t * (x - 0.5f), point[0], 0.001f);
+        ASSERT_FLOAT_EQ(0.5f + t * (z - 0.5f), point[2], 0.001f);
+    }
+}
+
+static void exercise_reused_path(nmo_engine_grid_path_form_t form)
+{
+    path_test_heap_t heap = {.base = nmo_allocator_default()};
+    nmo_allocator_t allocator = nmo_allocator_custom(path_test_alloc, path_test_free, &heap);
+    engine_fixture_t f;
+    nmo_object_id_t walker = begin_open_grid(&f, &allocator);
+    ASSERT_TRUE(walker != 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_TRUE(nmo_engine_grid_path_build(f.engine, (int32_t[]){2}, 1));
+    nmo_engine_grid_path_request_t request = {
+        .goal = {3.5f, 1, 0.5f}, .obstacle_layer = 2, .heuristic = 1,
+        .heuristic_weight = 2, .slowing_factor = 1, .use_linkers = true,
+    };
+    ASSERT_TRUE(nmo_engine_grid_path_start(f.engine, walker, &request));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20));
+    uint32_t id = 0;
+    float cost;
+    ASSERT_TRUE(nmo_engine_grid_path_take(f.engine, walker, form, &id, &cost));
+    const uint32_t original = id;
+    check_straight_path(&f, form, id, 4, 3.5f, 0.5f);
+
+    request.goal.x = 0.5f;
+    request.goal.z = 4.5f;
+    ASSERT_TRUE(nmo_engine_grid_path_start(f.engine, walker, &request));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20));
+    /* Fail successively later allocations, including those after the common prefix. */
+    for (heap.fail_at = 0;; ++heap.fail_at) {
+        heap.attempts = 0;
+        heap.armed = true;
+        cost = -1;
+        bool taken = nmo_engine_grid_path_take(f.engine, walker, form, &id, &cost);
+        heap.armed = false;
+        ASSERT_EQ(original, id);
+        if (taken) break;
+        ASSERT_TRUE(heap.attempts > heap.fail_at);
+        ASSERT_FLOAT_EQ(-1, cost, 0);
+        ASSERT_EQ(NMO_ENGINE_GRID_PATH_FOUND, nmo_engine_grid_path_status(f.engine, walker));
+        check_straight_path(&f, form, id, 4, 3.5f, 0.5f);
+    }
+    check_straight_path(&f, form, id, 5, 0.5f, 4.5f);
+    fixture_end(&f);
+    ASSERT_EQ(0u, heap.live);
+}
+
+TEST(engine_grids, failed_curve_reuse_preserves_control_points)
+{
+    exercise_reused_path(NMO_ENGINE_GRID_PATH_CURVE);
+}
+
+TEST(engine_grids, failed_array_reuse_preserves_rows)
+{
+    exercise_reused_path(NMO_ENGINE_GRID_PATH_ARRAY);
+}
+
+TEST(engine_grids, shorter_routes_replace_the_whole_array)
+{
+    engine_fixture_t f;
+    nmo_object_id_t walker = begin_open_grid(&f, NULL);
+    ASSERT_TRUE(walker != 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_TRUE(nmo_engine_grid_path_build(f.engine, (int32_t[]){2}, 1));
+    uint32_t id = 0, original = 0;
+    for (int i = 0; i < 3; ++i) {
+        int32_t count = i == 1 ? 2 : 4;
+        nmo_engine_grid_path_request_t request = {
+            .goal = {(float)count - 0.5f, 1, 0.5f}, .obstacle_layer = 2, .heuristic = 1,
+            .heuristic_weight = 2, .slowing_factor = 1, .use_linkers = true,
+        };
+        ASSERT_TRUE(nmo_engine_grid_path_start(f.engine, walker, &request));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20));
+        float cost;
+        ASSERT_TRUE(nmo_engine_grid_path_take(f.engine, walker, NMO_ENGINE_GRID_PATH_ARRAY, &id, &cost));
+        if (!i) original = id;
+        ASSERT_EQ(original, id);
+        check_straight_path(&f, NMO_ENGINE_GRID_PATH_ARRAY, id, count, request.goal.x, request.goal.z);
+    }
+    fixture_end(&f);
+}
+
+TEST(engine_grids, a_failed_path_export_can_be_retried)
+{
+    path_test_heap_t heap = {.base = nmo_allocator_default()};
+    nmo_allocator_t allocator = nmo_allocator_custom(path_test_alloc, path_test_free, &heap);
+    engine_fixture_t f;
+    nmo_object_id_t walker = begin_open_grid(&f, &allocator);
+    ASSERT_TRUE(walker != 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_TRUE(nmo_engine_grid_path_build(f.engine, (int32_t[]){2}, 1));
+    const nmo_engine_grid_path_request_t request = {
+        .goal = {3.5f, 1, 0.5f}, .obstacle_layer = 2, .heuristic = 1,
+        .heuristic_weight = 2, .slowing_factor = 1, .use_linkers = true,
+    };
+    const nmo_engine_grid_path_form_t forms[] = {
+        NMO_ENGINE_GRID_PATH_CURVE, NMO_ENGINE_GRID_PATH_ARRAY, NMO_ENGINE_GRID_PATH_FOLLOW_ID,
+    };
+    for (size_t i = 0; i < 3; i++) {
+        ASSERT_TRUE(nmo_engine_grid_path_start(f.engine, walker, &request));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20));
+        ASSERT_EQ(NMO_ENGINE_GRID_PATH_FOUND, nmo_engine_grid_path_status(f.engine, walker));
+        uint32_t value = walker;
+        float cost = -1;
+        if (forms[i] != NMO_ENGINE_GRID_PATH_FOLLOW_ID) {
+            ASSERT_FALSE(nmo_engine_grid_path_take(f.engine, walker, forms[i], &value, &cost));
+            ASSERT_EQ(walker, value);
+            ASSERT_EQ(NMO_ENGINE_GRID_PATH_FOUND, nmo_engine_grid_path_status(f.engine, walker));
+        }
+        if (i == 0) {
+            nmo_world_iter_t it;
+            nmo_world_query_begin(nmo_engine_world(f.engine),
+                                  &(nmo_world_query_desc_t){.class_id = NMO_CID_CURVEPOINT}, &it);
+            ASSERT_FALSE(nmo_world_query_next(&it));
+        }
+        value = 0;
+        heap.armed = true;
+        heap.attempts = heap.fail_at = 0;
+        bool taken = nmo_engine_grid_path_take(f.engine, walker, forms[i], &value, &cost);
+        heap.armed = false;
+        ASSERT_FALSE(taken);
+        ASSERT_EQ(0u, value);
+        ASSERT_FLOAT_EQ(-1.0f, cost, 0);
+        ASSERT_EQ(NMO_ENGINE_GRID_PATH_FOUND, nmo_engine_grid_path_status(f.engine, walker));
+        ASSERT_TRUE(nmo_engine_grid_path_take(f.engine, walker, forms[i], &value, &cost));
+        ASSERT_TRUE(cost > 0);
+        ASSERT_EQ(NMO_ENGINE_GRID_PATH_NONE, nmo_engine_grid_path_status(f.engine, walker));
+        if (forms[i] == NMO_ENGINE_GRID_PATH_CURVE) {
+            float length;
+            ASSERT_EQ(NMO_OK, nmo_engine_curve_length(f.engine, value, &length));
+            ASSERT_FLOAT_EQ(3.0f, length, 0.001f);
+        } else if (forms[i] == NMO_ENGINE_GRID_PATH_ARRAY) {
+            ASSERT_EQ(4, nmo_engine_array_row_count(f.engine, value));
+        } else {
+            ASSERT_EQ(0u, value);
+        }
+    }
+    fixture_end(&f);
+    ASSERT_EQ(0u, heap.live);
 }
 
 TEST(engine_grids, first_path_registration_recovers_from_allocation_failure)
@@ -963,7 +1240,13 @@ REGISTER_TEST(engine_grids, layer_slider_keeps_the_entity_off_walls);
 REGISTER_TEST(engine_grids, layer_slider_reads_the_layer_again_after_correcting_position);
 REGISTER_TEST(engine_grids, switch_on_layer_and_entity_fill);
 REGISTER_TEST(engine_grids, path_solver_goes_round_the_wall);
+REGISTER_TEST(engine_grids, solver_starts_a_new_route_after_an_export_error);
+REGISTER_TEST(engine_grids, solver_reports_failure_when_cost_cannot_reach_its_destination);
+REGISTER_TEST(engine_grids, failed_curve_reuse_preserves_control_points);
+REGISTER_TEST(engine_grids, failed_array_reuse_preserves_rows);
+REGISTER_TEST(engine_grids, shorter_routes_replace_the_whole_array);
 REGISTER_TEST(engine_grids, follower_steers_along_the_path_to_its_end);
+REGISTER_TEST(engine_grids, a_failed_path_export_can_be_retried);
 REGISTER_TEST(engine_grids, first_path_registration_recovers_from_allocation_failure);
 REGISTER_TEST(engine_grids, path_context_growth_preserves_active_searches_on_allocation_failure);
 REGISTER_TEST(engine_grids, indoor_graph_construction_retries_after_each_allocation_failure);

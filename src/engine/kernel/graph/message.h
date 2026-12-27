@@ -88,7 +88,7 @@ const eng_received_t *eng_last_frame_message(const nmo_engine_t *engine, nmo_obj
 nmo_status_t eng_register_wait(nmo_engine_t *engine, int32_t type, int32_t node, int output_pos,
                                nmo_object_id_t object);
 void eng_unregister_wait(nmo_engine_t *engine, int32_t type, int32_t node, int output_pos);
-void eng_clear_ticketed_waits(nmo_engine_t *engine, int32_t node);
+void eng_clear_node_waits(nmo_engine_t *engine, int32_t node);
 /* CKMessageManager::PostProcess: deliver this frame's messages. */
 void eng_dispatch_messages(nmo_engine_t *engine);
 /* CKMessageManager::OnCKReset: no waits and no messages. */

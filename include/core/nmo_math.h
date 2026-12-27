@@ -105,6 +105,8 @@ typedef struct nmo_rect {
 
 /** Set an identity matrix. */
 NMO_API void nmo_matrix_identity(nmo_matrix_t *matrix);
+/** Return false for a singular matrix, leaving the destination unchanged. */
+NMO_API bool nmo_matrix_try_inverse_affine(nmo_matrix_t *result, const nmo_matrix_t *matrix);
 /** Invert an affine matrix. A singular matrix leaves the result unchanged. */
 NMO_API void nmo_matrix_inverse_affine(nmo_matrix_t *result, const nmo_matrix_t *matrix);
 /** Extract the rotation quaternion, normalizing the axes unless they are unit scaled. */

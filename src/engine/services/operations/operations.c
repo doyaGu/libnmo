@@ -663,7 +663,7 @@ static nmo_status_t op_get_euler_angles(nmo_engine_t *engine, eng_param_t *src1,
     eng_matrix_t m = eng_entity_at(engine, entity)->world;
     if (ref >= 0) {
         eng_matrix_t inverse = eng_entity_at(engine, ref)->world;
-        eng_matrix_inverse(&inverse, &eng_entity_at(engine, ref)->world);
+        nmo_matrix_inverse_affine(&inverse, &eng_entity_at(engine, ref)->world);
         eng_matrix_multiply(&m, &inverse, &m);
     }
     eng_vector_t angles;

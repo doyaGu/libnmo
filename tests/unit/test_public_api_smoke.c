@@ -668,16 +668,24 @@ TEST(public_api_smoke, affine_math_distinguishes_points_from_directions)
     nmo_vector_transform_direction(&direction, &matrix, &vector);
     ASSERT_FLOAT_EQ(14.0f, point.x, 0);
     ASSERT_FLOAT_EQ(4.0f, direction.x, 0);
-    nmo_matrix_inverse_affine(&inverse, &matrix);
+    ASSERT_TRUE(nmo_matrix_try_inverse_affine(&inverse, &matrix));
     nmo_vector_transform_point(&point, &inverse, &point);
     ASSERT_FLOAT_EQ(vector.x, point.x, 0);
     ASSERT_FLOAT_EQ(vector.y, point.y, 0);
     ASSERT_FLOAT_EQ(vector.z, point.z, 0);
 
     nmo_matrix_t singular = {0};
+    ASSERT_FALSE(nmo_matrix_try_inverse_affine(&inverse, &singular));
     nmo_matrix_inverse_affine(&inverse, &singular);
     ASSERT_FLOAT_EQ(0.5f, inverse.m[0][0], 0);
     ASSERT_FLOAT_EQ(-5.0f, inverse.m[3][0], 0);
+
+    nmo_matrix_identity(&singular);
+    singular.m[0][0] = singular.m[1][0] = 1.1f;
+    singular.m[0][1] = singular.m[1][1] = 1.2f;
+    nmo_matrix_t before = singular;
+    ASSERT_FALSE(nmo_matrix_try_inverse_affine(&singular, &singular));
+    ASSERT_EQ(0, memcmp(&before, &singular, sizeof(before)));
 }
 
 TEST(public_api_smoke, color_conversion_keeps_native_rounding_modes_distinct)

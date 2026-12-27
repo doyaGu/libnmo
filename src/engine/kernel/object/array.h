@@ -62,6 +62,9 @@ nmo_status_t eng_register_array_components(nmo_engine_t *engine);
 void eng_free_arrays(nmo_engine_t *engine);
 eng_array_t *eng_find_array(const nmo_engine_t *engine, nmo_object_id_t id);
 nmo_status_t eng_add_array(nmo_engine_t *engine, nmo_object_id_t id);
+/* Replace the first vector column and resize its rows as a single operation. */
+bool eng_array_replace_vectors(nmo_engine_t *engine, nmo_object_id_t id,
+                               const nmo_vector_t *values, size_t count);
 /* Row input BBs write their slots directly without invalidating the sort mark. */
 nmo_status_t eng_array_store_cell(nmo_engine_t *engine, nmo_object_id_t array, int32_t row,
                                   int32_t column, const nmo_engine_cell_t *value,

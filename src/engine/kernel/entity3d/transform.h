@@ -88,7 +88,8 @@ void eng_matrix_identity(eng_matrix_t *m);
 void eng_matrix_multiply(eng_matrix_t *result, const eng_matrix_t *a, const eng_matrix_t *b);
 /* Vx3DMultiplyMatrix4, including the projection column; b is applied first. */
 void eng_matrix_multiply4(eng_matrix_t *result, const eng_matrix_t *a, const eng_matrix_t *b);
-void eng_matrix_inverse(eng_matrix_t *result, const eng_matrix_t *a);
+/* On singular inputs write identity and report that no inverse exists. */
+bool eng_matrix_inverse(eng_matrix_t *result, const eng_matrix_t *a);
 /* Recover missing animation channels. Principal axes use polar/spectral
  * decomposition; otherwise use CK's normalized-row decomposition. Outputs
  * may be NULL and are left unchanged if no finite decomposition is found. */

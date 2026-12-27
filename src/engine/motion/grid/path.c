@@ -718,7 +718,6 @@ static path_problem_t *problem_new(gp_t *gp, int32_t context)
     problem->state = NMO_ENGINE_GRID_PATH_SEARCHING;
     problem->obstacle_layer = -1;
     problem->hyp_start_to_end_cost = FLT_MAX;
-    problem->follow_path_id = -1;
     problem->open_linkers.context = context;
     problem->open_linkers.linkers = true;
     problem->open_grid.context = context;
@@ -917,30 +916,27 @@ bool eng_gp_unregister_problem(gp_t *gp, nmo_object_id_t target, bool give_to_fo
         return false;
     }
     int32_t context = *found;
-    eng_gp_index_remove(gp->target_contexts.data, &gp->target_contexts.count, (int32_t)target);
     path_problem_t *p = NMO_ARRAY_DATA(path_problem_t *, &gp->problems)[context];
     if (give_to_follower) {
+        /* Reserve both destinations before transferring ownership of any sub-path. */
+        if (gp->follow_path_id == INT32_MAX) return false;
         gp_path_t *path = eng_storage_calloc(gp->storage, 1, sizeof(*path));
-        if (path != NULL) {
-            eng_gp_path_copy_and_erase(path, &p->path);
-            path->obstacle_layer = p->obstacle_layer;
-            path->obstacle_threshold = p->obstacle_threshold;
-            for (size_t i = 0; i < path->subs.count; ++i) {
-                NMO_ARRAY_DATA(sub_path_t *, &path->subs)[i]->path_fid = p->follow_path_id;
-            }
-            bool known = false;
-            for (size_t i = 0; i < gp->paths.count && !known; i++) {
-                known = NMO_ARRAY_DATA(path_entry_t, &gp->paths)[i].id == p->follow_path_id;
-            }
-            path_entry_t *entry = NULL;
-            if (!known && NMO_ARRAY_PUSH(&gp->paths, gp->storage, entry)) {
-                entry->id = p->follow_path_id;
-                entry->path = path;
-            } else {
-                eng_gp_path_free(path);
-            }
+        if (!path) return false;
+        path_entry_t *entry = NULL;
+        if (!NMO_ARRAY_PUSH(&gp->paths, gp->storage, entry)) {
+            eng_storage_free(gp->storage, path);
+            return false;
+        }
+        entry->id = gp->follow_path_id++;
+        entry->path = path;
+        eng_gp_path_copy_and_erase(path, &p->path);
+        path->obstacle_layer = p->obstacle_layer;
+        path->obstacle_threshold = p->obstacle_threshold;
+        for (size_t i = 0; i < path->subs.count; ++i) {
+            NMO_ARRAY_DATA(sub_path_t *, &path->subs)[i]->path_fid = entry->id;
         }
     }
+    eng_gp_index_remove(gp->target_contexts.data, &gp->target_contexts.count, (int32_t)target);
     problem_reset(p);
     for (size_t i = 0; i < gp->linkers.count; i++) {
         NMO_ARRAY_DATA(gp_linker_t *, &gp->linkers)[i]->ctx[context].dynamic_link = NULL;
@@ -1050,46 +1046,19 @@ bool nmo_engine_grid_path_take(nmo_engine_t *engine, nmo_object_id_t target, nmo
     if (problem == NULL || problem->state != NMO_ENGINE_GRID_PATH_FOUND || value == NULL || cost == NULL) {
         return false;
     }
-    switch (form) {
-    case NMO_ENGINE_GRID_PATH_FOLLOW_ID:
-        problem->follow_path_id = gp->follow_path_id;
-        *value = (uint32_t)gp->follow_path_id++;
-        break;
-    case NMO_ENGINE_GRID_PATH_ARRAY: {
-        nmo_object_id_t array = *value;
-        if (array == 0 || eng_find_array(engine, array) == NULL) {
-            array = eng_create_object(engine, NMO_CID_DATAARRAY, "PathArray");
-            if (array != 0) {
-                nmo_engine_array_insert_column(engine, array, -1, CKARRAYTYPE_PARAMETER, CKPGUID_VECTOR);
-                nmo_engine_array_set_column_name(engine, array, 0, "path node");
-                eng_add_to_level_scene(engine, array);
-            }
-        }
-        if (array != 0) {
-            eng_gp_path_to_array(engine, &problem->path, array);
-        }
-        *value = array;
-        break;
-    }
-    case NMO_ENGINE_GRID_PATH_CURVE: {
-        nmo_object_id_t curve = *value;
-        if (curve == 0 || !nmo_world_has(engine->world, curve)) {
-            curve = eng_create_object(engine, NMO_CID_CURVE, "Result Path");
-            if (curve != 0) {
-                eng_add_to_level_scene(engine, curve);
-            }
-        }
-        if (curve != 0) {
-            eng_gp_path_to_curve(engine, &problem->path, curve);
-        }
-        *value = curve;
-        break;
-    }
-    default:
+    float length = problem->path.cost - 1.0f;
+    uint32_t result;
+    if (form == NMO_ENGINE_GRID_PATH_FOLLOW_ID) {
+        result = (uint32_t)gp->follow_path_id;
+    } else if (form == NMO_ENGINE_GRID_PATH_ARRAY || form == NMO_ENGINE_GRID_PATH_CURVE) {
+        result = *value;
+        if (!eng_gp_export_path(engine, &problem->path, form, &result)) return false;
+    } else {
         return false;
     }
-    *cost = problem->path.cost - 1.0f;
-    eng_gp_unregister_problem(gp, target, form == NMO_ENGINE_GRID_PATH_FOLLOW_ID);
+    if (!eng_gp_unregister_problem(gp, target, form == NMO_ENGINE_GRID_PATH_FOLLOW_ID)) return false;
+    *value = result;
+    *cost = length;
     return true;
 }
 

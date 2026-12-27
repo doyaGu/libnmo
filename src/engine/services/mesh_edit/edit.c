@@ -81,7 +81,7 @@ bool nmo_engine_entity_change_referential(nmo_engine_t *engine, nmo_object_id_t 
     eng_entity_t *entity = eng_entity_at(engine, index);
     eng_matrix_t change, inverse = {{{0.0f}}};
     if (ref >= 0) {
-        eng_matrix_inverse(&inverse, &eng_entity_at(engine, ref)->world);
+        nmo_matrix_inverse_affine(&inverse, &eng_entity_at(engine, ref)->world);
     }
     if (entity->moveable_flags & VX_MOVEABLE_WORLDALIGNED) {
         if (ref < 0) {

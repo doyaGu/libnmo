@@ -88,13 +88,22 @@ static int bb_grid_path_solver(nmo_engine_block_t *b)
         int32_t form = bb_local_int(b, SOLVER_PATH_TYPE, NMO_ENGINE_GRID_PATH_FOLLOW_ID);
         float cost = -1.0f;
         uint32_t path = 0;
-        if (form == NMO_ENGINE_GRID_PATH_ARRAY || form == NMO_ENGINE_GRID_PATH_CURVE) {
-            nmo_engine_block_get_output_value(b, 0, &path, sizeof(path));
+        bool reuse = form == NMO_ENGINE_GRID_PATH_ARRAY || form == NMO_ENGINE_GRID_PATH_CURVE;
+        if (!nmo_engine_block_has_parameter(b, NMO_ENGINE_PARAMETER_OUTPUT, 0) ||
+            !nmo_engine_block_has_parameter(b, NMO_ENGINE_PARAMETER_OUTPUT, 1) ||
+            (reuse && nmo_engine_block_get_output_value(b, 0, &path, sizeof(path)) != NMO_OK) ||
+            !nmo_engine_grid_path_take(engine, target, (nmo_engine_grid_path_form_t)form, &path, &cost)) {
+            /* The SDK allows a retry, but this block ends the request on Error.
+               The next Start must read its own goal. */
+            nmo_engine_grid_path_cancel(engine, target);
+            bb_activate_output(b, 1);
+            return NMO_ENGINE_BR_GENERICERROR;
         }
-        if (nmo_engine_grid_path_take(engine, target, (nmo_engine_grid_path_form_t)form, &path, &cost)) {
-            nmo_engine_block_set_output_value(b, 0, &path, sizeof(path));
+        if (nmo_engine_block_set_output_value(b, 0, &path, sizeof(path)) != NMO_OK ||
+            nmo_engine_block_set_output_value(b, 1, &cost, sizeof(cost)) != NMO_OK) {
+            bb_activate_output(b, 1);
+            return NMO_ENGINE_BR_GENERICERROR;
         }
-        nmo_engine_block_set_output_value(b, 1, &cost, sizeof(cost));
         bb_activate_output(b, 0);
         return NMO_ENGINE_BR_OK;
     }

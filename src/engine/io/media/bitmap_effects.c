@@ -301,6 +301,5 @@ bool nmo_engine_queue_bitmap_buffer_copy(nmo_engine_t *engine, nmo_object_id_t t
     if (eng_texture(engine, target) == NULL ||
         destination[2] - destination[0] != source[2] - source[0] ||
         destination[3] - destination[1] != source[3] - source[1]) return false;
-    eng_render_copy_buffer(engine, target, 0, source, destination);
-    return true;
+    return eng_render_copy_buffer(engine, target, 0, source, destination);
 }

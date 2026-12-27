@@ -1020,7 +1020,9 @@ static size_t path_points(nmo_engine_t *engine, const gp_path_t *path, eng_vecto
 {
     size_t total = 0;
     for (size_t i = 0; i < path->subs.count; i++) {
-        total += NMO_ARRAY_DATA(sub_path_t *, &path->subs)[i]->cases.count;
+        size_t count = NMO_ARRAY_DATA(sub_path_t *, &path->subs)[i]->cases.count;
+        if (count > INT32_MAX - total) return 0;
+        total += count;
     }
     eng_vector_t *points = total > 0
         ? nmo_alloc_zeroed_array(engine->host_allocator, total, sizeof(eng_vector_t), 0)
@@ -1038,60 +1040,58 @@ static size_t path_points(nmo_engine_t *engine, const gp_path_t *path, eng_vecto
     return points != NULL ? n : 0;
 }
 
-/* GetPath (data array): row by row from the start, rows added as needed */
-void eng_gp_path_to_array(nmo_engine_t *engine, const gp_path_t *path, nmo_object_id_t array)
+/* Reuse the common prefix. Only discard surplus points once the replacement
+   list is installed, and discard newly created points if installation fails. */
+static bool write_path_curve(nmo_engine_t *engine, nmo_object_id_t curve,
+                             const eng_vector_t *points, size_t count)
 {
-    eng_vector_t *points = NULL;
-    size_t count = path_points(engine, path, &points);
-    for (size_t i = 0; i < count; i++) {
-        if (nmo_engine_array_row_count(engine, array) <= (int32_t)i) {
-            nmo_engine_array_insert_row(engine, array, -1, NULL);
-        }
-        nmo_engine_cell_t cell = {.type = CKARRAYTYPE_PARAMETER, .data = &points[i], .size = sizeof(points[i]),
-                                  .parameter_type = CKPGUID_VECTOR};
-        nmo_engine_array_set_cell(engine, array, (int32_t)i, 0, &cell);
-    }
-    nmo_free(engine->host_allocator, points);
-}
-
-/* GetPath (curve): a linear control point at each square, points made or removed as needed */
-void eng_gp_path_to_curve(nmo_engine_t *engine, const gp_path_t *path, nmo_object_id_t curve)
-{
-    eng_vector_t *points = NULL;
-    size_t count = path_points(engine, path, &points);
     const eng_curve_points_t *old = eng_curve_points(engine, curve);
-    eng_curve_points_t had = {NULL, 0};
-    if (old != NULL) {
-        eng_curve_clone_points(engine->host_allocator, &had, old);
-    }
-    nmo_object_id_t *ids = count > 0
-        ? nmo_alloc_zeroed_array(engine->host_allocator, count, sizeof(nmo_object_id_t), 0)
-        : NULL;
+    eng_curve_points_t had;
+    if (!old || !eng_curve_clone_points(engine->host_allocator, &had, old)) return false;
+    nmo_object_id_t *ids = nmo_alloc_zeroed_array(engine->host_allocator, count, sizeof(*ids), 0);
     size_t made = 0;
-    for (size_t i = 0; i < count && ids != NULL; i++) {
+    bool ok = false;
+    if (!ids) goto done;
+    for (size_t i = 0; i < count; i++) {
         nmo_object_id_t point = i < had.count ? had.ids[i] : eng_create_object(engine, NMO_CID_CURVEPOINT, "");
-        if (point == 0) {
-            break;
-        }
-        eng_curvepoint_properties_t properties;
-        if (!eng_curvepoint_get_properties(engine, point, &properties)) {
-            memset(&properties, 0, sizeof(properties));
-        }
-        properties.linear = 1;
-        eng_curvepoint_set_properties(engine, point, &properties);
-        int32_t entity = eng_entity_index(engine, point);
-        if (entity >= 0) {
-            eng_entity_set_position(engine, entity, &points[i], -1, false);
-        }
+        if (!point) goto done;
         ids[made++] = point;
     }
-    eng_curve_points_t now = {ids, made};
-    eng_curve_set_points(engine, curve, &now);
-    for (size_t i = made; i < had.count; i++) {
-        nmo_engine_destroy_object(engine, had.ids[i]);
+    ok = eng_curve_set_linear_points(engine, curve, &(eng_curve_points_t){ids, count}, points);
+done:
+    if (ok) {
+        for (size_t i = count; i < had.count; i++) nmo_engine_destroy_object(engine, had.ids[i]);
+    } else {
+        for (size_t i = had.count; i < made; i++) nmo_engine_destroy_object(engine, ids[i]);
     }
-    nmo_free(engine->host_allocator, had.ids);
+    eng_storage_free(engine->host_allocator, had.ids);
     nmo_free(engine->host_allocator, ids);
-    nmo_free(engine->host_allocator, points);
+    return ok;
 }
 
+bool eng_gp_export_path(nmo_engine_t *engine, const gp_path_t *path,
+                        nmo_engine_grid_path_form_t form, nmo_object_id_t *result)
+{
+    bool array = form == NMO_ENGINE_GRID_PATH_ARRAY;
+    nmo_class_id_t type = array ? NMO_CID_DATAARRAY : NMO_CID_CURVE;
+    nmo_object_id_t id = *result;
+    bool create = !id || !nmo_world_has(engine->world, id);
+    if (!create && !nmo_world_is_a(engine->world, id, type)) return false;
+    eng_vector_t *points = NULL;
+    size_t count = path_points(engine, path, &points);
+    if (!points) return false;
+    if (create) id = eng_create_object(engine, type, array ? "PathArray" : "Result Path");
+    bool ok = id != 0;
+    if (ok && create && array) {
+        ok = nmo_engine_array_insert_column(engine, id, -1, CKARRAYTYPE_PARAMETER, CKPGUID_VECTOR) == NMO_OK &&
+             nmo_engine_array_set_column_name(engine, id, 0, "path node") == NMO_OK;
+    }
+    if (ok) {
+        ok = array ? eng_array_replace_vectors(engine, id, points, count)
+                   : write_path_curve(engine, id, points, count);
+    }
+    nmo_free(engine->host_allocator, points);
+    if (!ok && create && id) nmo_engine_destroy_object(engine, id);
+    if (ok) *result = id;
+    return ok;
+}

@@ -288,11 +288,12 @@ const eng_manager_interface_t *eng_active_manager_interface(const nmo_engine_t *
                                                            nmo_guid_t guid, void **out_state);
 
 /* kernel/object/manager.c: the hooks, for the core */
-void eng_managers_pre_process(nmo_engine_t *engine);
+nmo_status_t eng_prepare_frame_calls(nmo_engine_t *engine, nmo_array_t *scratch);
+nmo_status_t eng_managers_pre_process(nmo_engine_t *engine);
 void eng_managers_reset(nmo_engine_t *engine);
-void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase);
+nmo_status_t eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase);
 void eng_restore_inactive_managers(nmo_engine_t *engine);
-void eng_managers_post_process(nmo_engine_t *engine);
+nmo_status_t eng_managers_post_process(nmo_engine_t *engine);
 void eng_managers_sequence_to_be_deleted(nmo_engine_t *engine, const nmo_object_id_t *ids, size_t count);
 void eng_managers_render(nmo_engine_t *engine, eng_render_stage_t stage, const eng_render_args_t *args);
 /* Destroy the managers, the last added first */
@@ -300,12 +301,12 @@ void eng_free_managers(nmo_engine_t *engine);
 /* Every active manager's engine hook, in explicit stage order. objects_loaded stops
    at the first failure and returns it. */
 void eng_managers_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
-void eng_managers_begin_frame(nmo_engine_t *engine);
-void eng_managers_after_pre_process(nmo_engine_t *engine);
-void eng_managers_after_post_process(nmo_engine_t *engine);
+nmo_status_t eng_managers_begin_frame(nmo_engine_t *engine);
+nmo_status_t eng_managers_after_pre_process(nmo_engine_t *engine);
+nmo_status_t eng_managers_after_post_process(nmo_engine_t *engine);
 nmo_status_t eng_managers_objects_loaded(nmo_engine_t *engine, const eng_range_t *range);
 void eng_managers_post_copy(nmo_engine_t *engine, const eng_copy_t *set);
-void eng_managers_end_frame(nmo_engine_t *engine);
+nmo_status_t eng_managers_end_frame(nmo_engine_t *engine);
 void eng_managers_reset_level(nmo_engine_t *engine);
 void eng_managers_apply_scene_environment(nmo_engine_t *engine, const eng_scene_t *scene);
 void eng_managers_diagnose(const nmo_engine_t *engine, nmo_engine_diagnostic_summary_t *out);

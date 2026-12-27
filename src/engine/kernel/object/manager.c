@@ -94,30 +94,61 @@ static eng_frame_call_t frame_call(nmo_engine_t *engine, uint32_t index, eng_man
     return (eng_frame_call_t){hook, state ? (uintptr_t)state - (uintptr_t)engine : 0, index};
 }
 
+enum { LOCAL_FRAME_CALLS = 64 };
+
+/* Reserve once before input, audio and frame statistics change. Take the
+   actual snapshots at each phase so earlier hooks can still register work. */
+nmo_status_t eng_prepare_frame_calls(nmo_engine_t *engine, nmo_array_t *scratch)
+{
+    const nmo_array_t *stages[] = {
+        &engine->stage_begin_frame, &engine->ck_pre_process_order, &engine->stage_after_pre,
+        &engine->ck_post_process_order, &engine->stage_after_post, &engine->stage_end_frame,
+    };
+    size_t largest = 0;
+    for (size_t i = 0; i < sizeof(stages) / sizeof(*stages); i++) {
+        if (stages[i]->count > largest) largest = stages[i]->count;
+    }
+    if (largest <= LOCAL_FRAME_CALLS) return NMO_OK;
+    return nmo_array_init(scratch, sizeof(eng_frame_call_t), largest, engine->host_allocator);
+}
+
 /* Snapshot the order across callbacks. Never hold an array borrow across
  * registration, which may grow both the schedule and the manager table. */
-static void dispatch_frame(nmo_engine_t *engine, const nmo_array_t *schedule, bool lifecycle)
+static nmo_status_t dispatch_frame(nmo_engine_t *engine, const nmo_array_t *schedule)
 {
+    if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
     size_t count = schedule->count;
-    if (!count) return;
-    eng_frame_call_t local[64];
-    eng_frame_call_t *calls = count <= 64 ? local :
-        nmo_alloc(engine->host_allocator, count * sizeof(*calls), _Alignof(eng_frame_call_t));
-    if (!calls) return;
-    memcpy(calls, schedule->data, count * sizeof(*calls));
+    if (!count) return NMO_OK;
+    eng_frame_call_t local[LOCAL_FRAME_CALLS];
+    nmo_array_t temporary = {0};
+    nmo_array_t *scratch = NULL;
+    if (count > LOCAL_FRAME_CALLS) {
+        scratch = engine->frame_calls && !engine->frame_calls->count ? engine->frame_calls : &temporary;
+        if (!NMO_ARRAY_RESERVE(eng_frame_call_t, scratch, count, engine->host_allocator)) return NMO_ERR_NOMEM;
+        scratch->count = count;
+    }
+    memcpy(scratch ? scratch->data : local, schedule->data, count * sizeof(*local));
     for (size_t i = 0; i < count; ++i) {
-        if (lifecycle && engine->shutdown_requested) break;
-        uint32_t idx = calls[i].index;
+        if (engine->shutdown_requested) break;
+        const eng_frame_call_t call = scratch ? NMO_ARRAY_DATA(eng_frame_call_t, scratch)[i] : local[i];
+        uint32_t idx = call.index;
         if (idx >= engine->managers.count ||
             !NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[idx].active) continue;
-        uintptr_t offset = calls[i].displacement;
-        calls[i].invoke(engine, offset ? (void *)((uintptr_t)engine + offset) : NULL);
+        uintptr_t offset = call.displacement;
+        call.invoke(engine, offset ? (void *)((uintptr_t)engine + offset) : NULL);
     }
-    if (calls != local) nmo_free(engine->host_allocator, calls);
+    if (scratch) scratch->count = 0;
+    if (scratch == &temporary) nmo_array_dispose(&temporary);
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
 static bool reserve_manager_schedules(nmo_engine_t *engine, const eng_manager_desc_t *desc)
 {
+    /* Registration can grow a later phase. Fail registration itself if its
+       snapshot would no longer fit, preserving the in-flight call order. */
+    if (engine->frame_calls && engine->managers.count >= LOCAL_FRAME_CALLS &&
+        !NMO_ARRAY_RESERVE(eng_frame_call_t, engine->frame_calls, engine->managers.count + 1,
+                           engine->host_allocator)) return false;
     const eng_engine_hooks_t *hooks = desc->engine_hooks;
     size_t hooks_cap = hooks != NULL ? 1u : 0u;
     size_t begin_cap = hooks != NULL && hooks->begin_frame != NULL ? 1u : 0u;
@@ -587,16 +618,15 @@ static eng_manager_hook_t lifecycle_hook(const eng_manager_desc_t *desc, eng_man
     }
 }
 
-void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
+nmo_status_t eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
 {
     if (phase == ENG_MANAGER_PRE_PROCESS || phase == ENG_MANAGER_POST_PROCESS) {
         const nmo_array_t *schedule = phase == ENG_MANAGER_PRE_PROCESS
             ? &engine->ck_pre_process_order : &engine->ck_post_process_order;
-        if (!schedule->count) return;
         eng_enter_callback_scope(engine);
-        dispatch_frame(engine, schedule, true);
+        nmo_status_t status = dispatch_frame(engine, schedule);
         eng_leave_callback_scope(engine);
-        return;
+        return status;
     }
 
     eng_enter_callback_scope(engine);
@@ -642,6 +672,7 @@ void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
     }
     if (order != ranks) nmo_free(engine->host_allocator, order);
     eng_leave_callback_scope(engine);
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
 void eng_managers_reset(nmo_engine_t *engine)
@@ -649,14 +680,14 @@ void eng_managers_reset(nmo_engine_t *engine)
     eng_managers_lifecycle(engine, ENG_MANAGER_RESET);
 }
 
-void eng_managers_pre_process(nmo_engine_t *engine)
+nmo_status_t eng_managers_pre_process(nmo_engine_t *engine)
 {
-    eng_managers_lifecycle(engine, ENG_MANAGER_PRE_PROCESS);
+    return eng_managers_lifecycle(engine, ENG_MANAGER_PRE_PROCESS);
 }
 
-void eng_managers_post_process(nmo_engine_t *engine)
+nmo_status_t eng_managers_post_process(nmo_engine_t *engine)
 {
-    eng_managers_lifecycle(engine, ENG_MANAGER_POST_PROCESS);
+    return eng_managers_lifecycle(engine, ENG_MANAGER_POST_PROCESS);
 }
 
 void eng_managers_sequence_to_be_deleted(nmo_engine_t *engine, const nmo_object_id_t *ids, size_t count)
@@ -673,7 +704,7 @@ void eng_managers_sequence_to_be_deleted(nmo_engine_t *engine, const nmo_object_
 
 void eng_managers_render(nmo_engine_t *engine, eng_render_stage_t stage, const eng_render_args_t *args)
 {
-    for (size_t i = 0; i < engine->managers.count; i++) {
+    for (size_t i = 0; !engine->shutdown_requested && i < engine->managers.count; i++) {
         const eng_manager_t *manager = &NMO_ARRAY_DATA(eng_manager_t, &engine->managers)[i];
         if (manager->active && manager->desc->render != NULL) {
             manager->desc->render(engine, eng_manager_resolve(engine, manager->state), stage, args);
@@ -753,19 +784,19 @@ void eng_managers_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
     }
 }
 
-void eng_managers_begin_frame(nmo_engine_t *engine)
+nmo_status_t eng_managers_begin_frame(nmo_engine_t *engine)
 {
-    dispatch_frame(engine, &engine->stage_begin_frame, false);
+    return dispatch_frame(engine, &engine->stage_begin_frame);
 }
 
-void eng_managers_after_pre_process(nmo_engine_t *engine)
+nmo_status_t eng_managers_after_pre_process(nmo_engine_t *engine)
 {
-    dispatch_frame(engine, &engine->stage_after_pre, false);
+    return dispatch_frame(engine, &engine->stage_after_pre);
 }
 
-void eng_managers_after_post_process(nmo_engine_t *engine)
+nmo_status_t eng_managers_after_post_process(nmo_engine_t *engine)
 {
-    dispatch_frame(engine, &engine->stage_after_post, false);
+    return dispatch_frame(engine, &engine->stage_after_post);
 }
 
 nmo_status_t eng_managers_objects_loaded(nmo_engine_t *engine, const eng_range_t *range)
@@ -790,9 +821,9 @@ void eng_managers_post_copy(nmo_engine_t *engine, const eng_copy_t *set)
     }
 }
 
-void eng_managers_end_frame(nmo_engine_t *engine)
+nmo_status_t eng_managers_end_frame(nmo_engine_t *engine)
 {
-    dispatch_frame(engine, &engine->stage_end_frame, false);
+    return dispatch_frame(engine, &engine->stage_end_frame);
 }
 
 void eng_managers_reset_level(nmo_engine_t *engine)

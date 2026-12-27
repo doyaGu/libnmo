@@ -1,10 +1,14 @@
 #include "engine_fixture.h"
+#include "fail_once_allocator.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/io/audio/audio_internal.h"
 #include "../../src/engine/render/context/context.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
 
 #include "engine/sdk/nmo_engine_object.h"
+#include "engine/sdk/nmo_engine_overlay.h"
+#include "engine/sdk/nmo_engine_scene.h"
+#include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "engine/nmo_engine_render.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
@@ -161,6 +165,221 @@ static void expect_lifecycle(const lifecycle_log_t *log, const char *marks,
         ASSERT_EQ(reset[i], log->entries[i].reset);
         ASSERT_FLOAT_EQ(pos[i], log->entries[i].position, 0);
     }
+}
+
+static void pause_again(nmo_engine_t *engine, void *state)
+{
+    unsigned *notifications = state;
+    if (++*notifications == 1) {
+        ASSERT_TRUE(nmo_engine_is_playing(engine));
+        ASSERT_EQ(NMO_OK, nmo_engine_pause(engine));
+    }
+}
+
+TEST(engine_scene, pause_from_pause_is_idempotent)
+{
+    static const nmo_engine_manager_desc_t manager = {
+        .name = "Pause again", .state_size = sizeof(unsigned), .pause = pause_again,
+    };
+    engine_fixture_t f;
+    fixture_begin(&f);
+    fixture_commit_bare(&f, NULL);
+    void *state = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &manager, NULL, &state));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_EQ(1u, *(unsigned *)state);
+    ASSERT_FALSE(nmo_engine_is_playing(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_EQ(2u, *(unsigned *)state);
+    fixture_end(&f);
+}
+
+typedef struct shutdown_log {
+    unsigned later, ended;
+} shutdown_log_t;
+
+static void stop_frame(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    nmo_engine_destroy(engine);
+}
+
+static void stop_render(nmo_engine_t *engine, void *state, nmo_engine_render_stage_t stage,
+                        const nmo_engine_render_args_t *args)
+{
+    (void)args;
+    if (stage == NMO_ENGINE_RENDER_PREPARE) nmo_engine_destroy(engine);
+    else ((shutdown_log_t *)state)->later++;
+}
+
+static void record_late_frame(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    ((shutdown_log_t *)state)->later++;
+}
+
+static void record_shutdown(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    ((shutdown_log_t *)state)->ended++;
+}
+
+TEST(engine_scene, shutdown_stops_remaining_frame_and_render_hooks)
+{
+    static const nmo_engine_manager_desc_t stop = {
+        .name = "Stop", .stage_order = 1, .begin_frame = stop_frame,
+        .state_size = sizeof(shutdown_log_t), .render = stop_render, .end = record_shutdown,
+    };
+    static const nmo_engine_manager_desc_t later = {
+        .name = "Later", .stage_order = 2, .state_size = sizeof(shutdown_log_t),
+        .begin_frame = record_late_frame, .after_pre_process = record_late_frame,
+        .end = record_shutdown,
+    };
+    for (int render = 0; render <= 1; render++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        fixture_commit(&f, NULL);
+        void *first = NULL, *second = NULL;
+        ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &stop, NULL, &first));
+        ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &later, NULL, &second));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        nmo_engine_frame_t frame;
+        nmo_status_t status = render ? nmo_engine_render_frame(f.engine, &frame)
+                                     : nmo_engine_step(f.engine, 16);
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, status);
+        ASSERT_EQ(0u, ((shutdown_log_t *)first)->later);
+        ASSERT_EQ(0u, ((shutdown_log_t *)second)->later);
+        ASSERT_EQ(1u, ((shutdown_log_t *)first)->ended);
+        ASSERT_EQ(1u, ((shutdown_log_t *)second)->ended);
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_render_frame(f.engine, &frame));
+        fixture_end(&f);
+    }
+}
+
+static void stop_before_draw(nmo_engine_block_t *block, nmo_object_id_t entity)
+{
+    (void)entity;
+    nmo_engine_destroy(nmo_engine_block_engine(block));
+}
+
+static void record_draw(nmo_engine_block_t *block, nmo_object_id_t entity)
+{
+    (void)entity;
+    ++*(unsigned *)nmo_engine_block_user_data(block);
+}
+
+TEST(engine_scene, shutdown_in_pre_draw_skips_the_entity_draw)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    unsigned draws = 0;
+    const nmo_engine_block_desc_t desc = {
+        .guid = NMO_GUID(0x302561c4, 0x0d282980), .name = "Draw",
+        .function = finish_function, .user_data = &draws,
+    };
+    nmo_object_id_t hook = fixture_block(&f, desc.guid, desc.name);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_object_set_visible(f.engine, f.owner_id, true);
+    nmo_engine_block_t block = {f.engine, eng_map_get(&f.engine->node_map, hook)};
+    ASSERT_TRUE(nmo_engine_block_set_entity_pre_draw(&block, f.owner_id, stop_before_draw));
+    ASSERT_TRUE(nmo_engine_block_set_entity_draw(&block, f.owner_id, record_draw));
+    nmo_engine_frame_t frame;
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_EQ(0u, draws);
+    fixture_end(&f);
+}
+
+TEST(engine_scene, shutdown_in_pre_launch_preserves_the_current_scene)
+{
+    static const nmo_engine_manager_desc_t observer = {
+        .name = "Stop launch", .pre_launch_scene = stop_frame,
+    };
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    nmo_object_id_t other;
+    install_scene(&f, ids, ics, 2, NULL);
+    make_other_scene(&f, ids, 2, 0, NULL, &other);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &observer, NULL, NULL));
+    nmo_object_id_t previous = nmo_engine_current_scene(f.engine);
+    ASSERT_TRUE(previous != other);
+    nmo_engine_request_scene(f.engine, other, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT,
+                             CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(previous, nmo_engine_current_scene(f.engine));
+    fixture_end(&f);
+}
+
+static void count_phase(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    ++*(unsigned *)state;
+}
+
+static const nmo_engine_manager_desc_t late_counter = {
+    .name = "Late counter", .state_size = sizeof(unsigned), .pre_process = count_phase,
+};
+
+static void grow_pre_process(nmo_engine_t *engine, void *state)
+{
+    if (!*(unsigned *)state)
+        ASSERT_EQ(NMO_OK, nmo_engine_register_manager(engine, &late_counter, NULL, NULL));
+    count_phase(engine, state);
+}
+
+TEST(engine_scene, a_failed_schedule_snapshot_reports_the_error)
+{
+    fail_once_state_t faults = {0};
+    nmo_allocator_t allocator = fail_once_allocator(&faults);
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &allocator);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    static const nmo_engine_manager_desc_t begin_counter = {
+        .name = "Frame counter", .state_size = sizeof(unsigned), .begin_frame = count_phase,
+    };
+    void *begun = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &begin_counter, NULL, &begun));
+    nmo_engine_manager_desc_t managers[65] = {0};
+    void *states[65];
+    for (size_t i = 0; i < 65; i++) {
+        managers[i].name = "Count";
+        managers[i].state_size = sizeof(unsigned);
+        managers[i].pre_process = i == 0 ? grow_pre_process : count_phase;
+        ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &managers[i], NULL, &states[i]));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    /* Growing the snapshot in a hook leaves this phase's call list intact. */
+    unsigned *late = nmo_engine_manager_state(f.engine, &late_counter);
+    ASSERT_NOT_NULL(late);
+    ASSERT_EQ(0u, *late);
+    nmo_engine_set_key(f.engine, 30, true);
+    nmo_engine_add_mouse_wheel(f.engine, 120);
+    faults.fail_at = faults.calls + 1;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, nmo_engine_frame(f.engine));
+    ASSERT_TRUE(nmo_engine_time(f.engine) == 16.0);
+    ASSERT_EQ(1u, *(unsigned *)begun);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(2u, nmo_engine_frame(f.engine));
+    ASSERT_TRUE(nmo_engine_time(f.engine) == 32.0);
+    ASSERT_EQ(2u, *(unsigned *)begun);
+    ASSERT_EQ(1u, *late);
+    ASSERT_EQ(1, nmo_engine_key_buffer_count(f.engine));
+    float wheel;
+    nmo_engine_mouse_relative(f.engine, NULL, NULL, &wheel);
+    ASSERT_FLOAT_EQ(120, wheel, 0);
+    for (size_t i = 0; i < 65; i++) ASSERT_EQ(2u, *(unsigned *)states[i]);
+    fixture_end(&f);
 }
 
 TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities)
@@ -3078,6 +3297,11 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, legacy_attribute_initial_values_apply_inline_payloads_on_each_reset);
 REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate);
     REGISTER_TEST(engine_scene, reset_without_a_level_runs_managers_before_reporting_the_missing_level);
+    REGISTER_TEST(engine_scene, pause_from_pause_is_idempotent);
+    REGISTER_TEST(engine_scene, shutdown_stops_remaining_frame_and_render_hooks);
+    REGISTER_TEST(engine_scene, shutdown_in_pre_draw_skips_the_entity_draw);
+    REGISTER_TEST(engine_scene, shutdown_in_pre_launch_preserves_the_current_scene);
+    REGISTER_TEST(engine_scene, a_failed_schedule_snapshot_reports_the_error);
     REGISTER_TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities);
     REGISTER_TEST(engine_scene, context_reset_retires_the_physics_world_until_play);
     REGISTER_TEST(engine_scene, reset_from_physics_simulation_waits_for_the_provider);

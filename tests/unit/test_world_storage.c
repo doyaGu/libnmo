@@ -1881,8 +1881,13 @@ TEST(world_storage, reclaims_runtime_rows_index_pages_and_sparse_pages)
     long peak_live = heap.live;
     uint32_t v0 = nmo_world_layout_version(world);
 
-    /* Remove every ID in page 1 [4096, 8191] plus enough low rows to cross 50% occupancy:
-       frees primary page 1, sparse page 1, compacts segment rows, and shrinks buffers. */
+    nmo_world_row_t row;
+    ASSERT_TRUE(nmo_world_resolve(world, 8499u, &row));
+    nmo_3dentity_state_t *state = nmo_world_row_get(&row, NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(state);
+
+    /* Page 1 can be freed immediately. Even below half occupancy the remaining
+       rows and their columns must stay put until the next addition. */
     for (nmo_object_id_t id = 4096u; id < 8192u; id++) {
         ASSERT_EQ(NMO_OK, nmo_world_remove(world, id));
     }
@@ -1890,7 +1895,10 @@ TEST(world_storage, reclaims_runtime_rows_index_pages_and_sparse_pages)
         ASSERT_EQ(NMO_OK, nmo_world_remove(world, id));
     }
     ASSERT_LT(heap.live, peak_live);
-    ASSERT_GT(nmo_world_layout_version(world), v0);
+    ASSERT_EQ(v0, nmo_world_layout_version(world));
+    ASSERT_TRUE(state == nmo_world_get(world, 8499u, NMO_CID_3DENTITY));
+    ASSERT_TRUE(state == nmo_world_row_get(&row, NMO_CID_3DENTITY));
+    state->world_matrix[12] = 42.0f;
     ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_world_add(world, 4096u, NMO_CID_3DENTITY, NULL));
     ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_world_add(world, 8191u, NMO_CID_3DENTITY, NULL));
 
@@ -1902,6 +1910,11 @@ TEST(world_storage, reclaims_runtime_rows_index_pages_and_sparse_pages)
     nmo_world_query_begin(world, &(nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY}, &it);
     while (nmo_world_query_next(&it)) seen += it.count;
     ASSERT_EQ((4096u - first - 500u) + (8500u - 8192u), seen);
+    ASSERT_EQ(NMO_OK, nmo_world_add(world, 8500u, NMO_CID_3DENTITY, NULL));
+    ASSERT_GT(nmo_world_layout_version(world), v0);
+    state = nmo_world_get_mut(world, 8499u, NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(state);
+    ASSERT_EQ(42.0f, state->world_matrix[12]);
 
     nmo_world_destroy(world);
     ASSERT_EQ(0, heap.live);
