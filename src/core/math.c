@@ -47,7 +47,11 @@ bool nmo_matrix_try_inverse_affine(nmo_matrix_t *result, const nmo_matrix_t *a)
             const int k = (row + 1) % 3, l = (row + 2) % 3;
             const double cofactor = row == 0 && column == 0
                 ? (double)(float)first - (float)last
-                : (double)m[i][k] * m[j][l] - (double)m[i][l] * m[j][k];
+                /* The odd ones are negated after the subtraction, which gives a
+                   zero its sign. */
+                : (row + column) & 1
+                    ? -((double)m[i][l] * m[j][k] - (double)m[i][k] * m[j][l])
+                    : (double)m[i][k] * m[j][l] - (double)m[i][l] * m[j][k];
             temp.m[row][column] = (float)(cofactor * reciprocal);
         }
         const double x = (double)m[3][0] * temp.m[0][column];
@@ -147,7 +151,10 @@ void nmo_matrix_from_rotation(nmo_matrix_t *result, const nmo_vector_t *axis, fl
 
 void nmo_matrix_from_euler(nmo_matrix_t *result, float ax, float ay, float az)
 {
-    float cx = 1.0f, sx = 0.0f, cy = 1.0f, sy = 0.0f, cz = 1.0f, sz = 0.0f;
+    /* Vx3DMatrixFromEulerAngles stores every sine and cosine as a float but
+       the cosine of az, which stays in its register. The last sums are wide. */
+    float cx = 1.0f, sx = 0.0f, cy = 1.0f, sy = 0.0f, sz = 0.0f;
+    double cz = 1.0;
     if (!(fabsf(ax) <= 1e-8f)) {
         sx = (float)sin(ax);
         cx = (float)cos(ax);
@@ -158,20 +165,18 @@ void nmo_matrix_from_euler(nmo_matrix_t *result, float ax, float ay, float az)
     }
     if (!(fabsf(az) <= 1e-8f)) {
         sz = (float)sin(az);
-        cz = (float)cos(az);
+        cz = cos(az);
     }
-    const float cxcz = cx * cz, cxsz = cx * sz, sxcz = sx * cz, sxsz = sx * sz;
-    volatile float sxcz_sin_y = sxcz * sy, sxsz_sin_y = sxsz * sy;
-    volatile float cxcz_sin_y = cxcz * sy, cxsz_sin_y = cxsz * sy;
+    const float cxcz = (float)(cx * cz), cxsz = cx * sz, sxcz = (float)(sx * cz), sxsz = sx * sz;
     nmo_matrix_identity(result);
-    result->m[0][0] = cz * cy;
+    result->m[0][0] = (float)(cz * cy);
     result->m[0][1] = sz * cy;
     result->m[0][2] = -sy;
-    result->m[1][0] = sxcz_sin_y - cxsz;
-    result->m[1][1] = sxsz_sin_y + cxcz;
+    result->m[1][0] = (float)((double)sxcz * sy - cxsz);
+    result->m[1][1] = (float)((double)sxsz * sy + cxcz);
     result->m[1][2] = sx * cy;
-    result->m[2][0] = cxcz_sin_y + sxsz;
-    result->m[2][1] = cxsz_sin_y - sxcz;
+    result->m[2][0] = (float)((double)cxcz * sy + sxsz);
+    result->m[2][1] = (float)((double)cxsz * sy - sxcz);
     result->m[2][2] = cx * cy;
 }
 

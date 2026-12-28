@@ -107,6 +107,9 @@ void eng_matrix_from_quaternion_unchecked(eng_matrix_t *matrix, const nmo_quater
 nmo_quaternion_t eng_quaternion_slerp(float step, nmo_quaternion_t a, nmo_quaternion_t b);
 void eng_vector_transform(eng_vector_t *result, const eng_matrix_t *m, const eng_vector_t *v);
 void eng_vector_rotate(eng_vector_t *result, const eng_matrix_t *m, const eng_vector_t *v);
+/* VxBbox::TransformFrom; the results can be the inputs */
+void eng_box_transform(const eng_matrix_t *m, const eng_vector_t *min, const eng_vector_t *max,
+                       eng_vector_t *out_min, eng_vector_t *out_max);
 void eng_vector_normalize(eng_vector_t *v);
 eng_vector_t eng_vector_cross(const eng_vector_t *a, const eng_vector_t *b);
 void eng_matrix_from_rotation(eng_matrix_t *result, const eng_vector_t *axis, float angle);

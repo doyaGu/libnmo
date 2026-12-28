@@ -304,21 +304,6 @@ void eng_visuals_draw_curve(nmo_engine_t *engine, const visuals_callback_t *call
                         (entity->moveable_flags & VX_MOVEABLE_RENDERFIRST) == 0;
 }
 
-static void box_transform(eng_vector_t *min, eng_vector_t *max, const eng_matrix_t *m)
-{
-    const float low[3] = {min->x, min->y, min->z}, high[3] = {max->x, max->y, max->z};
-    eng_vector_t center = {(low[0] + high[0]) * 0.5f, (low[1] + high[1]) * 0.5f, (low[2] + high[2]) * 0.5f};
-    eng_vector_t c;
-    eng_vector_transform(&c, m, &center);
-    float half[3];
-    for (int k = 0; k < 3; k++) {
-        half[k] = (fabsf((high[0] - low[0]) * m->m[0][k]) + fabsf((high[1] - low[1]) * m->m[1][k]) +
-                   fabsf((high[2] - low[2]) * m->m[2][k])) * 0.5f;
-    }
-    *min = (eng_vector_t){c.x - half[0], c.y - half[1], c.z - half[2]};
-    *max = (eng_vector_t){c.x + half[0], c.y + half[1], c.z + half[2]};
-}
-
 static uint32_t pack_fixed_color(const float rgba[4])
 {
     const nmo_color_t color = {rgba[0], rgba[1], rgba[2], rgba[3]};
@@ -338,7 +323,7 @@ static void info_box(nmo_engine_t *engine, nmo_engine_block_t *b, const nmo_engi
         if (valid && local) {
             eng_matrix_t inverse;
             if (!eng_matrix_inverse(&inverse, world)) return;
-            box_transform(&min, &max, &inverse);
+            eng_box_transform(&inverse, &min, &max, &min, &max);
         }
     } else {
         valid = local ? eng_entity_local_box(engine, index, &min, &max)

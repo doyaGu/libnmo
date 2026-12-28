@@ -106,6 +106,9 @@ if(MSVC)
     endif()
 else()
     add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Werror)
+    # A fused multiply-add rounds once where VxMath rounds twice. Clang fuses
+    # by default on ARM64, so transforms would differ from every other target.
+    add_compile_options(-ffp-contract=off)
     if(CMAKE_BUILD_TYPE STREQUAL "Release")
         add_compile_options(-O3)
     endif()

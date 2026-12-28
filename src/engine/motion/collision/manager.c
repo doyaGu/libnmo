@@ -697,7 +697,7 @@ static bool cm_detect(nmo_engine_t *engine, int32_t ent, int32_t precision, int3
             start = *eng_entity_last_frame_matrix(engine, ent);
             eng_vector_t lmin, lmax, omin, omax;
             eng_collision_local_bounding_box(engine, ent, &lmin, &lmax);
-            eng_collision_box_transform_from(&omin, &omax, lmin, lmax, &start);
+            eng_box_transform(&start, &lmin, &lmax, &omin, &omax);
             min = v3(fminf(min.x, omin.x), fminf(min.y, omin.y), fminf(min.z, omin.z));
             max = v3(fmaxf(max.x, omax.x), fmaxf(max.y, omax.y), fmaxf(max.z, omax.z));
         } else {

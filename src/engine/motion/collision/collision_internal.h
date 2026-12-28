@@ -113,8 +113,6 @@ void eng_collision_graph_free(nmo_engine_t *engine, nodal_graph_t *graph);
 void eng_collision_bounding_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min, eng_vector_t *max);
 bool eng_collision_box_face_intersection(nmo_engine_t *engine, int32_t first, bool hierarchy, bool local,
                                          int32_t second);
-void eng_collision_box_transform_from(eng_vector_t *min, eng_vector_t *max, eng_vector_t smin,
-                                      eng_vector_t smax, const eng_matrix_t *m);
 bool eng_collision_boxes_meet(eng_vector_t amin, eng_vector_t amax, eng_vector_t bmin, eng_vector_t bmax);
 bool eng_collision_manager_boxes(nmo_engine_t *engine, int32_t e1, bool h1, bool l1, int32_t e2, bool h2,
                                  bool l2);

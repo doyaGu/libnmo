@@ -74,22 +74,6 @@ float eng_collision_vector_component(const eng_vector_t *v, int i)
     return i == 0 ? v->x : i == 1 ? v->y : v->z;
 }
 
-/* VxBbox::TransformFrom: the world-aligned box of a box through a matrix */
-void eng_collision_box_transform_from(eng_vector_t *min, eng_vector_t *max, eng_vector_t smin,
-                                      eng_vector_t smax, const eng_matrix_t *m)
-{
-    eng_vector_t center = v3((smin.x + smax.x) * 0.5f, (smin.y + smax.y) * 0.5f, (smin.z + smax.z) * 0.5f), c;
-    float size[3] = {smax.x - smin.x, smax.y - smin.y, smax.z - smin.z};
-    eng_vector_transform(&c, m, &center);
-    float half[3];
-    for (int k = 0; k < 3; k++) {
-        half[k] =
-            (fabsf(size[0] * m->m[0][k]) + fabsf(size[1] * m->m[1][k]) + fabsf(size[2] * m->m[2][k])) * 0.5f;
-    }
-    *min = v3(c.x - half[0], c.y - half[1], c.z - half[2]);
-    *max = v3(c.x + half[0], c.y + half[1], c.z + half[2]);
-}
-
 /* VxIntersect::SegmentBox: the segment from `o` along `d` (t in [0, 1]) meets the box */
 static bool eng_collision_segment_box(eng_vector_t o, eng_vector_t d, eng_vector_t min, eng_vector_t max)
 {
@@ -457,7 +441,7 @@ static void add_child_boxes(nmo_engine_t *engine, int32_t parent, const eng_matr
         if (eng_entity_local_box(engine, child, &lmin, &lmax)) {
             eng_matrix_t to_root;
             eng_matrix_multiply(&to_root, inverse, &eng_entity_at(engine, child)->world);
-            eng_collision_box_transform_from(&bmin, &bmax, lmin, lmax, &to_root);
+            eng_box_transform(&to_root, &lmin, &lmax, &bmin, &bmax);
             if (!*any) {
                 *min = bmin;
                 *max = bmax;
@@ -680,9 +664,8 @@ bool eng_collision_face_face_intersection(nmo_engine_t *engine, int32_t first, i
     const eng_vector_t eps = {FACE_EPSILON, FACE_EPSILON, FACE_EPSILON};
     lmin1 = vsub(lmin1, eps), lmax1 = v3(lmax1.x + eps.x, lmax1.y + eps.y, lmax1.z + eps.z);
     lmin2 = vsub(lmin2, eps), lmax2 = v3(lmax2.x + eps.x, lmax2.y + eps.y, lmax2.z + eps.z);
-    eng_collision_box_transform_from(&imin1, &imax1, lmin1, lmax1,
-                                     &m12); /* the first's box in the second's space */
-    eng_collision_box_transform_from(&imin2, &imax2, lmin2, lmax2, &m21);
+    eng_box_transform(&m12, &lmin1, &lmax1, &imin1, &imax1); /* the first's box in the second's space */
+    eng_box_transform(&m21, &lmin2, &lmax2, &imin2, &imax2);
     int32_t most = f1.vertex_count > f2.vertex_count ? f1.vertex_count : f2.vertex_count;
     /* One flag array for both: the original indexes the first's vertices and the second's alike */
     uint32_t *flags = (uint32_t *)eng_storage_calloc(engine->host_allocator, (size_t)most, sizeof(uint32_t));

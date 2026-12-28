@@ -934,27 +934,6 @@ bool eng_entity_local_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min
     return true;
 }
 
-/* VxBbox::TransformFrom: the box's centre through `m`, its half extents through |m| (an inverted
-   box comes out the right way round) */
-static inline void eng_box_transform(const eng_matrix_t *m, const eng_vector_t *min, const eng_vector_t *max,
-                                     eng_vector_t *out_min, eng_vector_t *out_max)
-{
-    const float lx = min->x, ly = min->y, lz = min->z;
-    const float hx = max->x, hy = max->y, hz = max->z;
-    const double cx = (double)((lx + hx) * 0.5f);
-    const double cy = (double)((ly + hy) * 0.5f);
-    const double cz = (double)((lz + hz) * 0.5f);
-    const float dx = hx - lx, dy = hy - ly, dz = hz - lz;
-    const float c0 = (float)(cx * m->m[0][0] + cy * m->m[1][0] + cz * m->m[2][0] + m->m[3][0]);
-    const float c1 = (float)(cx * m->m[0][1] + cy * m->m[1][1] + cz * m->m[2][1] + m->m[3][1]);
-    const float c2 = (float)(cx * m->m[0][2] + cy * m->m[1][2] + cz * m->m[2][2] + m->m[3][2]);
-    const float h0 = (fabsf(dx * m->m[0][0]) + fabsf(dy * m->m[1][0]) + fabsf(dz * m->m[2][0])) * 0.5f;
-    const float h1 = (fabsf(dx * m->m[0][1]) + fabsf(dy * m->m[1][1]) + fabsf(dz * m->m[2][1])) * 0.5f;
-    const float h2 = (fabsf(dx * m->m[0][2]) + fabsf(dy * m->m[1][2]) + fabsf(dz * m->m[2][2])) * 0.5f;
-    *out_min = (eng_vector_t){c0 - h0, c1 - h1, c2 - h2};
-    *out_max = (eng_vector_t){c0 + h0, c1 + h1, c2 + h2};
-}
-
 bool eng_entity_world_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min,
                           eng_vector_t *max)
 {
