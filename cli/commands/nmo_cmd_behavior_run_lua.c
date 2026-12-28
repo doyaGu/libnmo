@@ -6,7 +6,7 @@
 #include "nmo_cmd_behavior_run_lua.h"
 
 #include "../nmo_run_host.h"
-#include "../../src/format/zlib_codec.h"
+#include "format/nmo_zlib.h"
 #ifdef NMO_HAS_PHYSICS_IVP
 #include "engine/nmo_physics_ivp.h"
 #endif
@@ -308,7 +308,7 @@ static int run_lua_inflate(lua_State *L)
     size_t written = (size_t)size;
     luaL_Buffer buffer;
     char *out = luaL_buffinitsize(L, &buffer, written);
-    if (nmo_zlib_uncompress((uint8_t *)out, &written, (const uint8_t *)input, length) ||
+    if (nmo_zlib_uncompress((uint8_t *)out, &written, (const uint8_t *)input, length) != NMO_OK ||
         written != (size_t)size) return luaL_error(L, "invalid zlib stream or output size");
     luaL_pushresultsize(&buffer, written);
     return 1;

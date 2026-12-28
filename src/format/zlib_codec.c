@@ -341,23 +341,23 @@ int nmo_zlib_compress(uint8_t *dst, size_t *dst_len,
     return rc;
 }
 
-int nmo_zlib_uncompress(uint8_t *dst, size_t *dst_len,
-                        const uint8_t *src, size_t src_len)
+nmo_status_t nmo_zlib_uncompress(uint8_t *dst, size_t *dst_len,
+                                 const uint8_t *src, size_t src_len)
 {
     if (dst == NULL || dst_len == NULL || (src_len > 0u && src == NULL)) {
-        return Z_STREAM_ERROR;
+        return NMO_ERR_INVALID_ARGUMENT;
     }
     if (src_len > (size_t)ULONG_MAX || *dst_len > (size_t)ULONG_MAX) {
-        return Z_BUF_ERROR;
+        return NMO_ERR_DECOMPRESSION_FAILED;
     }
 
     uLongf out_len = (uLongf)*dst_len;
     int rc = uncompress(dst, &out_len, src, (uLong)src_len);
     if (rc == Z_OK) {
         *dst_len = (size_t)out_len;
-        return 0;
+        return NMO_OK;
     }
-    return rc;
+    return rc == Z_MEM_ERROR ? NMO_ERR_NOMEM : NMO_ERR_DECOMPRESSION_FAILED;
 }
 
 uint32_t nmo_zlib_adler32(uint32_t adler, const uint8_t *buf, size_t len)
@@ -411,23 +411,23 @@ int nmo_zlib_compress(uint8_t *dst, size_t *dst_len,
     return rc;
 }
 
-int nmo_zlib_uncompress(uint8_t *dst, size_t *dst_len,
-                        const uint8_t *src, size_t src_len)
+nmo_status_t nmo_zlib_uncompress(uint8_t *dst, size_t *dst_len,
+                                 const uint8_t *src, size_t src_len)
 {
     if (dst == NULL || dst_len == NULL || (src_len > 0u && src == NULL)) {
-        return MZ_STREAM_ERROR;
+        return NMO_ERR_INVALID_ARGUMENT;
     }
     if (src_len > (size_t)ULONG_MAX || *dst_len > (size_t)ULONG_MAX) {
-        return MZ_BUF_ERROR;
+        return NMO_ERR_DECOMPRESSION_FAILED;
     }
 
     mz_ulong out_len = (mz_ulong)*dst_len;
     int rc = mz_uncompress(dst, &out_len, src, (mz_ulong)src_len);
     if (rc == MZ_OK) {
         *dst_len = (size_t)out_len;
-        return 0;
+        return NMO_OK;
     }
-    return rc;
+    return rc == MZ_MEM_ERROR ? NMO_ERR_NOMEM : NMO_ERR_DECOMPRESSION_FAILED;
 }
 
 uint32_t nmo_zlib_adler32(uint32_t adler, const uint8_t *buf, size_t len)

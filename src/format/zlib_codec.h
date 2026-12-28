@@ -1,6 +1,8 @@
 /**
  * @file zlib_codec.h
- * @brief Internal zlib compression, decompression, and Adler-32 codec wrapper.
+ * @brief Internal zlib compression and Adler-32 codec wrapper.
+ *
+ * Decompression is public: format/nmo_zlib.h, which this header includes.
  *
  * Uses system zlib (with deterministic fixed-block parallel deflate for large
  * buffers) when available, falling back seamlessly to bundled miniz otherwise.
@@ -8,6 +10,8 @@
 
 #ifndef NMO_FORMAT_ZLIB_CODEC_H
 #define NMO_FORMAT_ZLIB_CODEC_H
+
+#include "format/nmo_zlib.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -29,17 +33,6 @@ size_t nmo_zlib_compress_bound(size_t src_size);
 int nmo_zlib_compress(uint8_t *dst, size_t *dst_len,
                       const uint8_t *src, size_t src_len,
                       int level);
-
-/**
- * @brief Decompress a standard RFC 1950 zlib stream into dst.
- * @param dst      Destination buffer.
- * @param dst_len  In: capacity of dst; Out: decompressed byte length.
- * @param src      Compressed bytes.
- * @param src_len  Compressed byte length.
- * @return 0 on success, non-zero on error.
- */
-int nmo_zlib_uncompress(uint8_t *dst, size_t *dst_len,
-                        const uint8_t *src, size_t src_len);
 
 /**
  * @brief Update an Adler-32 checksum over buf[0..len).

@@ -348,6 +348,7 @@ The objects an engine runs live in a world, an entity-component store whose publ
 - `nmo_engine_behavior_path()`, `nmo_engine_behavior_target()`,
   `nmo_engine_behavior_input_parameter()`, `nmo_lua_push_edit_plan_borrowed()`. The behavior
   engine's API is in `docs/api.md`.
+- `nmo_zlib_uncompress()` in `format/nmo_zlib.h` decompresses a zlib stream.
 
 ### Changed
 

@@ -218,10 +218,10 @@ nmo_status_t nmo_chunk_decompress(nmo_chunk_t *chunk) {
     }
 
     // Decompress
-    int result = nmo_zlib_uncompress((uint8_t *)decompressed, &dest_len,
-                                     (const uint8_t *)src_data, used_bytes);
+    nmo_status_t result = nmo_zlib_uncompress((uint8_t *)decompressed, &dest_len,
+                                              (const uint8_t *)src_data, used_bytes);
 
-    if (result != 0) {
+    if (result != NMO_OK) {
         NMO_RETURN_ERROR(NMO_ERR_DECOMPRESSION_FAILED, NMO_SEVERITY_ERROR, "Decompression failed");
     }
 

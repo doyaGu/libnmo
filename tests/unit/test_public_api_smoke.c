@@ -56,6 +56,7 @@
 #include "format/nmo_interface_edit.h"
 #include "format/nmo_interface_view.h"
 #include "format/nmo_object.h"
+#include "format/nmo_zlib.h"
 #include "object/nmo_object_index.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_ref_graph.h"
@@ -280,6 +281,9 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_MIXED_TIER, NMO_OBJECT_REPOSITORY_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_STABLE_CONSUMER, NMO_OBJECT_REPOSITORY_IDENTITY_API_TIER);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_OBJECT_REPOSITORY_SCRATCH_RESULT_API_TIER);
+
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_ZLIB_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_ZLIB_API_TIER);
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_OBJECT_INDEX_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_OBJECT_INDEX_API_TIER);
@@ -767,6 +771,31 @@ TEST(public_api_smoke, document_load_file_abi_and_memory_loaders)
     nmo_context_release(ctx);
 }
 
+TEST(public_api_smoke, zlib_uncompress_reports_size_and_errors) {
+    static const uint8_t stream[] = {120, 156, 171, 168, 172, 2, 0, 2, 215, 1, 108}; /* "xyz" */
+    uint8_t out[8] = {0};
+    size_t size = sizeof(out);
+    ASSERT_EQ(NMO_OK, nmo_zlib_uncompress(out, &size, stream, sizeof(stream)));
+    ASSERT_EQ(3u, size);
+    ASSERT_EQ(0, memcmp(out, "xyz", 3u));
+
+    /* Too small a buffer, a cut stream and a bad checksum leave the size alone */
+    size = 2u;
+    ASSERT_EQ(NMO_ERR_DECOMPRESSION_FAILED, nmo_zlib_uncompress(out, &size, stream, sizeof(stream)));
+    ASSERT_EQ(2u, size);
+    size = sizeof(out);
+    ASSERT_EQ(NMO_ERR_DECOMPRESSION_FAILED, nmo_zlib_uncompress(out, &size, stream, sizeof(stream) - 5u));
+    uint8_t damaged[sizeof(stream)];
+    memcpy(damaged, stream, sizeof(stream));
+    damaged[sizeof(stream) - 1u] ^= 1u;
+    ASSERT_EQ(NMO_ERR_DECOMPRESSION_FAILED, nmo_zlib_uncompress(out, &size, damaged, sizeof(damaged)));
+    ASSERT_EQ(sizeof(out), size);
+
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_zlib_uncompress(NULL, &size, stream, sizeof(stream)));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_zlib_uncompress(out, NULL, stream, sizeof(stream)));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_zlib_uncompress(out, &size, NULL, 1u));
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(public_api_smoke, version);
     REGISTER_TEST(public_api_smoke, affine_math_distinguishes_points_from_directions);
@@ -783,4 +812,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(public_api_smoke, canonical_umbrella_and_headers_exclude_legacy_worldview);
     REGISTER_TEST(public_api_smoke, public_api_tier_signals_are_declared);
     REGISTER_TEST(public_api_smoke, project_report_evidence_helpers_cover_dry_run_and_write_run);
+    REGISTER_TEST(public_api_smoke, zlib_uncompress_reports_size_and_errors);
 TEST_MAIN_END()

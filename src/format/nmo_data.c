@@ -226,7 +226,7 @@ static nmo_status_t parse_object_entry_v2(
                              "Failed to allocate object entry %u", (unsigned)index);
         }
         size_t unpacked_size = obj->data_size;
-        if (nmo_zlib_uncompress(unpacked, &unpacked_size, stored, stored_size) != 0 ||
+        if (nmo_zlib_uncompress(unpacked, &unpacked_size, stored, stored_size) != NMO_OK ||
             (unpacked_size & 3u) != 0u) {
             NMO_RETURN_ERROR(NMO_ERR_DECOMPRESSION_FAILED, NMO_SEVERITY_ERROR,
                              "Failed to unpack object entry %u", (unsigned)index);

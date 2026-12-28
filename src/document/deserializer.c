@@ -757,11 +757,11 @@ nmo_status_t nmo_deserializer_parse_header(nmo_deserializer_t *ds)
 
             size_t dest_len = ds->header.hdr1_unpack_size;
             uint64_t inflate_start = load_perf_begin(ds);
-            int uncompress_result = nmo_zlib_uncompress((uint8_t *)hdr1_data, &dest_len,
-                                                        (const uint8_t *)packed_hdr1,
-                                                        ds->header.hdr1_pack_size);
+            nmo_status_t uncompress_result = nmo_zlib_uncompress((uint8_t *)hdr1_data, &dest_len,
+                                                                 (const uint8_t *)packed_hdr1,
+                                                                 ds->header.hdr1_pack_size);
             load_perf_end(ds, NMO_LOAD_PERF_HEADER1_INFLATE, inflate_start);
-            if (uncompress_result != 0) {
+            if (uncompress_result != NMO_OK) {
                 nmo_log(logger, NMO_LOG_ERROR, "Failed to decompress header1: %d",
                         uncompress_result);
                 return NMO_ERR_DECOMPRESSION_FAILED;
@@ -1242,11 +1242,11 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
 
             size_t dest_len = ds->header.data_unpack_size;
             uint64_t data_inflate_start = load_perf_begin(ds);
-            int uncompress_result = nmo_zlib_uncompress((uint8_t *)data_buffer, &dest_len,
-                                                        (const uint8_t *)packed_buffer,
-                                                        ds->header.data_pack_size);
+            nmo_status_t uncompress_result = nmo_zlib_uncompress((uint8_t *)data_buffer, &dest_len,
+                                                                 (const uint8_t *)packed_buffer,
+                                                                 ds->header.data_pack_size);
             load_perf_end(ds, NMO_LOAD_PERF_DATA_INFLATE, data_inflate_start);
-            if (uncompress_result != 0 &&
+            if (uncompress_result != NMO_OK &&
                 ds->header.data_pack_size != ds->header.data_unpack_size) {
                 nmo_log(logger, NMO_LOG_ERROR, "Failed to decompress data section: %d",
                         uncompress_result);
@@ -1255,7 +1255,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
                 return NMO_ERR_DECOMPRESSION_FAILED;
             }
 
-            if (uncompress_result != 0) {
+            if (uncompress_result != NMO_OK) {
                 /* CKFile first tries flagged compression even when sizes are
                  * equal, and only falls back to raw bytes if unpacking fails. */
                 data_buffer = packed_buffer;
