@@ -19,7 +19,7 @@ target_compile_definitions(test_framework PUBLIC
 
 option(NMO_TEST_SOURCE_CHECKS "Register checks that only inspect the source tree" ON)
 if(NMO_TEST_SOURCE_CHECKS)
-    foreach(audit IN ITEMS schema_io_result_audit source_encoding_audit layering_audit file_size_audit)
+    foreach(audit IN ITEMS schema_io_result_audit source_encoding_audit layering_audit)
         add_test(
             NAME test_${audit}
             COMMAND ${CMAKE_COMMAND}

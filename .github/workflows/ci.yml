@@ -144,14 +144,14 @@ jobs:
       - name: Build
         run: cmake --build build --parallel -- -k 0
 
-      # Run source-only checks once per revision. File length stays a local check.
+      # Run source-only checks once per revision.
       - name: Test and check sources
         env:
           ASAN_OPTIONS: allocator_may_return_null=1:detect_leaks=1
           UBSAN_OPTIONS: print_stacktrace=1
         run: >-
           ctest --test-dir build --output-on-failure --parallel 4
-          --label-exclude performance -E '^test_file_size_audit$'
+          --label-exclude performance
 
       - name: Configure checkpoints without libivp
         env:
