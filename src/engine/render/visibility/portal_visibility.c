@@ -292,6 +292,7 @@ nmo_status_t nmo_engine_portal_write_output(nmo_engine_block_t *block, int pos,
     if (notify) {
         return eng_param_copy(engine, param, param, false);
     }
+    eng_trace_param_write(engine, param->id);
     return NMO_OK;
 }
 

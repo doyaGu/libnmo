@@ -382,6 +382,18 @@ extern void nmo_kernel_probe_copy(nmo_engine_t *, const eng_param_t *, const eng
 extern void nmo_kernel_probe_active_copy(void);
 #endif
 
+/* Storage without an ID, such as a conversion's scratch value, is not reported. */
+void eng_trace_param_write(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    if (ENG_UNLIKELY(engine->trace) && id) eng_emit(engine, NMO_ENGINE_EVENT_PARAMETER_WRITE, -1, id, 0);
+}
+
+static void trace_param_copy(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t source)
+{
+    if (ENG_UNLIKELY(engine->trace) && id)
+        eng_emit(engine, NMO_ENGINE_EVENT_PARAMETER_COPY, -1, id, (int32_t)source);
+}
+
 nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest,
                                   eng_param_t *source, bool update_source)
 {
@@ -411,7 +423,7 @@ nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest,
         eng_param_copy_bytes(engine, dest->id, dst, eng_param_value(engine, dest)->size,
                              source->id, eng_param_value(engine, source)->data, eng_param_value(engine, source)->size, dest->type);
     }
-    eng_emit(engine, NMO_ENGINE_EVENT_PARAMETER_COPY, -1, dest->id, (int32_t)source->id);
+    trace_param_copy(engine, dest->id, source->id);
 #ifdef NMO_KERNEL_PROBE_COPIES
     nmo_kernel_probe_copy(engine, source, dest, NMO_OK);
 #endif
@@ -461,10 +473,11 @@ typedef struct fixed_write {
     uint32_t index;
     uint32_t size;
     const void *data;
+    uint32_t source; /* the slot it was forwarded from, or index for a root */
 } fixed_write_t;
 
 static bool stage_fixed_write(nmo_engine_t *engine, eng_fixed_writes_t *batch, uint32_t index,
-                              const void *data, size_t size)
+                              uint32_t source, const void *data, size_t size)
 {
     eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[index];
     if (param->kind == ENG_PARAM_INPUT || param->myself || param->value.size != size ||
@@ -478,7 +491,7 @@ static bool stage_fixed_write(nmo_engine_t *engine, eng_fixed_writes_t *batch, u
     if (!eng_param_bytes_mut(engine, param) ||
         !eng_map_put(&batch->visited, index + 1u, (int32_t)batch->writes.count) ||
         !NMO_ARRAY_PUSH(&batch->writes, engine->host_allocator, write)) return false;
-    *write = (fixed_write_t){index, (uint32_t)size, data};
+    *write = (fixed_write_t){index, (uint32_t)size, data, source};
     return true;
 }
 
@@ -488,15 +501,15 @@ static bool stage_fixed_write(nmo_engine_t *engine, eng_fixed_writes_t *batch, u
 bool eng_prepare_fixed_write(nmo_engine_t *engine, eng_fixed_writes_t *batch,
                              eng_param_t *param, const void *data, size_t size)
 {
-    if (!param || !data || !size || (engine->trace &&
-        (engine->trace_events & ((UINT64_C(1) << NMO_ENGINE_EVENT_PARAMETER_COPY) |
-                                (UINT64_C(1) << NMO_ENGINE_EVENT_PARAMETER_WRITE))))) return false;
+    if (!param || !data || !size) return false;
     batch->visited.allocator = engine->host_allocator;
     size_t first = batch->writes.count;
     eng_param_t *params = engine->params.data;
-    if (!stage_fixed_write(engine, batch, (uint32_t)(param - params), data, size)) return false;
+    const uint32_t root = (uint32_t)(param - params);
+    if (!stage_fixed_write(engine, batch, root, root, data, size)) return false;
     for (size_t i = first; i < batch->writes.count; ++i) {
-        eng_param_t *src = &params[NMO_ARRAY_DATA(fixed_write_t, &batch->writes)[i].index];
+        const uint32_t from = NMO_ARRAY_DATA(fixed_write_t, &batch->writes)[i].index;
+        eng_param_t *src = &params[from];
         if (src->kind != ENG_PARAM_OUTPUT) continue;
         for (uint32_t j = 0; j < src->destination_count; ++j) {
             int32_t index = *eng_index(engine, src->first_destination + j);
@@ -504,7 +517,7 @@ bool eng_prepare_fixed_write(nmo_engine_t *engine, eng_fixed_writes_t *batch,
             eng_param_t *dest = &params[index];
             const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, dest->type);
             if ((hooks && hooks->copy_value) || !eng_types_compatible(engine, dest, src) ||
-                !stage_fixed_write(engine, batch, (uint32_t)index, data, size)) return false;
+                !stage_fixed_write(engine, batch, (uint32_t)index, from, data, size)) return false;
         }
     }
     return true;
@@ -519,6 +532,13 @@ void eng_finish_fixed_writes(nmo_engine_t *engine, eng_fixed_writes_t *batch, bo
             const fixed_write_t *write = &NMO_ARRAY_DATA(fixed_write_t, &batch->writes)[i];
             eng_param_t *param = &NMO_ARRAY_DATA(eng_param_t, &engine->params)[write->index];
             memcpy(eng_param_bytes_mut(engine, param), write->data, write->size);
+        }
+        /* Report the batch only once every slot holds its value. */
+        for (size_t i = 0; ENG_UNLIKELY(engine->trace) && i < batch->writes.count; ++i) {
+            const fixed_write_t write = NMO_ARRAY_DATA(fixed_write_t, &batch->writes)[i];
+            const eng_param_t *params = NMO_ARRAY_DATA(eng_param_t, &engine->params);
+            if (write.source == write.index) eng_trace_param_write(engine, params[write.index].id);
+            else trace_param_copy(engine, params[write.index].id, params[write.source].id);
         }
     }
     nmo_array_dispose(&batch->writes);
@@ -607,7 +627,7 @@ nmo_status_t eng_param_copy(nmo_engine_t *engine, eng_param_t *dest, eng_param_t
 
 static nmo_status_t observed_write(nmo_engine_t *engine, eng_param_t *param)
 {
-    eng_emit(engine, NMO_ENGINE_EVENT_PARAMETER_WRITE, -1, param->id, 0);
+    eng_trace_param_write(engine, param->id);
     return eng_param_data_changed(engine, param);
 }
 
@@ -686,7 +706,7 @@ nmo_status_t eng_param_clear(nmo_engine_t *engine, eng_param_t *param)
     else
 #endif
         eng_param_release_data(engine, param);
-    return eng_param_data_changed(engine, param);
+    return observed_write(engine, param);
 }
 
 /* ============================================================================
@@ -933,7 +953,7 @@ nmo_status_t eng_publish_word(nmo_engine_t *engine, eng_param_t *out, uint32_t r
     void *dst = eng_param_bytes_mut(engine, out);
     if (!dst) return NMO_ERR_NOMEM;
     memcpy(dst, &result, sizeof(result));
-    return eng_param_data_changed(engine, out);
+    return observed_write(engine, out);
 }
 
 static nmo_status_t eng_parameter_binary_bool(nmo_engine_t *engine, eng_param_t *left, eng_param_t *right,
@@ -1172,7 +1192,7 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     nmo_free(engine->host_allocator, zeros2);
     if (status != NMO_OK) return status;
     if (publish_ckbool) return eng_publish_word(engine, out, bool_result);
-    return eng_param_data_changed(engine, out);
+    return observed_write(engine, out);
 }
 
 nmo_status_t eng_operation_run(nmo_engine_t *engine, eng_operation_t *op)

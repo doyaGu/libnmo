@@ -320,11 +320,16 @@ static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
     for (size_t i = 0; i < argc; ++i)
         memcpy(values[i], args[i].value, args[i].size);
     if (target_data) memcpy(target_data, &target_id, sizeof(target_id));
+    for (size_t i = 0; i < argc; ++i) eng_trace_param_write(engine, storage[i]->id);
+    if (target_value) eng_trace_param_write(engine, target_value->id);
     eng_set_io_active(engine, in, true);
     int result = eng_execute_behavior(engine, selected);
     if (target_source >= 0) {
         target_data = eng_param_bytes_mut(engine, &NMO_ARRAY_DATA(eng_param_t, &engine->params)[target_source]);
-        if (target_data) memcpy(target_data, &previous, sizeof(previous));
+        if (target_data) {
+            memcpy(target_data, &previous, sizeof(previous));
+            eng_trace_param_write(engine, NMO_ARRAY_DATA(eng_param_t, &engine->params)[target_source].id);
+        }
     }
     node = &NMO_ARRAY_DATA(eng_node_t, &engine->nodes)[selected];
     bool completed = result == NMO_ENGINE_BR_OK && eng_io_active(engine, out) &&
@@ -1060,6 +1065,7 @@ nmo_status_t nmo_engine_block_set_local_bytes(nmo_engine_block_t *block, int pos
         if (!dst) return NMO_ERR_NOMEM;
         memmove(dst + offset, data, size);
     }
+    eng_trace_param_write(block->engine, param->id);
     return NMO_OK;
 }
 
@@ -1083,16 +1089,17 @@ nmo_status_t nmo_engine_block_set_local_value(nmo_engine_block_t *block, int pos
         if (size == 4) {
             uint32_t word;
             memcpy(&word, data, 4);
-            if (eng_param_load_u32_fast(e, slot) == word) return NMO_OK;
-            void *dst = eng_param_slot_mut(e, slot.idx);
-            if (!dst) return NMO_ERR_NOMEM;
-            memcpy(dst, &word, 4);
-        } else {
-            if (!memcmp(data, eng_param_slot_ro(e, slot.idx), 12)) return NMO_OK;
+            if (eng_param_load_u32_fast(e, slot) != word) {
+                void *dst = eng_param_slot_mut(e, slot.idx);
+                if (!dst) return NMO_ERR_NOMEM;
+                memcpy(dst, &word, 4);
+            }
+        } else if (memcmp(data, eng_param_slot_ro(e, slot.idx), 12)) {
             void *dst = eng_param_slot_mut(e, slot.idx);
             if (!dst) return NMO_ERR_NOMEM;
             memmove(dst, data, 12);
         }
+        eng_trace_param_write(e, param->id);
         return NMO_OK;
     }
     return param != NULL ? eng_param_write(block->engine, param, data, size) : NMO_ERR_NOT_FOUND;

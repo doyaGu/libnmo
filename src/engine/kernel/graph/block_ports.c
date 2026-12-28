@@ -993,4 +993,5 @@ void nmo_engine_block_reverse_input_string(nmo_engine_block_t *block, int input)
         text[i] = text[length - 1u - i];
         text[length - 1u - i] = value;
     }
+    eng_trace_param_write(block->engine, source->id);
 }

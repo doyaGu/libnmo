@@ -288,6 +288,8 @@ void eng_finish_parameter_storage_deletions(nmo_engine_t *engine);
 /* Store `size` bytes as `param`'s value, then copy it to its destinations (DataChanged). */
 nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const void *data,
                              size_t size);
+/* Report a completed store that did not go through the functions above. */
+void eng_trace_param_write(nmo_engine_t *engine, nmo_object_id_t id);
 /* Resize a variable-width output to zero and publish the empty value. */
 nmo_status_t eng_param_clear(nmo_engine_t *engine, eng_param_t *param);
 bool eng_set_myself(nmo_engine_t *engine, eng_param_t *param, nmo_object_id_t owner);

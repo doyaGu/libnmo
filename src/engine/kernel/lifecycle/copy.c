@@ -592,6 +592,7 @@ static void copy_param_value(nmo_engine_t *engine, const copy_set_t *set,
     if (eng_param_value(engine, source)->data == NULL || eng_param_copy_value(engine, dest, source, false) != NMO_OK) {
         return;
     }
+    bool remapped = false;
     if (nmo_guid_equals(dest->type,CKPGUID_OBJECTARRAY)) {
         for (size_t i = 0; i < eng_param_value(engine, dest)->size/4; i++) {
             nmo_object_id_t id;
@@ -601,6 +602,7 @@ static void copy_param_value(nmo_engine_t *engine, const copy_set_t *set,
                 uint8_t *data = eng_param_bytes_mut(engine, dest);
                 if (!data) return;
                 memcpy(data + 4 * i, &mapped, 4);
+                remapped = true;
             }
         }
     }
@@ -614,8 +616,10 @@ static void copy_param_value(nmo_engine_t *engine, const copy_set_t *set,
             void *data = eng_param_bytes_mut(engine, dest);
             if (!data) return;
             memcpy(data, &id, sizeof(id));
+            remapped = true;
         }
     }
+    if (remapped) eng_trace_param_write(engine, copy);
 }
 
 /* RCK3dEntity::Copy: the original's matrices, under its parent's copy (or its parent). */

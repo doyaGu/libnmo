@@ -839,7 +839,37 @@ TEST(engine_grids, shared_cells_cannot_collapse_a_path_to_its_endpoint)
     fixture_end(&f);
 }
 
-static void take_connected_path(size_t fail_at, size_t *attempts)
+/* What a parameter trace saw of one route. */
+typedef struct route_trace {
+    nmo_engine_t *engine;
+    unsigned writes, copies;
+} route_trace_t;
+
+static void count_route_events(const nmo_engine_event_t *e, void *user)
+{
+    route_trace_t *seen = user;
+    if (e->kind == NMO_ENGINE_EVENT_PARAMETER_WRITE) ++seen->writes;
+    if (e->kind != NMO_ENGINE_EVENT_PARAMETER_COPY) return;
+    ++seen->copies;
+    /* All slots of a batch are stored before the first of its events. */
+    const void *from, *to;
+    size_t from_size, to_size;
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(seen->engine, (nmo_object_id_t)e->result, &from, &from_size, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(seen->engine, e->object_id, &to, &to_size, NULL));
+    ASSERT_EQ(from_size, to_size);
+    ASSERT_EQ(0, memcmp(from, to, to_size));
+}
+
+static void trace_route(engine_fixture_t *f, route_trace_t *seen, uint64_t events)
+{
+    *seen = (route_trace_t){.engine = f->engine};
+    nmo_engine_set_trace(f->engine, events ? count_route_events : NULL, seen);
+    if (events) nmo_engine_set_trace_events(f->engine, events);
+}
+#define ROUTE_WRITES (UINT64_C(1) << NMO_ENGINE_EVENT_PARAMETER_WRITE)
+#define ROUTE_COPIES (UINT64_C(1) << NMO_ENGINE_EVENT_PARAMETER_COPY)
+
+static void take_connected_path(size_t fail_at, size_t *attempts, uint64_t events)
 {
     path_test_heap_t heap = {.base = nmo_allocator_default(), .fail_at = fail_at};
     nmo_allocator_t allocator = nmo_allocator_custom(path_test_alloc, path_test_free, &heap);
@@ -860,6 +890,8 @@ static void take_connected_path(size_t fail_at, size_t *attempts)
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, outputs[0], &sentinel, sizeof(sentinel)));
     float cost = -1;
     uint32_t id = array;
+    route_trace_t seen;
+    trace_route(&f, &seen, events);
     heap.armed = true;
     bool taken = nmo_engine_grid_path_take(f.engine, walker, NMO_ENGINE_GRID_PATH_ARRAY, &id, &cost);
     heap.armed = false;
@@ -886,6 +918,8 @@ static void take_connected_path(size_t fail_at, size_t *attempts)
         ASSERT_FLOAT_EQ(0.5f, actual.x, 0);
         ASSERT_FLOAT_EQ(0.5f, actual.z, 0);
     }
+    ASSERT_EQ(events & ROUTE_WRITES ? 2u : 0u, seen.writes);
+    ASSERT_EQ(events & ROUTE_COPIES ? 20u : 0u, seen.copies);
     fixture_end(&f);
     ASSERT_EQ(0u, heap.live);
 }
@@ -894,9 +928,15 @@ TEST(engine_grids, failed_path_take_preserves_every_forwarded_point)
 {
     /* Some allocations have fallbacks. Try every site in a fresh world. */
     size_t attempts = 0;
-    take_connected_path(SIZE_MAX, &attempts);
+    take_connected_path(SIZE_MAX, &attempts, 0);
     ASSERT_TRUE(attempts > 0);
-    for (size_t i = 0; i < attempts; ++i) take_connected_path(i, NULL);
+    for (size_t i = 0; i < attempts; ++i) take_connected_path(i, NULL, 0);
+}
+
+TEST(engine_grids, route_points_forward_the_same_under_a_parameter_trace)
+{
+    take_connected_path(SIZE_MAX, NULL, ROUTE_WRITES);
+    take_connected_path(SIZE_MAX, NULL, ROUTE_COPIES);
 }
 
 static void exercise_reused_path(nmo_engine_grid_path_form_t form)
@@ -978,6 +1018,52 @@ TEST(engine_grids, shorter_routes_replace_the_whole_array)
         check_straight_path(&f, NMO_ENGINE_GRID_PATH_ARRAY, id, count, request.goal.x, request.goal.z);
     }
     fixture_end(&f);
+}
+
+/* Path and cost are stored as one batch. Observing it must not refuse it. */
+TEST(engine_grids, solver_finds_the_same_route_under_a_parameter_trace)
+{
+    const uint64_t masks[] = {0, ROUTE_WRITES, ROUTE_COPIES, ROUTE_WRITES | ROUTE_COPIES};
+    for (int form = NMO_ENGINE_GRID_PATH_FOLLOW_ID; form <= NMO_ENGINE_GRID_PATH_CURVE; ++form) {
+        int32_t expected_path = 0;
+        float expected_cost = 0;
+        for (size_t mode = 0; mode < 4; ++mode) {
+            engine_fixture_t f;
+            nmo_object_id_t walker = begin_open_grid(&f, NULL);
+            nmo_object_id_t solver = solver_of(&f, walker, 3.5f, 0.5f, f.script_in), dest = 0;
+            ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                           CKPGUID_FLOAT, "Cost", &dest));
+            ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, BLOCK_POUT(&f, solver, 1), dest));
+            fixture_commit(&f, NULL);
+            ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local_param(&f, solver, 0), &form, sizeof(form)));
+            ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+            ASSERT_TRUE(nmo_engine_grid_path_build(f.engine, (int32_t[]){2}, 1));
+            nmo_engine_block_t block = {f.engine, eng_map_get(&f.engine->node_map, solver)};
+            ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, call_path_solver(&block, true));
+            ASSERT_EQ(NMO_OK, eng_managers_pre_process(f.engine));
+            route_trace_t seen;
+            trace_route(&f, &seen, masks[mode]);
+            ASSERT_EQ(NMO_ENGINE_BR_OK, call_path_solver(&block, false));
+            ASSERT_TRUE(nmo_engine_block_is_output_active(&block, 0));
+            ASSERT_FALSE(nmo_engine_block_is_output_active(&block, 1));
+            float cost, copied;
+            read_value(&f, BLOCK_POUT(&f, solver, 1), &cost, sizeof(cost));
+            read_value(&f, dest, &copied, sizeof(copied));
+            if (!mode) {
+                expected_path = output_int(&f, solver, 0);
+                expected_cost = cost;
+            }
+            ASSERT_EQ(expected_path, output_int(&f, solver, 0));
+            ASSERT_FLOAT_EQ(expected_cost, cost, 0);
+            ASSERT_FLOAT_EQ(cost, copied, 0);
+            /* The path and its cost, and each point an array holds as a parameter. */
+            const unsigned points = form == NMO_ENGINE_GRID_PATH_ARRAY
+                ? (unsigned)nmo_engine_array_row_count(f.engine, (nmo_object_id_t)expected_path) : 0u;
+            ASSERT_EQ(masks[mode] & ROUTE_WRITES ? 2u + points : 0u, seen.writes);
+            ASSERT_EQ(masks[mode] & ROUTE_COPIES ? 1u : 0u, seen.copies);
+            fixture_end(&f);
+        }
+    }
 }
 
 TEST(engine_grids, a_failed_path_export_can_be_retried)
@@ -1405,6 +1491,8 @@ REGISTER_TEST(engine_grids, failed_path_take_preserves_every_forwarded_point);
 REGISTER_TEST(engine_grids, failed_curve_reuse_preserves_control_points);
 REGISTER_TEST(engine_grids, failed_array_reuse_preserves_rows);
 REGISTER_TEST(engine_grids, shorter_routes_replace_the_whole_array);
+REGISTER_TEST(engine_grids, solver_finds_the_same_route_under_a_parameter_trace);
+REGISTER_TEST(engine_grids, route_points_forward_the_same_under_a_parameter_trace);
 REGISTER_TEST(engine_grids, follower_steers_along_the_path_to_its_end);
 REGISTER_TEST(engine_grids, a_failed_path_export_can_be_retried);
 REGISTER_TEST(engine_grids, first_path_registration_recovers_from_allocation_failure);

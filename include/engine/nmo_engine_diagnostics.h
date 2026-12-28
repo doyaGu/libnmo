@@ -47,9 +47,27 @@ typedef enum nmo_engine_event_kind {
     NMO_ENGINE_EVENT_FILE_LOADED,      /* behavior: the block that loaded it, if any;
                                           result: the loaded file (nmo_engine_load), or -1
                                           when it could not be loaded */
-    /* Opt-in detailed events. object is the destination. COPY result holds
-     * the source ID's uint32 bit pattern; WRITE result is zero. Callbacks
-     * may read the completed value. */
+    /* Opt-in detailed events: a store into a parameter's value has completed.
+     * object is the parameter stored into; behavior is always zero.
+     * WRITE: a value was set, cleared, edited in place or produced by an
+     *   operation; result is zero.
+     * COPY: the parameter took another's value, also when an output forwards
+     *   it to a destination; result holds the source ID's uint32 bit pattern
+     *   (zero for a source without an ID, the object itself when an output
+     *   publishes bytes already stored in it).
+     * One event follows each completed store, even when the bytes are the
+     * same, and precedes the events of the destinations it is forwarded to.
+     * Stores committed as one batch (a route's outputs or points) are reported
+     * after the whole batch, each parameter once. Copying an object reports
+     * COPY, then WRITE if the value was redirected to a copied object.
+     * Not reported: a store that failed (a failing operation function may
+     * still have changed the output's bytes); storage without an ID; the
+     * state a block keeps through a pointer into a local (LOD, lens flares);
+     * and values set by creating, loading, retyping, resetting or restoring
+     * objects, by giving a "This" parameter its owner, or cleared because the
+     * object they name was deleted.
+     * Callbacks may read the completed value. They must not change the engine
+     * except to request its destruction. */
     NMO_ENGINE_EVENT_PARAMETER_WRITE,
     NMO_ENGINE_EVENT_PARAMETER_COPY,
 } nmo_engine_event_kind_t;
