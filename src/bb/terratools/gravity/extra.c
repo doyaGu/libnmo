@@ -1,11 +1,11 @@
 /** @file extra.c Pickup orbit, flight, and script activation. */
 
 #include "gravity.h"
+#include "extra_motion.h"
 
 #include "engine/sdk/nmo_engine_object.h"
 #include "engine/sdk/nmo_engine_overlay.h"
 
-#include <math.h>
 #include <string.h>
 
 /* The pickup uses fixed offsets in the child names to identify its parts. */
@@ -54,12 +54,6 @@ static nmo_object_id_t extra_child(nmo_engine_t *engine, nmo_object_id_t id, siz
         }
     }
     return 0;
-}
-
-static float extra_distance2(const nmo_vector_t *a, const nmo_vector_t *b)
-{
-    return (b->z - a->z) * (b->z - a->z) + (b->y - a->y) * (b->y - a->y) +
-           (b->x - a->x) * (b->x - a->x);
 }
 
 static nmo_object_id_t extra_local_object(nmo_engine_block_t *b, int pos)
@@ -215,16 +209,7 @@ static int extra_idle(nmo_engine_block_t *b, extra_state_t *state)
             nmo_matrix_from_rotation(&rotation, axis, speed);
             nmo_vector_t p;
             nmo_vector_transform_direction(&p, &rotation, &local);
-            double length = sqrt((double)(p.z * p.z + p.y * p.y + p.x * p.x));
-            if (length != 2.0) {
-                /* back on the sphere of radius 2 */
-                double inverse = 1.0 / length;
-                float x = (float)(inverse * p.x), y = (float)(p.y * inverse);
-                float z = (float)(inverse * p.z + inverse * p.z);
-                p.x = x + x;
-                p.y = y + y;
-                p.z = z;
-            }
+            extra_to_orbit(&p);
             gravity_set_position(b, state->balls[i].ball, &p, target);
         }
         return NMO_ENGINE_BR_OK;
@@ -280,9 +265,11 @@ static int extra_away(nmo_engine_block_t *b, extra_state_t *state)
         nmo_vector_t old = small->position;
         nmo_vector_t pos = gravity_position(b, small->ball, 0);
         small->position = pos;
-        nmo_vector_t next = {(pos.x - old.x) * damping + (pos.x - away.x) * force + pos.x,
-                             (pos.y - old.y) * damping + (pos.y - away.y) * force + pos.y,
-                             (pos.z - old.z) * damping + (pos.z - away.z) * force + pos.z};
+        /* The DLL stores the distances from away for y and z, not for x */
+        const float away_y = pos.y - away.y, away_z = pos.z - away.z;
+        nmo_vector_t next = {extra_fly(pos.x, old.x, (double)pos.x - away.x, damping, force),
+                             extra_fly(pos.y, old.y, away_y, damping, force),
+                             extra_fly(pos.z, old.z, away_z, damping, force)};
         gravity_set_position(b, small->ball, &next, 0);
     }
     return NMO_ENGINE_BR_OK;
@@ -333,9 +320,9 @@ static int extra_homing(nmo_engine_block_t *b, extra_state_t *state)
             nmo_vector_t old = small->position;
             small->position = pos;
             nmo_vector_t next = {
-                (ball_pos.x - pos.x) * small->force * time + (pos.x - old.x) * damping + pos.x,
-                (ball_pos.y - pos.y) * small->force * time + (pos.y - old.y) * damping + pos.y,
-                (ball_pos.z - pos.z) * small->force * time + (pos.z - old.z) * damping + pos.z};
+                extra_chase(ball_pos.x, pos.x, old.x, small->force, time, damping),
+                extra_chase(ball_pos.y, pos.y, old.y, small->force, time, damping),
+                extra_chase(ball_pos.z, pos.z, old.z, small->force, time, damping)};
             gravity_set_position(b, small->ball, &next, 0);
         }
     }

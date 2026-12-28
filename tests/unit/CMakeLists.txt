@@ -538,6 +538,7 @@ if(TARGET nmo_engine)
         test_engine_transform
         test_engine_entity_pose
         test_engine_sound_replay
+        test_tt_extra_motion
         test_engine_move_to
         test_engine_mimic
         test_engine_quaternion
