@@ -443,7 +443,7 @@ set_target_properties(p2_consumer PROPERTIES
         encoding="utf-8",
     )
     (cons_src / "main.c").write_text(
-        """#include "extension/nmo_ck2_bridge.h"
+        """#include "engine/nmo_ck2_bridge.h"
 #include <stdio.h>
 int main(void) {
     nmo_ck2_bridge_options_t opts = {0};

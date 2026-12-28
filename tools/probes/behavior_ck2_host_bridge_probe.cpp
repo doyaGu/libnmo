@@ -2,7 +2,7 @@
 #include "core/nmo_shared_library.h"
 #include "document/nmo_document_load.h"
 #include "engine/nmo_engine.h"
-#include "extension/nmo_ck2_bridge.h"
+#include "engine/nmo_ck2_bridge.h"
 #include "object/nmo_context.h"
 
 #include <cstdio>

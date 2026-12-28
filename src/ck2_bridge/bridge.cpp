@@ -1,4 +1,4 @@
-#include "extension/nmo_ck2_bridge.h"
+#include "engine/nmo_ck2_bridge.h"
 #include "core/nmo_shared_library.h"
 
 #if defined(__GNUC__) && !defined(__clang__)

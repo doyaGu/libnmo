@@ -7,6 +7,7 @@
 #include "test_framework.h"
 #include "nmo.h"
 #include "nmo_engine.h"
+#include "engine/nmo_ck2_bridge.h"
 #include "engine/nmo_engine_checkpoint.h"
 #include "engine/nmo_engine_diagnostics.h"
 #include "engine/nmo_engine_export.h"
@@ -38,6 +39,8 @@ TEST(engine_headers_standalone, promoted_headers_and_tier_macros_compile)
 #endif
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_ENGINE_EXPORT_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_ENGINE_EXPORT_API_TIER);
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_CK2_BRIDGE_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_CK2_BRIDGE_API_TIER);
 
     const float ident[3][3] = {
         {1.0f, 0.0f, 0.0f},

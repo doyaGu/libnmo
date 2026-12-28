@@ -691,11 +691,6 @@ if(NOT NMO_BUILD_ENGINE)
         PATTERN "region" EXCLUDE
     )
 endif()
-if(NOT (NMO_BUILD_ENGINE AND (NMO_CK2_SOURCE_DIR OR NMO_CK2_LIBRARY_DIR)))
-    list(APPEND _nmo_engine_header_exclusions
-        PATTERN "extension/nmo_ck2_bridge.h" EXCLUDE
-    )
-endif()
 install(DIRECTORY include/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     FILES_MATCHING
