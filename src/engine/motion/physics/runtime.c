@@ -31,10 +31,8 @@ static void visit_physics(const nmo_engine_t *engine, const void *state, eng_tra
     ENG_TRANSFER(v, physics->body_index);
     ENG_TRANSFER(v, physics->contacts.count);
     ENG_TRANSFER(v, physics->cached_count);
-    for (size_t i = 0; i < 128; ++i) {
-        ENG_TRANSFER(v, physics->shape_slots[i]);
-        ENG_TRANSFER(v, physics->cached_names[i]);
-    }
+    for (size_t i = 0; i < ENG_PHYSICS_SHAPE_SLOTS; ++i) ENG_TRANSFER(v, physics->shape_slots[i]);
+    for (size_t i = 0; i < ENG_PHYSICS_SURFACE_NAMES; ++i) ENG_TRANSFER(v, physics->cached_names[i]);
     const eng_physics_contacts_t *items = NMO_ARRAY_DATA(eng_physics_contacts_t, &physics->contacts);
     for (size_t i = 0; i < physics->contacts.capacity; ++i) {
         v->visit(v, &items[i], offsetof(eng_physics_contacts_t, groups));

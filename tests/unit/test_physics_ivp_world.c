@@ -289,11 +289,24 @@ static ivp_body_t *append_sphere(nmo_physics_ivp_t *p, nmo_object_id_t id)
     return b;
 }
 
-static void check_body_order(size_t initial, bool replace)
+/* Named shapes stay for the life of a world, long after their bodies. */
+static bool name_shapes(nmo_physics_ivp_t *p, nmo_ivp_shape_t *shape, size_t count)
 {
+    if (!count) return true;
+    if (!nmo_reserve_items(p->allocator, (void **)&p->shapes, 0, &p->shape_capacity,
+                           count, sizeof(*p->shapes))) return false;
+    shape->references = count + 1; /* the caller owns the storage */
+    while (p->shape_count < count) p->shapes[p->shape_count++] = shape;
+    return true;
+}
+
+static void check_body_order(size_t initial, bool replace, size_t shapes)
+{
+    nmo_ivp_shape_t named[2] = {{.name = "Floor"}, {.name = "Floor"}};
     nmo_physics_ivp_t *a = new_adapter(), *b = new_adapter();
     ASSERT_NOT_NULL(a);
     ASSERT_NOT_NULL(b);
+    ASSERT_TRUE(name_shapes(a, &named[0], shapes) && name_shapes(b, &named[1], shapes));
     for (size_t i = 0; i < initial; ++i) {
         ASSERT_NOT_NULL(append_sphere(a, (nmo_object_id_t)(7 + i)));
         ASSERT_NOT_NULL(append_sphere(b, (nmo_object_id_t)(7 + i)));
@@ -362,17 +375,23 @@ static void check_body_order(size_t initial, bool replace)
 
 TEST(ivp_world, append_bindings_after_publisher_exit)
 {
-    check_body_order(1, false);
+    check_body_order(1, false, 0);
 }
 
 TEST(ivp_world, replace_body_generation_after_publisher_exit)
 {
-    check_body_order(1, true);
+    check_body_order(1, true, 0);
 }
 
 TEST(ivp_world, retain_creation_order_when_reusing_a_compacted_proxy)
 {
-    check_body_order(3, true);
+    check_body_order(3, true, 0);
+}
+
+TEST(ivp_world, append_body_with_more_named_shapes_than_body_slots)
+{
+    check_body_order(1, false, NMO_IVP_BODY_SLOTS + 2);
+    check_body_order(3, true, NMO_IVP_SHAPE_LIMIT);
 }
 
 static bool prepare_joint_slots(nmo_physics_ivp_t *p)
@@ -453,6 +472,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(ivp_world, append_bindings_after_publisher_exit);
     REGISTER_TEST(ivp_world, replace_body_generation_after_publisher_exit);
     REGISTER_TEST(ivp_world, retain_creation_order_when_reusing_a_compacted_proxy);
+    REGISTER_TEST(ivp_world, append_body_with_more_named_shapes_than_body_slots);
     REGISTER_TEST(ivp_world, transfer_rebinds_permuted_joint_slots_after_sender_exit);
 #endif
     REGISTER_TEST(ivp_world, restore_motion_into_peer_bindings_after_sender_exit);

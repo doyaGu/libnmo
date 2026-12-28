@@ -1061,12 +1061,16 @@ static int install_body(nmo_engine_t *engine, nmo_engine_physics_object_t desc,
     const char *surface = desc.collision_surface != NULL ? desc.collision_surface : "";
     nmo_object_id_t *local_meshes = NULL;
     nmo_engine_physics_ball_t *local_sphere = NULL;
+    const bool new_surface = surface[0] != '\0' && balls <= 0 && !eng_physics_has_surface(engine, surface);
 #ifdef NMO_COW_ENABLED
+    /* A body outside the slots allocates, and its world can no longer be handed to
+     * another worker. A full name table only matters to a surface it has not seen. */
     eng_shape_slot_t *slot = NULL;
     if (engine->runtime_region && balls <= 1 && convex <= 4 && concave <= 4 - convex &&
         strlen(surface) < sizeof(physics->shape_slots[0].surface) &&
-        strlen(group) < sizeof(physics->shape_slots[0].group) && physics->cached_count < 128) {
-        for (size_t i = 0; i < 128; ++i) {
+        strlen(group) < sizeof(physics->shape_slots[0].group) &&
+        (!new_surface || physics->cached_count < ENG_PHYSICS_SURFACE_NAMES)) {
+        for (size_t i = 0; i < ENG_PHYSICS_SHAPE_SLOTS; ++i) {
             if (physics->shape_slots[i].used) continue;
             slot = &physics->shape_slots[i];
             memset(slot, 0, sizeof(*slot));
@@ -1116,7 +1120,7 @@ static int install_body(nmo_engine_t *engine, nmo_engine_physics_object_t desc,
         }
     } else {
         desc.shape = NMO_ENGINE_PHYSICS_POLYGON;
-        if (!eng_physics_has_surface(engine, surface)) {
+        if (new_surface) {
             int32_t valid_meshes = 0;
             for (int32_t i = 0; i < convex; i++) {
                 const nmo_mesh_state_t *mesh = mesh_state(engine, meshes[i]);
@@ -1210,7 +1214,7 @@ static int install_body(nmo_engine_t *engine, nmo_engine_physics_object_t desc,
         }
     }
 #ifdef NMO_COW_ENABLED
-    if (slot && remember_surface && physics->cached_count < 128)
+    if (slot && remember_surface && physics->cached_count < ENG_PHYSICS_SURFACE_NAMES)
         memcpy(physics->cached_names[physics->cached_count++], slot->surface, sizeof(slot->surface));
 #endif
     if (cached.value) NMO_ARRAY_DATA(eng_blob_h, &physics->surfaces)[physics->surfaces.count++] = cached;

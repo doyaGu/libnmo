@@ -137,6 +137,8 @@ struct nmo_physics_ivp {
     /* Stable destination for an appended CK binding. The creation-order
      * list may move independently when an earlier body retires. */
 #define NMO_IVP_BODY_SLOTS 128u
+/* Named shapes a transfer can describe. They outlive their bodies, so there are more. */
+#define NMO_IVP_SHAPE_LIMIT 256u
     ivp_body_t body_slots[NMO_IVP_BODY_SLOTS];
 #endif
 };

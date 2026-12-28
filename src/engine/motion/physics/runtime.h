@@ -7,6 +7,11 @@
 #include "engine/sdk/nmo_engine_physics_blocks.h"
 
 #ifdef NMO_COW_ENABLED
+enum {
+    ENG_PHYSICS_SHAPE_SLOTS = 128,   /* bodies alive at once */
+    ENG_PHYSICS_SURFACE_NAMES = 256, /* names seen since the last reset, never freed singly */
+};
+
 /* Short polygon descriptions have fixed addresses while a provider is using
  * them. Bodies carry a one-based slot, never another world's blob offset. */
 typedef struct eng_shape_slot {
@@ -147,8 +152,8 @@ typedef struct eng_physics {
     nmo_engine_physics_block_callbacks_t callbacks;
     uint8_t body_index[256]; /* one-based creation order for the first 128 bodies */
 #ifdef NMO_COW_ENABLED
-    eng_shape_slot_t shape_slots[128];
-    char cached_names[128][64];
+    eng_shape_slot_t shape_slots[ENG_PHYSICS_SHAPE_SLOTS];
+    char cached_names[ENG_PHYSICS_SURFACE_NAMES][64];
     size_t cached_count;
 #endif
 } eng_physics_t;

@@ -90,16 +90,19 @@ typedef struct binding_root {
     ivp_body_t bank[NMO_IVP_BODY_SLOTS];
     ivp_body_t *items[NMO_IVP_BODY_SLOTS];
     uint32_t by_slot[NMO_IVP_BODY_SLOTS];
-    nmo_ivp_shape_t *names[NMO_IVP_BODY_SLOTS];
+    size_t name_count;
+    nmo_ivp_shape_t *names[]; /* the named shapes and the free entries after them */
 } binding_root_t;
 
 static binding_root_t *capture_bindings(const nmo_physics_ivp_t *p)
 {
     if (p->body_capacity < NMO_IVP_BODY_SLOTS || p->slot_capacity < NMO_IVP_BODY_SLOTS ||
-        p->body_count >= NMO_IVP_BODY_SLOTS || p->shape_count > NMO_IVP_BODY_SLOTS)
+        p->body_count >= NMO_IVP_BODY_SLOTS || p->shape_count > NMO_IVP_SHAPE_LIMIT)
         return NULL;
-    binding_root_t *r = calloc(1, sizeof(*r));
+    const size_t count = p->shape_capacity < NMO_IVP_SHAPE_LIMIT ? p->shape_capacity : NMO_IVP_SHAPE_LIMIT;
+    binding_root_t *r = calloc(1, sizeof(*r) + count * sizeof(*r->names));
     if (!r) return NULL;
+    r->name_count = count;
     r->bodies = p->body_count;
     r->slots = p->slot_count;
     r->shapes = p->shape_count;
@@ -109,7 +112,6 @@ static binding_root_t *capture_bindings(const nmo_physics_ivp_t *p)
     memcpy(r->bank, p->body_slots, sizeof(r->bank));
     memcpy(r->items, p->bodies, sizeof(r->items));
     memcpy(r->by_slot, p->by_slot, sizeof(r->by_slot));
-    size_t count = p->shape_capacity < NMO_IVP_BODY_SLOTS ? p->shape_capacity : NMO_IVP_BODY_SLOTS;
     if (count) memcpy(r->names, p->shapes, count * sizeof(*r->names));
     return r;
 }
@@ -294,7 +296,7 @@ static bool only_binding_changes(const nmo_physics_ivp_t *p, const nmo_ivp_image
     const binding_root_t *r = root->adapter;
     if (!r || !root->map || changed < n || p->body_count > NMO_IVP_BODY_SLOTS ||
         p->slot_count > NMO_IVP_BODY_SLOTS || r->slots > NMO_IVP_BODY_SLOTS ||
-        p->shape_count < r->shapes || p->shape_count > NMO_IVP_BODY_SLOTS ||
+        p->shape_count < r->shapes || p->shape_count > r->name_count ||
         p->bodies != r->order || p->by_slot != r->indices || p->shapes != r->cache)
         return false;
     bool used[NMO_IVP_BODY_SLOTS] = {false};
@@ -912,7 +914,7 @@ bool nmo_ivp_motion_restore(nmo_physics_ivp_t *p, uint64_t root, const nmo_ivp_m
         for (size_t i = 0; i < m->slots; ++i) local[i] = p->joints[m->order[i]];
     }
 #ifdef NMO_COW_ENABLED
-    nmo_ivp_shape_t *pending[NMO_IVP_BODY_SLOTS];
+    nmo_ivp_shape_t *pending[NMO_IVP_SHAPE_LIMIT];
     if (t) memset(pending, 0, sizeof(pending));
 #endif
     if (
@@ -998,7 +1000,8 @@ static size_t image_bytes(const void *handle, nmo_engine_checkpoint_stats_t *sta
 #if defined(NMO_COW_ENABLED) && defined(NMO_IVP_HANDLE_WORLD)
            (image->map ? nmo_platform_heap_bytes(image->map, sizeof(*image->map) +
                                           image->map->count * sizeof(motion_body_t)) : 0) +
-           nmo_platform_heap_bytes(image->adapter, sizeof(binding_root_t)) +
+           nmo_platform_heap_bytes(image->adapter, image->adapter ? sizeof(binding_root_t) +
+                                   image->adapter->name_count * sizeof(nmo_ivp_shape_t *) : 0) +
            nmo_platform_heap_bytes(image->bindings, image->joint_slots * sizeof(*image->bindings)) +
 #endif
            nmo_platform_heap_bytes(image->bytes, image->size) +
