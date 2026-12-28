@@ -457,6 +457,92 @@ TEST(block_edits, nested_component_preserves_members)
     fixture_end(&f);
 }
 
+TEST(block_edits, editing_physicalize_recreates_the_shape_inputs)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t block = fixture_block(&f, NMO_GUID(0x7522370e, 0x37ec15ec), "Physicalize");
+    ASSERT_TRUE(block != 0);
+    const nmo_behavior_state_t *state = fixture_state(&f, block);
+    nmo_object_id_t previous = BLOCK_PIN(&f, block, 11);
+    nmo_object_id_t surface = BLOCK_PIN(&f, block, 10);
+    nmo_object_id_t settings[3];
+    for (size_t i = 0; i < 3; i++) settings[i] = nmo_behavior_ref_array_get_id(&state->local_parameters, i);
+    const char original[] = "Existing surface";
+    nmo_object_id_t source = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, surface, &source));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source, original, sizeof(original)));
+    const int32_t counts[] = {2, 1, 1};
+    for (size_t i = 0; i < 3; i++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, settings[i], &counts[i], sizeof(counts[i])));
+    }
+    const char *names[] = {"convex 1", "convex 2", "ball position 1", "ball radius 1", "concave 1"};
+    nmo_object_id_t pins[5] = {0};
+    for (int edit = 0; edit < 2; edit++) {
+        int32_t result = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, block, &result));
+        ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+        ASSERT_EQ(0, nmo_engine_object_class(f.engine, previous));
+        for (size_t i = 0; i < 5; i++) {
+            ASSERT_EQ(0, nmo_engine_object_class(f.engine, pins[i]));
+            pins[i] = nmo_engine_object_named(f.engine, names[i], NMO_CID_PARAMETERIN);
+            ASSERT_TRUE(pins[i] != 0);
+            const void *value = NULL;
+            ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_engine_param_value(f.engine, pins[i], &value, NULL, NULL));
+        }
+    }
+    const int32_t negative = -1;
+    for (size_t i = 0; i < 3; i++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, settings[i], &negative, sizeof(negative)));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, block, NULL));
+    for (size_t i = 0; i < 5; i++) ASSERT_EQ(0, nmo_engine_object_class(f.engine, pins[i]));
+    const void *data = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, surface, &data, NULL, NULL));
+    ASSERT_STR_EQ("Existing surface", (const char *)data);
+    fixture_end(&f);
+}
+
+TEST(block_edits, editing_ball_joint_settings_recreates_the_optional_inputs)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t joint = fixture_block(&f, NMO_GUID(0x5e624f0a, 0x35160450), "Ball Joint");
+    ASSERT_TRUE(joint != 0);
+    const nmo_behavior_state_t *behavior = fixture_state(&f, joint);
+    nmo_object_id_t setting = nmo_behavior_ref_array_get_id(&behavior->local_parameters, 1);
+    nmo_object_id_t first_position = BLOCK_PIN(&f, joint, 1);
+    ASSERT_TRUE(setting != 0 && first_position != 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+
+    nmo_object_id_t old_position = 0, old_referential = 0;
+    const int32_t on = 0x100;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, setting, &on, sizeof(on)));
+    for (int edit = 0; edit < 2; edit++) {
+        int32_t result = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, joint, &result));
+        ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+        nmo_object_id_t position = nmo_engine_object_named(f.engine, "Position 2", NMO_CID_PARAMETERIN);
+        nmo_object_id_t referential = nmo_engine_object_named(f.engine, "Referential 2", NMO_CID_PARAMETERIN);
+        ASSERT_TRUE(position != 0 && position != old_position);
+        ASSERT_TRUE(referential != 0 && referential != old_referential);
+        ASSERT_EQ(0, nmo_engine_object_class(f.engine, old_position));
+        ASSERT_EQ(0, nmo_engine_object_class(f.engine, old_referential));
+        old_position = position;
+        old_referential = referential;
+    }
+    const int32_t off = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, setting, &off, sizeof(off)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, joint, NULL));
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, old_position));
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, old_referential));
+    ASSERT_STR_EQ("Position 1", nmo_engine_object_name(f.engine, first_position));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(block_edits, component_parameter_type);
     REGISTER_TEST(block_edits, nested_component_preserves_members);
@@ -468,4 +554,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(block_edits, component_parameter_ids);
     REGISTER_TEST(block_edits, component_inline_tuple);
     REGISTER_TEST(block_edits, component_retains_unconnected_member);
+    REGISTER_TEST(block_edits, editing_physicalize_recreates_the_shape_inputs);
+    REGISTER_TEST(block_edits, editing_ball_joint_settings_recreates_the_optional_inputs);
 TEST_MAIN_END()

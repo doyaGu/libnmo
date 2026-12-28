@@ -5,12 +5,11 @@
  *        runs are counted) and what the outputs hold.
  */
 
-#include "engine_fixture.h"
+#include "engine_entity_fixture.h"
 #include "engine/sdk/nmo_engine_collision.h"
 #include "../../src/engine/engine_internal.h"
 
 #include "core/nmo_array.h"
-#include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/nmo_ref.h"
 #include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_group_schemas.h"
@@ -1021,6 +1020,39 @@ TEST(engine_logics, timer_demands_duration_after_reset_and_before_publishing_the
     fixture_end(&f);
 }
 
+TEST(engine_logics, collision_queries_use_positions_for_missing_geometry)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t camera = fixture_create(&f, NMO_CID_CAMERA, "Camera");
+    nmo_object_id_t empty = fixture_create(&f, NMO_CID_3DENTITY, "Empty mesh");
+    nmo_object_id_t point = fixture_create(&f, NMO_CID_3DENTITY, "No mesh");
+    nmo_object_id_t parent = fixture_create(&f, NMO_CID_3DENTITY, "Behind camera");
+    nmo_object_id_t mesh = fixture_create(&f, NMO_CID_MESH, "Empty");
+    ASSERT_TRUE(place_entity(&f, camera, 0, 0, 0, 0));
+    ASSERT_TRUE(place_entity(&f, point, 0, 1, 20, 0));
+    ASSERT_TRUE(place_entity(&f, parent, 0, 0, -20, 0));
+    ASSERT_TRUE(place_entity(&f, empty, 0, 0, 20, parent));
+    ((nmo_3dentity_state_t *)fixture_state(&f, empty))->current_mesh = nmo_ref_from_id(mesh);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_ENGINE_FIRST_ABOVE, nmo_engine_collision_vertical_overlap(f.engine, point, empty));
+    ASSERT_EQ(NMO_ENGINE_SECOND_ABOVE, nmo_engine_collision_vertical_overlap(f.engine, empty, point));
+    ASSERT_FALSE(nmo_engine_collision_faces(f.engine, point, empty));
+    for (int local = 0; local < 2; ++local) {
+        ASSERT_TRUE(nmo_engine_collision_frustum(f.engine, camera, point, local, false));
+        ASSERT_TRUE(nmo_engine_collision_frustum(f.engine, camera, point, local, true));
+        ASSERT_FALSE(nmo_engine_collision_frustum(f.engine, camera, parent, local, false));
+        ASSERT_TRUE(nmo_engine_collision_frustum(f.engine, camera, parent, local, true));
+    }
+    eng_entity_set_user_box(f.engine, eng_entity_index(f.engine, point),
+                            &(nmo_vector_t){-1, -3, -1}, &(nmo_vector_t){1, 1, 1}, true);
+    ASSERT_EQ(NMO_ENGINE_HEIGHT_CONTAINED, nmo_engine_collision_vertical_overlap(f.engine, point, empty));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_logics, the_virtools_pack_registers_the_entire_dll);
     REGISTER_TEST(engine_logics, per_second_scales_all_components_of_wide_parameters);
@@ -1040,4 +1072,5 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_logics, box_raycast_uses_the_requested_depth);
     REGISTER_TEST(engine_logics, proximity_and_modify_component);
     REGISTER_TEST(engine_logics, ray_boxes_obstacles_and_the_view_frustum);
+    REGISTER_TEST(engine_logics, collision_queries_use_positions_for_missing_geometry);
 TEST_MAIN_END()

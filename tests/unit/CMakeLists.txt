@@ -540,6 +540,7 @@ if(TARGET nmo_engine)
         test_engine_mimic
         test_engine_quaternion
         test_engine_scene
+        test_engine_lifecycle
         test_engine_runtime_opt
         test_engine_vm_runtime
         test_engine_particle_evolution

@@ -31,15 +31,23 @@
 
 static nmo_allocator_t g_heap;
 
+static nmo_world_t *world_for(nmo_context_t *ctx, nmo_allocator_t *allocator)
+{
+    nmo_world_t *world = NULL;
+    nmo_world_desc_t desc = {.allocator = allocator, .types = nmo_context_get_type_registry(ctx)};
+    return nmo_world_create(&desc, &world) == NMO_OK ? world : NULL;
+}
+
 static nmo_world_t *open_world(nmo_context_t **ctx, nmo_allocator_t *allocator)
 {
     *ctx = nmo_context_create(NULL);
-    if (*ctx == NULL) return NULL;
-    nmo_world_t *world = NULL;
-    nmo_world_desc_t desc = {
-        .allocator = allocator, .types = nmo_context_get_type_registry(*ctx),
-    };
-    return nmo_world_create(&desc, &world) == NMO_OK ? world : NULL;
+    return *ctx != NULL ? world_for(*ctx, allocator) : NULL;
+}
+
+static void close_world(nmo_world_t *world, nmo_context_t *ctx)
+{
+    nmo_world_destroy(world);
+    nmo_context_release(ctx);
 }
 
 static bool class_registered(nmo_context_t *ctx, nmo_class_id_t cid)
@@ -147,8 +155,7 @@ TEST(world_storage, ids_stay_in_order_across_windows)
         .class_id = NMO_CID_3DENTITY, .first_id = 4, .last_id = 12});
     ASSERT_TRUE(WALKED(w, 5, 7, 10, 12));
     ASSERT_STR_EQ("five", nmo_world_name(world, 5));
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 TEST(world_storage, walks_follow_class_and_engine_order)
@@ -209,8 +216,7 @@ TEST(world_storage, walks_follow_class_and_engine_order)
     ASSERT_NOT_NULL(nmo_world_get(world, 6, NMO_CID_BEOBJECT));
     ASSERT_TRUE(nmo_world_is_a(world, 7, NMO_CID_3DENTITY));
     ASSERT_FALSE(nmo_world_is_a(world, 6, NMO_CID_3DENTITY));
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 TEST(world_storage, segments_grow_and_keep_rows_in_order)
@@ -264,8 +270,7 @@ TEST(world_storage, segments_grow_and_keep_rows_in_order)
     for (nmo_object_id_t id = 1; id <= 200; id++) {
         if (id != 50 && id != 51 && id != 120) ASSERT_EQ(id, marked(world, id));
     }
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 TEST(world_storage, chunk_only_objects_keep_a_record)
@@ -294,8 +299,7 @@ TEST(world_storage, chunk_only_objects_keep_a_record)
     ASSERT_TRUE(WALKED(w, 2));
     w = walk(world, (nmo_world_query_desc_t){0});
     ASSERT_TRUE(WALKED(w, 2, 3));
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 /* Hook calls, by object */
@@ -442,8 +446,7 @@ TEST(world_storage, sparse_components_keep_their_alignment)
             ASSERT_EQ(id, b[2]);
         }
     }
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 /* A hook that tries to change the world's structure, and what the world said */
@@ -575,8 +578,7 @@ TEST(world_storage, failed_adds_leave_nothing_behind)
     walk_t w = walk(world, (nmo_world_query_desc_t){.class_id = NMO_CID_3DENTITY});
     ASSERT_TRUE(WALKED(w, 2, 6));
     ASSERT_EQ((size_t)2, w.ranges);
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 TEST(world_storage, column_components_grow_past_fifteen)
@@ -601,8 +603,7 @@ TEST(world_storage, column_components_grow_past_fifteen)
     ASSERT_NOT_NULL(col23);
     *col23 = 0x12345678u;
     ASSERT_EQ(0x12345678u, *(const uint32_t *)nmo_world_get(world, 1, cols[23]));
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 TEST(world_storage, records_and_references)
@@ -635,8 +636,7 @@ TEST(world_storage, records_and_references)
     ASSERT_EQ(0u, nmo_world_ref(world, 0, &to_one));
     ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, nmo_world_add(world, 1, NMO_CID_GROUP, NULL));
     ASSERT_EQ(0u, nmo_world_ref(world, 0, &to_one));
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 /* States hold world IDs: a stored ID is the object's, read whether or not it is there, and a
@@ -663,8 +663,7 @@ TEST(world_storage, stored_ids_are_world_ids)
     ASSERT_EQ(77u, ref.id);
     ASSERT_EQ(NMO_OK, nmo_world_remove(world, 2));
     ASSERT_FALSE(nmo_world_ref_to(world, 1, 2, &ref));
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 /* Every object's arrays go in the world's own arena, and every state is written in place */
@@ -692,8 +691,7 @@ TEST(world_storage, arrays_go_in_the_worlds_arena)
     const nmo_3dentity_state_t *read = nmo_world_get(world, 1, NMO_CID_3DENTITY);
     ASSERT_EQ(2u, nmo_world_ref(world, 1, &read->mesh_ids[0]));
     ASSERT_NULL(nmo_world_get_mut(world, 3, NMO_CID_3DENTITY));
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 static bool keep_odd(void *user, nmo_object_id_t id)
@@ -736,8 +734,7 @@ TEST(world_storage, names_are_found_in_id_order)
     }
     ASSERT_EQ((size_t)4, walked);
     ASSERT_NULL(nmo_world_iter_name(&it, 0));
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 /* A hidden object keeps its ID, name and state out of every read and walk until shown again; it
@@ -829,8 +826,7 @@ TEST(world_storage, refused_calls_change_nothing)
     /* The next window starts where the last good one ended */
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, 1, &first));
     ASSERT_EQ(5u, first);
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 TEST(world_storage, create_needs_an_allocator_and_types)
@@ -911,14 +907,6 @@ static void close_doc(loaded_doc_t *d)
     nmo_context_release(d->ctx);
 }
 
-static nmo_world_t *world_for(const loaded_doc_t *d, nmo_allocator_t *allocator)
-{
-    nmo_world_t *world = NULL;
-    nmo_world_desc_t desc = {.allocator = allocator,
-                             .types = nmo_context_get_type_registry(d->ctx)};
-    return nmo_world_create(&desc, &world) == NMO_OK ? world : NULL;
-}
-
 static bool same_name(const char *a, const char *b)
 {
     return (a == NULL || a[0] == '\0') ? (b == NULL || b[0] == '\0')
@@ -968,7 +956,7 @@ TEST(world_storage, a_load_copies_records_states_and_references)
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     loaded_doc_t d = {0};
     ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
-    nmo_world_t *world = world_for(&d, &g_heap);
+    nmo_world_t *world = world_for(d.ctx, &g_heap);
     ASSERT_NOT_NULL(world);
     const nmo_type_registry_t *types = nmo_context_get_type_registry(d.ctx);
     size_t n = nmo_object_repository_get_count(d.repo);
@@ -1019,7 +1007,7 @@ TEST(world_storage, a_state_copies_from_another_row_with_its_references_mapped)
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     loaded_doc_t d = {0};
     ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
-    nmo_world_t *world = world_for(&d, &g_heap);
+    nmo_world_t *world = world_for(d.ctx, &g_heap);
     ASSERT_NOT_NULL(world);
     nmo_object_id_t first = 0;
     nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
@@ -1108,7 +1096,7 @@ TEST(world_storage, copied_states_allocate_from_the_world_and_free_it)
         if (id > d.highest) d.highest = id;
     }
     long doc_live = doc_heap.live;
-    nmo_world_t *world = world_for(&d, &world_allocator);
+    nmo_world_t *world = world_for(d.ctx, &world_allocator);
     ASSERT_NOT_NULL(world);
     nmo_object_id_t first = 0;
     nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
@@ -1142,7 +1130,7 @@ TEST(world_storage, a_load_fills_a_window_reserved_before)
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     loaded_doc_t d = {0};
     ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
-    nmo_world_t *world = world_for(&d, &g_heap);
+    nmo_world_t *world = world_for(d.ctx, &g_heap);
     ASSERT_NOT_NULL(world);
     nmo_object_id_t window = 0, out = 0;
     ASSERT_EQ(NMO_OK, nmo_world_reserve(world, d.highest + 100, &window));
@@ -1181,7 +1169,7 @@ TEST(world_storage, a_failed_load_takes_its_objects_back)
     nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
     /* How many allocations a whole load takes; then a load into a new world fails at points
        through it, the last allocation included, and leaves no object behind */
-    nmo_world_t *world = world_for(&d, &allocator);
+    nmo_world_t *world = world_for(d.ctx, &allocator);
     ASSERT_NOT_NULL(world);
     budget.left = 1L << 30;
     long before = budget.left;
@@ -1195,7 +1183,7 @@ TEST(world_storage, a_failed_load_takes_its_objects_back)
     ASSERT_GT(needed, 10L);
     const long budgets[] = {0, 1, 5, needed / 10, needed / 2, needed - 1};
     for (size_t b = 0; b < sizeof(budgets) / sizeof(budgets[0]); b++) {
-        world = world_for(&d, &allocator);
+        world = world_for(d.ctx, &allocator);
         ASSERT_NOT_NULL(world);
         budget.left = budgets[b];
         nmo_status_t status = nmo_world_load(world, &desc, &first);
@@ -1214,7 +1202,7 @@ TEST(world_storage, a_class_can_keep_no_state)
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     loaded_doc_t d = {0};
     ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
-    nmo_world_t *world = world_for(&d, &g_heap);
+    nmo_world_t *world = world_for(d.ctx, &g_heap);
     ASSERT_NOT_NULL(world);
     const nmo_class_id_t behavior = NMO_CID_BEHAVIOR;
     ASSERT_EQ(NMO_OK, nmo_world_storage_leave_states(world, &behavior, 1));
@@ -1265,7 +1253,7 @@ TEST(world_storage, only_loaded_rows_leave_their_states)
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     loaded_doc_t d = {0};
     ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
-    nmo_world_t *world = world_for(&d, &g_heap);
+    nmo_world_t *world = world_for(d.ctx, &g_heap);
     ASSERT_NOT_NULL(world);
     const nmo_type_registry_t *types = nmo_context_get_type_registry(d.ctx);
     const nmo_class_id_t behavior = NMO_CID_BEHAVIOR;
@@ -1372,7 +1360,7 @@ TEST(world_storage, a_loaded_name_is_borrowed_until_a_rename)
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     loaded_doc_t d = {0};
     ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
-    nmo_world_t *world = world_for(&d, &g_heap);
+    nmo_world_t *world = world_for(d.ctx, &g_heap);
     ASSERT_NOT_NULL(world);
     nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
     nmo_object_id_t first = 0;
@@ -1432,7 +1420,7 @@ TEST(world_storage, a_borrowed_array_is_copied_before_its_first_write)
     loaded_doc_t d = {0};
     ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
     const nmo_type_registry_t *types = nmo_context_get_type_registry(d.ctx);
-    nmo_world_t *world = world_for(&d, &g_heap);
+    nmo_world_t *world = world_for(d.ctx, &g_heap);
     ASSERT_NOT_NULL(world);
     nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
     nmo_object_id_t first = 0;
@@ -1555,7 +1543,7 @@ TEST(world_storage, a_script_model_from_the_world_is_the_documents)
     static const nmo_object_id_t offsets[] = {0, 1000};
     for (size_t k = 0; k < 2; k++) {
         nmo_object_id_t offset = offsets[k];
-        nmo_world_t *world = world_for(&d, &g_heap);
+        nmo_world_t *world = world_for(d.ctx, &g_heap);
         ASSERT_NOT_NULL(world);
         nmo_object_id_t first = 0;
         if (offset != 0) ASSERT_EQ(NMO_OK, nmo_world_reserve(world, offset, &first));
@@ -1704,8 +1692,7 @@ TEST(world_storage, region_restore_brings_back_the_world_and_its_future)
     free(branched.bytes);
     free(after.bytes);
     nmo_region_image_destroy(image);
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
     nmo_memory_region_destroy(region);
 }
 
@@ -1716,7 +1703,7 @@ TEST(world_storage, a_loaded_world_restores_with_its_region)
     ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
     nmo_memory_region_t *region = nmo_memory_region_create(256u * 1024u * 1024u);
     ASSERT_NOT_NULL(region);
-    nmo_world_t *world = world_for(&d, nmo_memory_region_get_allocator(region));
+    nmo_world_t *world = world_for(d.ctx, nmo_memory_region_get_allocator(region));
     ASSERT_NOT_NULL(world);
     nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
     nmo_object_id_t first = 0;
@@ -1760,7 +1747,7 @@ TEST(world_storage, a_borrowed_array_written_after_a_checkpoint_comes_back)
     const nmo_type_registry_t *types = nmo_context_get_type_registry(d.ctx);
     nmo_memory_region_t *region = nmo_memory_region_create(256u * 1024u * 1024u);
     ASSERT_NOT_NULL(region);
-    nmo_world_t *world = world_for(&d, nmo_memory_region_get_allocator(region));
+    nmo_world_t *world = world_for(d.ctx, nmo_memory_region_get_allocator(region));
     ASSERT_NOT_NULL(world);
     nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
     nmo_object_id_t first = 0;
@@ -1928,7 +1915,7 @@ TEST(world_storage, reclaims_detached_cow_buffers_on_remove)
     ASSERT_TRUE(open_doc(&d, NMO_TEST_DATA_FILE("Ballance/base.cmo")));
     counted_t heap = {.heap = nmo_allocator_default()};
     nmo_allocator_t alloc = nmo_allocator_custom(counted_alloc, counted_free, &heap);
-    nmo_world_t *world = world_for(&d, &alloc);
+    nmo_world_t *world = world_for(d.ctx, &alloc);
     ASSERT_NOT_NULL(world);
 
     nmo_world_load_desc_t desc = {.repository = d.repo, .first = 1, .last = d.highest};
@@ -2060,8 +2047,7 @@ TEST(world_storage, widened_abi_supports_high_classes_512plus_components_and_man
     *sp = 777u;
     ASSERT_EQ(777u, *(const uint64_t *)nmo_world_get(world, first + 1u, sparse_last));
 
-    nmo_world_destroy(world);
-    nmo_context_release(ctx);
+    close_world(world, ctx);
 }
 
 TEST_MAIN_BEGIN()
