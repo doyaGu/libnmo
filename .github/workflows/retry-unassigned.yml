@@ -1,0 +1,37 @@
+name: Retry unassigned jobs
+
+# GitHub cancels a job that no hosted runner picks up in about 15 minutes, which
+# happens to the macOS jobs when that pool is full. Such a run counts as failed
+# without having tested anything. Run those jobs again, but leave a run alone if
+# any job really failed or somebody cancelled it.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    # A run that was cancelled as a whole concludes as "cancelled".
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Rerun if every unsuccessful job never got a runner
+        run: |
+          set -euo pipefail
+          jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.conclusion | IN("success", "skipped", "neutral") | not)
+                  | [if .conclusion == "cancelled" and (.runner_name // "") == "" then "unassigned" else "failed" end, .name]
+                  | @tsv')
+          echo "$jobs"
+          if [ -z "$jobs" ] || grep -q '^failed' <<< "$jobs"; then
+            echo "Not retrying."
+            exit 0
+          fi
+          gh run rerun "$RUN_ID" --failed
