@@ -117,11 +117,13 @@ const char *run_pool_local_execute_ex(run_pool_local_t *local, const char *actio
  * full root. Cached children are dropped with the old full root. keep_previous keeps
  * each earlier root restorable, re-encoded against the new one; otherwise the previous
  * root is released before the capture. A failure before the capture leaves the earlier
- * roots in use; a replay mismatch, failed rollback or lost root retires the worker. */
+ * roots in use; a replay mismatch, failed rollback or lost root retires the worker.
+ * A node that is already a root becomes the full root again, and the newer roots stay
+ * restorable against it. Other nodes require the newest root to be the full one. */
 const char *run_pool_local_rebase(run_pool_local_t *local, const run_logical_node_t *node,
                                   bool keep_previous, yyjson_mut_doc *doc,
                                   yyjson_mut_val *out);
-/* Drop an older root that no live node needs. The newest root cannot be dropped.
+/* Drop a root that no live node needs. The current full root cannot be dropped.
  * An unknown serial is not an error. */
 bool run_pool_local_unroot(run_pool_local_t *local, uint32_t serial);
 #endif

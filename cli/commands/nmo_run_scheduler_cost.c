@@ -5,6 +5,80 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* A direct import and verification cost one estimated edge regardless of parent depth. */
+uint64_t run_pool_replay_cost(const logical_t *node, uint32_t lane) {
+    const logical_t *top = node;
+    uint64_t edges = 0, ephemeral_edges = 0;
+    while (!top->root && !((top->present | top->planned) & (1u << lane)) && top->parent) {
+#ifdef NMO_COW_ENABLED
+        if (top == node && node->view.transfer) return EDGE_COST;
+#endif
+        if (top != node && run_pool_atomic_load_bool(&top->view.ephemeral))
+            ++ephemeral_edges;
+        else
+            ++edges;
+        top = top->parent;
+    }
+    return (node->frame > top->frame ? node->frame - top->frame : 0) +
+           edges * EDGE_COST + ephemeral_edges * EPHEMERAL_EDGE_COST;
+}
+
+/* Replaying a deep chain once warms that lane's cache for subsequent descendants.
+ * Amortize large replay distances in lane selection so one hot lane cannot hoard
+ * an entire deep frontier while idle lanes sit unused, while keeping selection
+ * strictly monotonic in actual replay cost. */
+static uint64_t effective_replay_cost(uint64_t replay) {
+    if (replay <= REPLAY_AMORTIZE_START)
+        return replay;
+    return REPLAY_AMORTIZE_START + (replay - REPLAY_AMORTIZE_START) / REPLAY_AMORTIZE_DIV;
+}
+
+/* Choose the lane expected to finish this job first: its backlog plus amortized
+ * replay cost. Ties prefer smaller actual replay, then the publisher, then rotate. */
+run_pool_lane_t *run_pool_choose_lane(scheduler_t *p, yyjson_val *requested, logical_t *source,
+                                      uint64_t *replay) {
+    if (requested) {
+        if (!yyjson_is_uint(requested) || yyjson_get_uint(requested) >= p->count)
+            return NULL;
+        run_pool_lane_t *lane = &p->lanes[yyjson_get_uint(requested)];
+        *replay = run_pool_replay_cost(source, lane->index);
+        return lane;
+    }
+    run_pool_lane_t *best = NULL;
+    uint64_t best_score = 0, best_replay = 0;
+#ifdef NMO_COW_ENABLED
+    /* A structural edit can invalidate the entire portable schema. Prefer
+     * a live copy while one exists. Explicit worker requests above still
+     * exercise verified replay, as do evicted parents. */
+    uint32_t resident = !source->root && !source->view.transfer &&
+        source->view.transfer_status == NMO_ENGINE_TRANSFER_TOPOLOGY
+        ? source->present & ~source->forget_mask : 0;
+    for (uint32_t i = 0; resident && i < p->count; ++i)
+        if (p->lanes[i].retired) resident &= ~(1u << i);
+#endif
+    for (uint32_t n = 0; n < p->count; ++n) {
+        run_pool_lane_t *lane = &p->lanes[(p->cursor + n) % p->count];
+        if (lane->retired)
+            continue;
+#ifdef NMO_COW_ENABLED
+        if (resident && !(resident & (1u << lane->index))) continue;
+#endif
+        uint64_t cost = run_pool_replay_cost(source, lane->index);
+        uint64_t score = lane->backlog + effective_replay_cost(cost);
+        if (!best || score < best_score ||
+            (score == best_score &&
+             (cost < best_replay || (cost == best_replay && source->origin == lane->index)))) {
+            best = lane;
+            best_score = score;
+            best_replay = cost;
+        }
+    }
+    if (best)
+        p->cursor = (best->index + 1) % p->count;
+    *replay = best_replay;
+    return best;
+}
+
 /* Estimate timeouts for steer commands at one third of the requested frames,
  * with a minimum of 36. For lookahead, count both the step and probe frames. */
 uint64_t run_pool_estimate_command_frames(char *const *commands, size_t count) {

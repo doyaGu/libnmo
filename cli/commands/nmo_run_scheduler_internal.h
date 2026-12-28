@@ -88,11 +88,14 @@ struct scheduler {
     job_t *job_buckets[JOB_BUCKETS];
     size_t job_count;
     logical_t *roots[RUN_POOL_ROOT_LIMIT]; /* oldest first, each an ancestor of the next */
-    size_t root_count;
+    size_t root_count, encoding; /* encoding: index of the root new captures are relative to */
     size_t logical_count, reclaim_count;
     uint64_t cancelled;
     bool stopping, broken;
 };
 
+uint64_t run_pool_replay_cost(const logical_t *node, uint32_t lane);
+run_pool_lane_t *run_pool_choose_lane(scheduler_t *p, yyjson_val *requested, logical_t *source,
+                                      uint64_t *replay);
 void run_pool_balance_resident(scheduler_t *p, job_t **jobs, size_t count, yyjson_mut_val *replies);
 #endif

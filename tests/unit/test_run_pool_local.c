@@ -560,6 +560,37 @@ TEST(pool_local, rebase_keeps_a_needed_root_until_it_is_dropped) {
     free_chain(&n);
 }
 
+TEST(pool_local, rebase_onto_an_older_root_makes_it_the_encoding_root_again) {
+    local_fixture_t f = {0};
+    ASSERT_TRUE(start(&f, 4));
+    chain_t n;
+    ASSERT_TRUE(build_chain(&f, &n));
+    ASSERT_NULL(run_pool_local_rebase(f.local, &n.b, true, f.doc, yyjson_mut_obj(f.doc)));
+    ASSERT_EQ(n.b.serial, f.store.root->serial);
+    ASSERT_NULL(run_pool_local_rebase(f.local, &f.root, true, f.doc, yyjson_mut_obj(f.doc)));
+    ASSERT_EQ(f.root.serial, f.store.root->serial);
+    run_pool_local_stats_t stats;
+    run_pool_local_stats(f.local, &stats);
+    ASSERT_EQ(0u, stats.cached_nodes);
+    /* The newer root stays restorable, but no root is added while it exists. */
+    run_pool_observation_t *unused;
+    ASSERT_NULL(request(&f, "restore", &n.b, NULL, NULL, 0, &unused));
+    ASSERT_EQ(5u, f.engine.frame);
+    ASSERT_STR_EQ("invalid_root",
+                  run_pool_local_rebase(f.local, &n.c, true, f.doc, yyjson_mut_obj(f.doc)));
+    ASSERT_FALSE(run_pool_local_unroot(f.local, f.root.serial));
+    ASSERT_TRUE(run_pool_local_unroot(f.local, n.b.serial));
+    ASSERT_NULL(run_pool_local_rebase(f.local, &n.c, true, f.doc, yyjson_mut_obj(f.doc)));
+    ASSERT_EQ(n.c.serial, f.store.root->serial);
+    /* A root whose image cannot be captured again is lost. */
+    f.engine.reject_capture = true;
+    ASSERT_STR_EQ("capture_failed",
+                  run_pool_local_rebase(f.local, &f.root, true, f.doc, yyjson_mut_obj(f.doc)));
+    ASSERT_TRUE(run_pool_local_retired(f.local));
+    finish(&f);
+    free_chain(&n);
+}
+
 TEST(pool_local, failed_rebase_keeps_the_previous_baseline_or_retires) {
     local_fixture_t f = {0};
     ASSERT_TRUE(start(&f, 4));
@@ -676,5 +707,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(pool_local, checks_physics_even_when_clients_hide_it_from_the_response);
     REGISTER_TEST(pool_local, rebase_releases_an_unneeded_root_and_rebuilds_from_the_new_one);
     REGISTER_TEST(pool_local, rebase_keeps_a_needed_root_until_it_is_dropped);
+    REGISTER_TEST(pool_local, rebase_onto_an_older_root_makes_it_the_encoding_root_again);
     REGISTER_TEST(pool_local, failed_rebase_keeps_the_previous_baseline_or_retires);
 TEST_MAIN_END()

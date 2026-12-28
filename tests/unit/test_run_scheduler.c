@@ -51,6 +51,7 @@ static bool export_packets;
 
 struct run_node_transfer {
     uint64_t frame;
+    uint32_t root; /* the encoding root it applies to */
 };
 
 void nmo_engine_transfer_begin(nmo_engine_t *engine) {
@@ -68,6 +69,7 @@ run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *
     run_node_transfer_t *packet = malloc(sizeof(*packet));
     if (packet) {
         packet->frame = world->engine->frame;
+        packet->root = store->root->serial;
         *bytes = sizeof(*packet);
         *status = NMO_ENGINE_TRANSFER_OK;
     }
@@ -76,7 +78,7 @@ run_node_transfer_t *run_node_freeze(run_node_store_t *store, run_node_world_t *
 
 bool run_node_import(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
                      const run_node_transfer_t *packet) {
-    if (!store->root || serial != store->root->serial)
+    if (!store->root || serial != store->root->serial || serial != packet->root)
         return false;
     world->engine->frame = packet->frame;
     return true;
@@ -498,6 +500,60 @@ TEST(run_scheduler, distinguish_packet_import_from_deep_replay_in_backlog) {
         free(output);
     }
 }
+
+TEST(run_scheduler, return_to_an_older_branch_without_replay) {
+    /* Branch A(2) becomes a root, then the search returns to B(3) beside it. Every
+     * edge below B is published on worker 0 and continued on worker 1. */
+    static const char *const start[] = {
+        "{\"id\":1,\"op\":\"root\"}",
+        "{\"id\":1,\"op\":\"root\",\"prepare_frames\":64}",
+    };
+    const char *script[] = {
+        NULL,
+        "{\"id\":2,\"op\":\"advance\",\"worker\":0,\"node\":1,\"commands\":[\"step 2 0\"]}",
+        "{\"id\":3,\"op\":\"advance\",\"worker\":0,\"node\":1,\"commands\":[\"step 5 0\"]}",
+        "{\"id\":4,\"op\":\"root\",\"node\":2}",
+        "{\"id\":5,\"op\":\"root\",\"node\":3}",
+        "{\"id\":6,\"op\":\"advance\",\"worker\":0,\"node\":3,\"commands\":[\"step 7 0\"]}",
+        "{\"id\":7,\"op\":\"probe\",\"worker\":1,\"node\":4,\"commands\":[\"step 1 0\"]}",
+        "{\"id\":8,\"op\":\"root\",\"node\":2}",
+        "{\"id\":9,\"op\":\"probe\",\"worker\":1,\"node\":2,\"commands\":[\"step 1 0\"]}",
+        "{\"id\":10,\"op\":\"root\",\"node\":4}",
+        "{\"id\":11,\"op\":\"release\",\"node\":2}",
+        "{\"id\":12,\"op\":\"root\",\"node\":4}",
+        "{\"id\":13,\"op\":\"probe\",\"worker\":1,\"node\":4,\"commands\":[\"step 1 0\"]}",
+        "{\"id\":14,\"op\":\"stats\"}",
+        "{\"id\":15,\"op\":\"close\"}",
+    };
+    for (unsigned prepared = 0; prepared < 2; ++prepared) {
+        script[0] = start[prepared];
+        char *output = NULL;
+        export_packets = true;
+        bool ok = run_script_and_capture(2u, 4u, script, sizeof(script) / sizeof(script[0]),
+                                         "test_run_scheduler_return.jsonl", &output);
+        export_packets = false;
+        ASSERT_TRUE(ok);
+        const unsigned frames[] = {[7] = 13, [9] = 3, [13] = 13, [15] = 0};
+        const unsigned roots[] = {[4] = 2, [5] = 2, [8] = 2, [10] = 2, [12] = 2, [14] = 2, [15] = 0};
+        for (unsigned id = 1; id <= 15; ++id) {
+            yyjson_doc *doc = find_reply_by_id(output, id);
+            ASSERT_NOT_NULL(doc);
+            yyjson_val *root = yyjson_doc_get_root(doc);
+            ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(root, "ok")));
+            if (frames[id])
+                ASSERT_EQ(frames[id], yyjson_get_uint(yyjson_obj_get(yyjson_obj_get(root, "state"), "frame")));
+            if (roots[id])
+                ASSERT_EQ(roots[id], yyjson_get_uint(yyjson_obj_get(root, "roots")));
+            /* B gets a root of its own only after the last use of A. */
+            if (roots[id] && id != 14)
+                ASSERT_EQ(id == 4 || id == 12, yyjson_get_bool(yyjson_obj_get(root, "rebased")));
+            if (id == 14)
+                ASSERT_EQ(0u, yyjson_get_uint(yyjson_obj_get(root, "replayed_frames")));
+            yyjson_doc_free(doc);
+        }
+        free(output);
+    }
+}
 #endif
 
 TEST(run_scheduler, balance_resident_parents_without_serializing_one_parent) {
@@ -584,6 +640,7 @@ TEST(run_scheduler, reserve_single_replica_before_placing_flexible_advances) {
 TEST_MAIN_BEGIN()
 #ifdef NMO_COW_ENABLED
     REGISTER_TEST(run_scheduler, distinguish_packet_import_from_deep_replay_in_backlog);
+    REGISTER_TEST(run_scheduler, return_to_an_older_branch_without_replay);
 #endif
     REGISTER_TEST(run_scheduler, prepared_root_keeps_original_branch_and_survives_rebase);
     REGISTER_TEST(run_scheduler, reserve_single_replica_before_placing_flexible_advances);

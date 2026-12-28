@@ -37,9 +37,9 @@ struct run_pool_local {
     cached_node_t *recent, *oldest;
     run_index_t by_serial;
     size_t capacity;
-    local_root_t roots[RUN_POOL_ROOT_LIMIT]; /* oldest first; the last encodes new captures */
-    size_t root_count;
-    uint32_t prepared; /* private encoding root paired with the initial logical root */
+    local_root_t roots[RUN_POOL_ROOT_LIMIT]; /* oldest first */
+    size_t root_count, encoding; /* encoding: index of the root new captures are relative to */
+    local_root_t prepared; /* private encoding image of the initial logical root, if any */
     run_pool_presence_fn presence;
     void *presence_context;
     sim_worker_t lane;
@@ -92,7 +92,12 @@ static local_root_t *find_root(run_pool_local_t *local, uint32_t serial) {
 }
 
 static uint32_t encoding_root(const run_pool_local_t *local) {
-    return local->roots[local->root_count - 1].serial;
+    return local->roots[local->encoding].serial;
+}
+
+/* The one full image: packets and local deltas are relative to it. */
+static uint32_t encoding_image(const run_pool_local_t *local) {
+    return !local->encoding && local->prepared.serial ? local->prepared.serial : encoding_root(local);
 }
 
 static cached_node_t *find_cached(run_pool_local_t *local, uint32_t serial) {
@@ -150,6 +155,7 @@ bool run_pool_local_destroy(run_pool_local_t *local) {
     bool ok = run_node_store_close(local->worker->store);
     for (size_t i = 0; i < local->root_count; ++i)
         free(local->roots[i].observation);
+    free(local->prepared.observation);
     free(local->by_serial.slots);
     free(local);
     return ok;
@@ -221,7 +227,7 @@ static const char *verify_state(run_pool_local_t *local, const run_pool_observat
 }
 
 static uint64_t roots_bytes(const run_pool_local_t *local) {
-    uint64_t bytes = nmo_platform_heap_bytes(local, sizeof(*local));
+    uint64_t bytes = nmo_platform_heap_bytes(local, sizeof(*local)) + local->prepared.bytes;
     for (size_t i = 0; i < local->root_count; ++i)
         bytes += local->roots[i].bytes;
     return bytes;
@@ -295,10 +301,12 @@ const char *run_pool_local_root(run_pool_local_t *local, uint32_t serial, bool o
 const char *run_pool_local_prepare(run_pool_local_t *local, uint32_t serial, const char *command,
                                    run_pool_observation_t *digest, yyjson_mut_doc *doc,
                                    yyjson_mut_val *out) {
-    if (!serial || local->root_count != 1 || local->prepared) return "invalid_root";
+    if (!serial || local->root_count != 1 || local->prepared.serial) return "invalid_root";
     run_pool_worker_t *w = local->worker;
     local_root_t *root = &local->roots[0];
     run_node_metrics_t anchor, original;
+    run_pool_observation_t *proof = malloc(sizeof(*proof));
+    if (!proof) return "allocation_failed";
     w->store->at_saved_boundary = false;
     int status = w->command(w->context, &w->world, command);
     bool saved = status > 0 && w->digest(w->context, &w->world, digest) &&
@@ -307,19 +315,24 @@ const char *run_pool_local_prepare(run_pool_local_t *local, uint32_t serial, con
      * Re-encode the original search root so only one full image is retained. */
     const char *error = restore(local, root->serial, true);
     if (!error) error = verify_state(local, root->observation);
-    if (error) return error;
+    if (error) {
+        free(proof);
+        return error;
+    }
     if (!saved || !run_node_drop(w->store, root->serial) ||
         !run_node_capture(w->store, &w->world, root->serial, &original)) {
+        free(proof);
         local->lane.retired = true;
         return "capture_failed";
     }
+    *proof = *digest;
+    local->prepared = (local_root_t){serial, proof, node_bytes(&anchor) + run_pool_observation_bytes(proof)};
     /* Dropping the original full image also drops its platform overlay.
      * Reload its compact replacement once to track the new encoding root. */
     w->store->at_saved_boundary = false;
     error = restore(local, root->serial, true);
     if (error) return error;
-    local->prepared = serial;
-    root->bytes = node_bytes(&anchor) + node_bytes(&original) + run_pool_observation_bytes(root->observation);
+    root->bytes = node_bytes(&original) + run_pool_observation_bytes(root->observation);
     local->stats.root_bytes = roots_bytes(local);
     yyjson_mut_val *bytes = yyjson_mut_obj_get(out, "bytes");
     yyjson_mut_val *time = yyjson_mut_obj_get(out, "capture_ns");
@@ -479,7 +492,7 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
         while (owner && owner->serial != base) owner = owner->parent;
         local_root_t *boundary = owner ? find_root(local, base) : NULL;
         if (boundary && run_pool_observation_equal(owner->observation, boundary->observation)) {
-            if (local->prepared) base = local->prepared;
+            base = encoding_image(local);
             const char *error = restore(local, base, false);
             if (error) return error;
             for (; suffix < depth; ++suffix, packet = packet->parent) {
@@ -546,7 +559,7 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
     ++sample->requests;
     uint64_t before = local->stats.replayed_frames, start, end;
     bool timed = nmo_platform_monotonic_ns(&start);
-    uint32_t last_saved = imported && local->prepared ? local->prepared : ancestor->serial;
+    uint32_t last_saved = imported ? encoding_image(local) : ancestor->serial;
     for (size_t i = 0; i < depth && !error; ++i) {
         bool cache_node = (i + 1u == depth) || !run_pool_atomic_load_bool(&path[i]->ephemeral);
         error = replay_edge(local, path[i], cache_node, last_saved);
@@ -576,25 +589,69 @@ static void remove_root(run_pool_local_t *local, local_root_t *root) {
     size_t index = (size_t)(root - local->roots);
     memmove(root, root + 1, (local->root_count - index - 1) * sizeof(*root));
     --local->root_count;
+    if (local->encoding > index)
+        --local->encoding;
 }
 
-/* Re-encode each older root against the newest one so that only one full image
- * stays resident. A rejected restore leaves that root as it was. Once its image
- * has been dropped, a failed capture loses it, which retires the worker. */
-static void compact_roots(run_pool_local_t *local) {
+/* The prepared image serves only the initial root and leaves together with it. */
+static bool drop_prepared(run_pool_local_t *local) {
+    bool ok = !local->prepared.serial || run_node_drop(local->worker->store, local->prepared.serial);
+    free(local->prepared.observation);
+    local->prepared = (local_root_t){0};
+    return ok;
+}
+
+/* Re-encode one root against the full image. A rejected restore leaves it as it
+ * was. Once its image has been dropped, a failed capture loses it, which retires
+ * the worker. */
+static void compact_root(run_pool_local_t *local, local_root_t *root) {
     run_pool_worker_t *w = local->worker;
-    for (size_t i = 0; i + 1 < local->root_count && !local->lane.retired; ++i) {
-        local_root_t *root = &local->roots[i];
-        run_node_metrics_t m;
-        if (restore(local, root->serial, false))
-            continue;
-        if (!run_node_drop(w->store, root->serial) ||
-            !run_node_capture(w->store, &w->world, root->serial, &m)) {
-            local->lane.retired = true;
-            return;
-        }
-        root->bytes = node_bytes(&m) + run_pool_observation_bytes(root->observation);
+    run_node_metrics_t m;
+    if (local->lane.retired || !root->serial || root->serial == encoding_image(local) ||
+        restore(local, root->serial, false))
+        return;
+    if (!run_node_drop(w->store, root->serial) ||
+        !run_node_capture(w->store, &w->world, root->serial, &m)) {
+        local->lane.retired = true;
+        return;
     }
+    root->bytes = node_bytes(&m) + run_pool_observation_bytes(root->observation);
+}
+
+/* Only the encoding root keeps a full image. */
+static void compact_roots(run_pool_local_t *local) {
+    compact_root(local, &local->prepared);
+    for (size_t i = 0; i < local->root_count; ++i)
+        compact_root(local, &local->roots[i]);
+}
+
+/* Give an installed root the full image again. Its earlier packets apply to the new
+ * image because it holds the same verified state. Everything cached against the
+ * previous root goes, as when a new root is installed. */
+static const char *select_root(run_pool_local_t *local, size_t index) {
+    if (index == local->encoding)
+        return NULL;
+    run_pool_worker_t *w = local->worker;
+    local_root_t *root = !index && local->prepared.serial ? &local->prepared : &local->roots[index];
+    const char *error = restore(local, root->serial, false);
+    if (!error)
+        error = verify_state(local, root->observation);
+    if (error)
+        return error;
+    run_node_metrics_t m;
+    uint32_t previous = encoding_root(local);
+    if (!run_node_drop(w->store, root->serial) ||
+        !run_node_rebase(w->store, &w->world, root->serial, false, &m)) {
+        local->lane.retired = true;
+        return "capture_failed";
+    }
+    root->bytes = node_bytes(&m) + run_pool_observation_bytes(root->observation);
+    if (!drop_encoded_against(local, previous))
+        local->lane.retired = true;
+    local->encoding = index;
+    compact_roots(local);
+    local->stats.root_bytes = roots_bytes(local);
+    return local->lane.retired ? "release_failed" : NULL;
 }
 
 const char *run_pool_local_rebase(run_pool_local_t *local, const run_logical_node_t *node,
@@ -604,8 +661,11 @@ const char *run_pool_local_rebase(run_pool_local_t *local, const run_logical_nod
         return "worker_retired";
     if (!node || !local->root_count)
         return "missing_node";
-    if (find_root(local, node->serial))
-        return NULL;
+    local_root_t *installed = find_root(local, node->serial);
+    if (installed)
+        return select_root(local, (size_t)(installed - local->roots));
+    if (local->encoding + 1 != local->root_count)
+        return "invalid_root";
     if (keep_previous && local->root_count == RUN_POOL_ROOT_LIMIT)
         return "root_limit";
     size_t length = sizeof(*node->observation);
@@ -641,17 +701,21 @@ const char *run_pool_local_rebase(run_pool_local_t *local, const run_logical_nod
             local->lane.retired = true; /* No root remains. */
         return keep_previous ? "capture_failed" : "rebase_failed";
     }
-    if (local->prepared) {
-        /* rebase(release) disposed the encoding image, not the logical root. */
-        if (!run_node_drop(w->store, keep_previous ? local->prepared : previous->serial))
+    if (keep_previous) {
+        if (!drop_encoded_against(local, previous->serial))
             local->lane.retired = true;
-        local->prepared = 0;
-    }
-    if (!keep_previous)
+    } else {
+        if (local->root_count == 1 && local->prepared.serial) {
+            /* rebase(release) disposed the prepared image, not the logical root. */
+            free(local->prepared.observation);
+            local->prepared = (local_root_t){0};
+            if (!run_node_drop(w->store, previous->serial))
+                local->lane.retired = true;
+        }
         remove_root(local, previous);
-    else if (!drop_encoded_against(local, previous->serial))
-        local->lane.retired = true;
+    }
     uint64_t bytes = node_bytes(&m) + run_pool_observation_bytes(copy);
+    local->encoding = local->root_count;
     local->roots[local->root_count++] = (local_root_t){node->serial, copy, bytes};
     compact_roots(local);
     local->stats.root_bytes = roots_bytes(local);
@@ -662,10 +726,11 @@ const char *run_pool_local_rebase(run_pool_local_t *local, const run_logical_nod
 
 bool run_pool_local_unroot(run_pool_local_t *local, uint32_t serial) {
     local_root_t *root = find_root(local, serial);
-    if (!root || root == &local->roots[local->root_count - 1])
+    if (!root || root == &local->roots[local->encoding])
         return root == NULL;
     bool ok = drop_encoded_against(local, serial) &&
-              run_node_drop(local->worker->store, serial);
+              run_node_drop(local->worker->store, serial) &&
+              (root != local->roots || drop_prepared(local));
     remove_root(local, root);
     local->stats.root_bytes = roots_bytes(local);
     if (!ok)
