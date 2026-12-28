@@ -277,6 +277,7 @@ TEST(engine_lifecycle, shutdown_in_pre_launch_preserves_the_current_scene)
     nmo_object_id_t other;
     install_scene(&f, ids, ics, 2, NULL);
     make_other_scene(&f, ids, 2, 0, NULL, &other);
+    ASSERT_TRUE(other != 0);
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
     ASSERT_EQ(NMO_OK, nmo_engine_register_manager(f.engine, &observer, NULL, NULL));

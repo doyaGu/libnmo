@@ -54,8 +54,10 @@ static inline int finish_function(nmo_engine_block_t *block)
 static inline void make_other_scene(engine_fixture_t *f, const nmo_object_id_t *ids, size_t count,
                                     uint32_t flags, nmo_chunk_t *ic, nmo_object_id_t *out)
 {
+    *out = 0;
     nmo_object_id_t id = fixture_create(f, NMO_CID_SCENE, "Other Scene");
     nmo_scene_state_t *state = fixture_state(f, id);
+    ASSERT_NOT_NULL(state);
     nmo_scene_object_desc_t *descs = NULL;
     ASSERT_EQ(NMO_OK, nmo_array_extend(&state->object_descs, count, (void **)&descs));
     for (size_t i = 0; i < count; i++) {
