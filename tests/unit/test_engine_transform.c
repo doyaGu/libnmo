@@ -733,7 +733,7 @@ static nmo_object_id_t scripted_child(engine_fixture_t *f, const char *name, nmo
     return script != 0 ? id : 0;
 }
 
-TEST(engine_transform, tt_extra_circles_flies_away_and_homes_in)
+static void extra_circles_flies_away_and_homes_in(float collision)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
@@ -778,7 +778,7 @@ TEST(engine_transform, tt_extra_circles_flies_away_and_homes_in)
     }
     fixture_input_int(&f, BLOCK_PIN(&f, block, 0), (int32_t)ball);
     fixture_input_int(&f, BLOCK_PIN(&f, block, 1), 2);
-    const float quarter = PI_F / 2.0f, collision = 1000.0f, away_time = 1500.0f, still = 0.0f;
+    const float quarter = PI_F / 2.0f, away_time = 1500.0f, still = 0.0f;
     fixture_input_value(&f, BLOCK_PIN(&f, block, 3), &collision, sizeof(collision));
     fixture_input_value(&f, BLOCK_PIN(&f, block, 5), &still, sizeof(still)); /* no AwayForce */
     fixture_input_value(&f, BLOCK_PIN(&f, block, 4), &quarter, sizeof(quarter));
@@ -843,6 +843,17 @@ TEST(engine_transform, tt_extra_circles_flies_away_and_homes_in)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f));
     ASSERT_EQ(2u, runs(&f, outputs[0]));
     fixture_end(&f);
+}
+
+TEST(engine_transform, tt_extra_circles_flies_away_and_homes_in)
+{
+    extra_circles_flies_away_and_homes_in(1000.0f);
+}
+
+/* The DLL skips a small ball only when its distance is greater: a NaN is a hit */
+TEST(engine_transform, tt_extra_hits_when_the_collision_distance_is_not_a_number)
+{
+    extra_circles_flies_away_and_homes_in(NAN);
 }
 
 /*
@@ -1993,6 +2004,7 @@ REGISTER_TEST(engine_transform, loaded_character_nearest_outputs_feed_transforms
 REGISTER_TEST(engine_transform, set_dynamic_position_follows_the_object);
 REGISTER_TEST(engine_transform, speedometer_measures_the_target_speed);
 REGISTER_TEST(engine_transform, tt_extra_circles_flies_away_and_homes_in);
+REGISTER_TEST(engine_transform, tt_extra_hits_when_the_collision_distance_is_not_a_number);
 REGISTER_TEST(engine_transform, ray_intersection_finds_the_nearest_face);
 REGISTER_TEST(engine_transform, box_box_intersection_tests_oriented_boxes);
 REGISTER_TEST(engine_transform, large_finite_box_centers_remain_separated);

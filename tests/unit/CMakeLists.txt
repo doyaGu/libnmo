@@ -536,6 +536,8 @@ if(TARGET nmo_engine)
         test_engine_mesh_modifiers
         test_engine_loading
         test_engine_transform
+        test_engine_entity_pose
+        test_engine_sound_replay
         test_engine_move_to
         test_engine_mimic
         test_engine_quaternion
@@ -579,6 +581,10 @@ if(TARGET nmo_engine)
     add_unit_test(test_engine_operation_functions)
     target_link_libraries(test_engine_operation_functions PRIVATE ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit yyjson)
 
+    if(TARGET nmo_render)
+        add_unit_test(test_render_math)
+        target_link_libraries(test_render_math PRIVATE nmo_render)
+    endif()
     if(TARGET nmo_render_soft)
         add_unit_test(test_render_soft)
         target_link_libraries(test_render_soft PRIVATE nmo_render_soft)

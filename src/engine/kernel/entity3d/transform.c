@@ -537,21 +537,13 @@ const eng_matrix_t *eng_entity_last_frame_matrix(nmo_engine_t *engine, int32_t i
 void eng_entity_set_position(nmo_engine_t *engine, int32_t index, const eng_vector_t *position,
                              int32_t ref, bool keep_children)
 {
-    eng_entity_t *entity = eng_entity_at(engine, index);
-    bool parent_relative = ref >= 0 && ref == entity->parent;
-    eng_vector_t requested = *position, world;
+    eng_vector_t world = *position;
     if (ref >= 0) {
         eng_entity_transform(engine, ref, &world, position, -1);
-    } else {
-        world = *position;
     }
-    entity = eng_entity_at(engine, index);
-    eng_matrix_set_row(&entity->world, 3, &world);
+    eng_matrix_set_row(&eng_entity_at(engine, index)->world, 3, &world);
+    /* The local position follows from the rounded world one, the parent's space included */
     eng_entity_world_changed(engine, index, keep_children);
-    if (parent_relative) {
-        /* Keep the requested value through the world matrix's rounding */
-        eng_matrix_set_row(&eng_entity_at(engine, index)->local, 3, &requested);
-    }
 }
 
 /* GetPosition: the world position, or in Ref's space (the local one for the parent). */
@@ -706,6 +698,14 @@ void eng_entity_add_scale(nmo_engine_t *engine, int32_t index, const eng_vector_
     }
 }
 
+/* SetOrientation's Up x Dir: each component's products and difference in double, rounded once */
+static eng_vector_t eng_orientation_right(const eng_vector_t *up, const eng_vector_t *dir)
+{
+    return (eng_vector_t){(float)((double)up->y * dir->z - (double)up->z * dir->y),
+                          (float)((double)up->z * dir->x - (double)up->x * dir->z),
+                          (float)((double)up->x * dir->y - (double)up->y * dir->x)};
+}
+
 /*
  * SetOrientation: the world axes (of Ref's space given one; Right is Up x
  * Dir when not given), each keeping the length it had (0 components are 1e-6).
@@ -726,12 +726,12 @@ void eng_entity_set_orientation(nmo_engine_t *engine, int32_t index, const eng_v
         if (right != NULL) {
             eng_vector_rotate(&axes[0], world, right);
         } else {
-            axes[0] = eng_vector_cross(&axes[1], &axes[2]);
+            axes[0] = eng_orientation_right(&axes[1], &axes[2]);
         }
     } else {
         axes[2] = *dir;
         axes[1] = *up;
-        axes[0] = right != NULL ? *right : eng_vector_cross(up, dir);
+        axes[0] = right != NULL ? *right : eng_orientation_right(up, dir);
     }
     const float lengths[3] = {scale.x, scale.y, scale.z};
     eng_entity_t *entity = eng_entity_at(engine, index);

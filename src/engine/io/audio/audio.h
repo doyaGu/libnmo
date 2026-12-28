@@ -45,7 +45,8 @@ typedef struct eng_sound {
     float position;   /* ms since it started */
     float fade_left;  /* ms of fade out before it stops; 0 when not stopping */
     float fade_out;   /* the fade out's whole length */
-    float fade_in;    /* ms of the fade in, from the start */
+    float fade_in;    /* ms of the fade in, from fade_start */
+    float fade_start; /* the position the last Play was at */
     float equalization; /* CKWaveSound's 2D EQ, which no file holds */
     uint32_t source_generation;
     uint32_t starts;
@@ -132,7 +133,8 @@ nmo_object_id_t eng_wave_listener(const nmo_engine_t *engine, const eng_sound_t 
 /* The samples a second the WAV file `name` names records (CKWaveFormat::nSamplesPerSec); 0 when none */
 uint32_t eng_wave_sample_rate(nmo_engine_t *engine, const char *name);
 
-/* CKWaveSound::Play: from the start, its gain rising from 0 over `fade_in` ms. */
+/* CKWaveSound::Play: a sound still playing or paused goes on from where it is (unless it could be
+   restarted), any other starts over; its gain rises from 0 over `fade_in` ms. */
 void eng_sound_play(nmo_engine_block_t *b, eng_sound_t *sound, bool loop, float fade_in);
 /* CKWaveSound::Stop: now, or once the fade out is over. */
 void eng_sound_stop(eng_sound_t *sound, float fade_out);

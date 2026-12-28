@@ -16,13 +16,17 @@ void render_color(uint32_t argb, float out[4])
     out[3] = (float)(argb >> 24) / 255.0f;
 }
 
+/* CKFFStateStore::ComposeTransform: each coefficient rounds once. A float sum of the products can
+   move reflected texture coordinates across a texel or filter boundary. */
 void render_multiply(float out[16], const float a[16], const float b[16])
 {
     float r[16];
     for (int i = 0; i < 4; i++) {
         for (int j = 0; j < 4; j++) {
-            r[i * 4 + j] = a[i * 4 + 0] * b[0 * 4 + j] + a[i * 4 + 1] * b[1 * 4 + j] +
-                           a[i * 4 + 2] * b[2 * 4 + j] + a[i * 4 + 3] * b[3 * 4 + j];
+            r[i * 4 + j] = (float)((double)a[i * 4 + 0] * b[0 * 4 + j] +
+                                   (double)a[i * 4 + 1] * b[1 * 4 + j] +
+                                   (double)a[i * 4 + 2] * b[2 * 4 + j] +
+                                   (double)a[i * 4 + 3] * b[3 * 4 + j]);
         }
     }
     memcpy(out, r, sizeof(r));

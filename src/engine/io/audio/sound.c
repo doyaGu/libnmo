@@ -12,6 +12,7 @@
 
 #include "platform/nmo_platform.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -572,8 +573,9 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
 static float eng_sound_gain(const eng_sound_t *sound, const nmo_wavesound_state_t *state)
 {
     float gain = state->gain;
-    if (sound->fade_in > 0.0f && sound->position < sound->fade_in) {
-        gain *= sound->position / sound->fade_in;
+    const float faded = sound->position - sound->fade_start;
+    if (sound->fade_in > 0.0f && faded < sound->fade_in) {
+        gain *= faded / sound->fade_in;
     }
     if (sound->fade_left > 0.0f && sound->fade_out > 0.0f) {
         gain *= sound->fade_left / sound->fade_out;
@@ -845,18 +847,33 @@ bool nmo_engine_sound_pcm(nmo_engine_t *engine, nmo_object_id_t sound_id,
     return true;
 }
 
-/* CKWaveSound::Play: from the start, its gain rising from 0 over `fade_in` ms. */
+/* CKWaveSound::Play rewinds a sound that was stopped, or one that could be restarted when its
+   file is not streamed. The buffer of any other goes on, paused or not. */
+static bool sound_play_rewinds(nmo_engine_t *engine, const eng_sound_t *sound)
+{
+    if (!sound->playing) return true;
+    const nmo_wavesound_state_t *state = eng_sound_state(engine, sound->id);
+    if (state == NULL || (state->state_flags & CK_WAVESOUND_COULDBERESTARTED) == 0) return false;
+    return (state->state_flags & CK_WAVESOUND_FILESTREAMED) == 0 ||
+           (state->state_flags & CK_WAVESOUND_STREAMFULLYLOADED) != 0;
+}
+
 void eng_sound_play(nmo_engine_block_t *b, eng_sound_t *sound, bool loop, float fade_in)
 {
     const eng_audio_t *audio = eng_audio_state(b->engine);
     if (audio == NULL || !audio->sound_provider_active ||
         sound->manager.service != &stock_sound_interface) return;
+    if (sound_play_rewinds(b->engine, sound)) {
+        sound->position = 0.0f;
+        sound->starts++;
+    } else if (sound->length > 0.0f && sound->position >= sound->length) {
+        sound->position = fmodf(sound->position, sound->length); /* where the loop is */
+    }
     sound->playing = true;
     sound->paused = false;
-    sound->position = 0.0f;
     sound->fade_left = 0.0f;
     sound->fade_in = fade_in > 0.0f ? fade_in : 0.0f;
-    sound->starts++;
+    sound->fade_start = sound->position;
     nmo_object_id_t id = sound->id;
     eng_sound_set_flag(b->engine, id, CK_WAVESOUND_LOOPED, loop); /* CKWaveSound::SetLoopMode */
     eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, sound->id, 0);

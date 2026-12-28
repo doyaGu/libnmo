@@ -312,8 +312,8 @@ static int extra_homing(nmo_engine_block_t *b, extra_state_t *state)
         }
         nmo_vector_t pos = gravity_position(b, small->ball, 0);
         float collision = bb_input_float(b, 3, 2.0f);
-        /* The squared distance against the distance itself, as the DLL compares them */
-        if (extra_distance2(&pos, &ball_pos) <= collision) {
+        /* The squared distance against the distance itself, as the DLL compares them: a NaN hits */
+        if (!(extra_distance2(&pos, &ball_pos) > collision)) {
             hits++;
             small->flying = false;
             bb_set_local_int(b, 7, --remaining);
