@@ -19,6 +19,10 @@ train="$build/libnmo-tas-train"
 release="$build/libnmo-tas-pgo"
 options=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DNMO_BUILD_SHARED=ON
          -DNMO_USE_CCACHE=ON -DNMO_ENABLE_CHECKPOINTS=ON "-DNMO_IVP_SOURCE_DIR=$ivp"
+         # The first two let pool workers load each other's snapshots in place
+         # of replaying commands. The others keep the shared physics pages small.
+         -DNMO_COW_ENABLED=ON -DNMO_IVP_HANDLE_WORLD=ON
+         -DIVP_COMPACT_WORLD_PAGES=ON -DIVP_WORLD_LZ4=ON
          -DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON -DIVP_X87_ARITHMETIC=OFF
          -DIVP_X87_ARITHMETIC_TRANSCENDENTAL=OFF -DIVP_ENABLE_X87_EMULATION=OFF "$@")
 export CC=${CC:-clang}
@@ -32,8 +36,8 @@ build_cli() {
 
 profile=${NMO_TAS_PROFILE:-}
 if [[ -z $profile ]]; then
-    btk=${BTK_BALLANCE_BIN:-ballance}
-    command -v "$btk" >/dev/null || { echo "Native ballance CLI not found" >&2; exit 1; }
+    btk=${BTK_BALLANCE_BIN:-btk}
+    command -v "$btk" >/dev/null || { echo "Native btk CLI not found: $btk" >&2; exit 1; }
     profdata=${LLVM_PROFDATA:-llvm-profdata}
     if ! command -v "$profdata" >/dev/null && command -v xcrun >/dev/null; then
         profdata=$(xcrun --find llvm-profdata)
@@ -52,10 +56,11 @@ if [[ -z $profile ]]; then
         if (( level == 6 )); then workers=4; fi
         log="$work/$level.log"
         status=0
-        LLVM_PROFILE_FILE="$work/%m.profraw" "$btk" seek "$level" \
-            --nmo "$train/cli/nmo" --game "$game" --first 1 --last 1 \
-            --workers "$workers" --tries 1100 --quick --refine 0 --seeds 1 \
-            --sector-beam 1 --work "$work/level-$level" >"$log" 2>&1 || status=$?
+        LLVM_PROFILE_FILE="$work/%m.profraw" "$btk" tas solve "$level" \
+            --nmo "$train/cli/nmo" --game "$game" --sector 1 --last 1 \
+            --workers "$workers" --tries 1100 --quick --no-replay --seeds 1 \
+            --sector-beam 1 --backend pool --work "$work/level-$level" \
+            >"$log" 2>&1 || status=$?
         # A bounded search that exhausted its trials still trained the engine.
         if (( status != 0 )) && ! { (( status == 1 )) && grep -q 'no way in .* tries' "$log"; }; then
             cat "$log" >&2
