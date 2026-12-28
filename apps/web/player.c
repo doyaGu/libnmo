@@ -1030,6 +1030,8 @@ PLAYER_EXPORT const char *player_trace_kind_name(int kind)
     case NMO_ENGINE_EVENT_MESSAGE_RECEIVED: return "message received";
     case NMO_ENGINE_EVENT_EFFECT: return "effect";
     case NMO_ENGINE_EVENT_FILE_LOADED: return "file loaded";
+    case NMO_ENGINE_EVENT_PARAMETER_WRITE: return "parameter write";
+    case NMO_ENGINE_EVENT_PARAMETER_COPY: return "parameter copy";
     }
     return "";
 }

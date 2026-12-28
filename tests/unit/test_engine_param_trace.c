@@ -30,7 +30,7 @@ static void observe_parameter_copy(const nmo_engine_event_t *e, void *user) {
         ASSERT_EQ(p->source, (nmo_object_id_t)e->result);
         ++p->copies;
     }
-    int32_t actual;
+    int32_t actual = 0;
     read_value(&(engine_fixture_t){.engine = p->engine}, e->object_id, &actual, sizeof(actual));
     ASSERT_EQ(p->expected, actual);
 }
@@ -65,7 +65,7 @@ TEST(engine_param_trace, parameter_trace_preserves_default_copy) {
     nmo_engine_set_trace_events(f.engine, 0);
     p.expected = 123;
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, p.source, &p.expected, sizeof(p.expected)));
-    int32_t actual;
+    int32_t actual = 0;
     read_value(&f, p.destination, &actual, sizeof(actual));
     ASSERT_EQ(123, actual);
     ASSERT_EQ(3u, p.copies);
@@ -360,7 +360,7 @@ static void check_operation(nmo_guid_t guid, nmo_guid_t operand, nmo_guid_t resu
         const seen_t expected[] = {WRITE_OF(ids[2]), COPY_OF(ids[3], ids[2])};
         check_events(&f, &log, mask, expected, status == NMO_OK ? 2 : 0);
         check_outcome(&f, ids, 4, status, mode, &baseline);
-        int32_t actual;
+        int32_t actual = 0;
         read_value(&f, ids[3], &actual, sizeof(actual));
         ASSERT_EQ(expected_value, actual);
         fixture_end(&f);
