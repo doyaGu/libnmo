@@ -3,7 +3,8 @@
 #ifdef NMO_COW_ENABLED
 #include "../../deps/lz4/lz4.h"
 #endif
-#include "../platform/platform.h"
+#include "../platform/checkpoint_pages.h"
+#include "platform/nmo_platform.h"
 
 #include <stdlib.h>
 #include <string.h>

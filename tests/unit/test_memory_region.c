@@ -4,7 +4,7 @@
 #include "../../src/region/memory_region_internal.h"
 #include "../../src/region/region_patch.h"
 #include "../../src/region/checkpoint_words.h"
-#include "../../src/platform/platform.h"
+#include "../../src/platform/checkpoint_pages.h"
 #ifdef __APPLE__
 #include <sys/wait.h>
 #include <unistd.h>

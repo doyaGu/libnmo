@@ -7,7 +7,8 @@
  * through it. platform_posix.c implements it for POSIX systems (macOS,
  * Linux, the BSDs), platform_windows.c for Windows (MSVC and MinGW). Paths
  * are UTF-8 on every system. A port to another system implements this
- * header and nothing else.
+ * header and nothing else; one that builds the engine's checkpoints also
+ * implements checkpoint_pages.h.
  *
  * Functions that can fail return 0 on success and -1 on failure, unless
  * they say otherwise; nmo_platform_error_message() then tells why.
@@ -25,30 +26,6 @@
 void *nmo_platform_aligned_alloc(size_t size, size_t alignment);
 /* Free what nmo_platform_aligned_alloc() gave; NULL does nothing */
 void nmo_platform_aligned_free(void *ptr);
-
-#ifdef NMO_HAS_CHECKPOINTS
-#ifdef __APPLE__
-/* Darwin dispatch may only be used in the original process. */
-bool nmo_platform_can_dispatch_page_work(void);
-#endif
-/* Page-aligned address reservation; committed pages keep their addresses until release. */
-size_t nmo_platform_page_size(void);
-void *nmo_platform_reserve_pages(size_t size);
-bool nmo_platform_commit_pages(void *address, size_t size);
-/* Disjoint page-aligned mappings, byte length may end within a page. */
-void nmo_platform_copy_pages(void *to, const void *from, size_t size, size_t page);
-typedef struct nmo_page_overlay nmo_page_overlay_t;
-/* Same destination for the lifetime of the overlay. Forget it before releasing
- * its immutable source or destination. A NULL root forgets any source. */
-void nmo_platform_restore_pages(nmo_page_overlay_t **state, void *to, const void *from, size_t size, size_t page);
-/* Install tracking while the newly published sector root still equals the live region. */
-void nmo_platform_track_root_pages(nmo_page_overlay_t **state, void *live, const void *root, size_t size, size_t page);
-void nmo_platform_forget_overlay(nmo_page_overlay_t **state, const void *root);
-/* Owner-thread view valid until the next capture or restore. NULL selects the full-scan path. */
-const size_t *nmo_platform_capture_page_set(nmo_page_overlay_t **state, void *live, const void *root, size_t *length);
-size_t nmo_platform_overlay_bytes(const nmo_page_overlay_t *state);
-void nmo_platform_release_pages(void *address, size_t size);
-#endif
 
 /* ---- Time and processes ---- */
 

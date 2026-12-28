@@ -1,7 +1,7 @@
 #include "nmo_run_pool_local.h"
 
 #ifdef NMO_HAS_CHECKPOINT_PROBE
-#include "../../src/platform/platform.h"
+#include "platform/nmo_platform.h"
 
 #include <stdlib.h>
 #include <string.h>

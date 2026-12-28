@@ -14,7 +14,7 @@
 #include "nmo_run_observation.h"
 #ifdef NMO_HAS_CHECKPOINT_PROBE
 #include "../nmo_run_file_branch.h"
-#include "../../src/platform/threads.h"
+#include "platform/nmo_threads.h"
 #include "nmo_run_scheduler.h"
 #endif
 #include "nmo_cmd_behavior_run_lua.h"

@@ -4,7 +4,7 @@
 
 #include "../region/region_patch.h"
 #include "engine/nmo_engine_checkpoint_provider.h"
-#include "../platform/platform.h"
+#include "platform/nmo_platform.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>

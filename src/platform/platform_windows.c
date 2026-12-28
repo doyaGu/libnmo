@@ -42,37 +42,6 @@ unsigned nmo_platform_cpu_count(void)
     return info.dwNumberOfProcessors > 0 ? (unsigned)info.dwNumberOfProcessors : 1u;
 }
 
-#ifdef NMO_HAS_CHECKPOINTS
-size_t nmo_platform_page_size(void)
-{
-    SYSTEM_INFO info;
-    GetSystemInfo(&info);
-    return info.dwPageSize;
-}
-
-void *nmo_platform_reserve_pages(size_t size)
-{
-    return VirtualAlloc(NULL, size, MEM_RESERVE, PAGE_NOACCESS);
-}
-
-bool nmo_platform_commit_pages(void *address, size_t size)
-{
-    return VirtualAlloc(address, size, MEM_COMMIT, PAGE_READWRITE) != NULL;
-}
-
-void nmo_platform_copy_pages(void *to, const void *from, size_t size, size_t page)
-{
-    (void)page;
-    memcpy(to, from, size);
-}
-
-void nmo_platform_release_pages(void *address, size_t size)
-{
-    (void)size;
-    VirtualFree(address, 0, MEM_RELEASE);
-}
-#endif
-
 /* A copy of `text`, malloc'ed to its size */
 static char *platform_copy(const char *text)
 {

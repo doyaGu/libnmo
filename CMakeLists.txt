@@ -316,9 +316,6 @@ if(NMO_ENABLE_CHECKPOINTS)
     else()
         target_compile_options(nmo_lz4_objects PRIVATE -Wno-error)
     endif()
-    # The page tracking the checkpoint region builds on. The region
-    # itself (src/region) and lz4 compile into nmo_engine.
-    list(APPEND NMO_CORE_SOURCES src/platform/checkpoint_pages.c)
 endif()
 
 # IO layer sources
@@ -629,10 +626,6 @@ if(NOT EMSCRIPTEN)
     target_compile_definitions(nmo PRIVATE NMO_HAS_THREADS=1)
 endif()
 
-if(NMO_ENABLE_CHECKPOINTS)
-    target_compile_definitions(nmo PUBLIC NMO_HAS_CHECKPOINTS=1)
-    set(NMO_PC_CHECKPOINT_CFLAGS " -DNMO_HAS_CHECKPOINTS=1")
-endif()
 target_compile_definitions(nmo PUBLIC $<$<CONFIG:Debug>:NMO_ENABLE_DEBUG_ASSERTS>)
 
 # Link dependencies: use system zlib when enabled and found, else compile bundled miniz.

@@ -3,7 +3,7 @@
 
 #include "nmo_run_scheduler.h"
 #include "nmo_run_pool_local.h"
-#include "../../src/platform/threads.h"
+#include "platform/nmo_threads.h"
 
 enum { MAX_WORKERS = 32 };
 enum { HANDLE_BUCKETS = 512, JOB_BUCKETS = 256 };

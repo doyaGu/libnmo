@@ -1,6 +1,6 @@
 #include "region_patch.h"
 #include "checkpoint_words.h"
-#include "../platform/platform.h"
+#include "platform/nmo_platform.h"
 #include "../../deps/lz4/lz4.h"
 
 #include <stdlib.h>

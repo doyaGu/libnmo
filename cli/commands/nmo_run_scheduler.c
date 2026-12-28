@@ -1,7 +1,7 @@
 #include "nmo_run_scheduler.h"
 #ifdef NMO_HAS_CHECKPOINT_PROBE
 #include "nmo_run_scheduler_internal.h"
-#include "../../src/platform/platform.h"
+#include "platform/nmo_platform.h"
 #include "engine/nmo_engine.h"
 #include <stdio.h>
 #include <stdlib.h>

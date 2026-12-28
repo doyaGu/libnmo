@@ -205,18 +205,29 @@ set(NMO_ENGINE_SOURCES
     motion/animation/transition.c
 )
 list(TRANSFORM NMO_ENGINE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+# The macros the engine's sources and its consumers build with. The core uses
+# none of them, so they reach consumers through nmo_engine, never through nmo.
+set(NMO_ENGINE_DEFINITIONS "")
+# Public: the engine's module records, which tests read, carry the fingerprint
+if(NMO_ENGINE_GUARD_DOCUMENTS)
+    list(APPEND NMO_ENGINE_DEFINITIONS NMO_ENGINE_GUARD_DOCUMENTS=1)
+endif()
 # src/region: the fixed-address storage the engine's world lives in and the
 # checkpoint images of it, which the IVP adapter's images reuse the patches of.
+# src/platform/checkpoint_pages.c is the platform code only the region uses.
 if(NMO_ENABLE_CHECKPOINTS)
+    list(APPEND NMO_ENGINE_DEFINITIONS NMO_HAS_CHECKPOINTS=1)
+    set(NMO_PC_CHECKPOINT_CFLAGS " -DNMO_HAS_CHECKPOINTS=1")
     option(NMO_COMPACT_CHECKPOINTS "Use compact encoding for large engine checkpoints" OFF)
     option(NMO_COW_ENABLED "Enable cross-thread graph and parameter hot-page forks (experimental)" OFF)
     if(NMO_COW_ENABLED)
-        target_compile_definitions(nmo PUBLIC NMO_COW_ENABLED=1)
+        list(APPEND NMO_ENGINE_DEFINITIONS NMO_COW_ENABLED=1)
         list(APPEND NMO_ENGINE_SOURCES
             "${CMAKE_CURRENT_SOURCE_DIR}/kernel/graph/graph_snapshot.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/kernel/object/param_snapshot.c")
     endif()
     list(APPEND NMO_ENGINE_SOURCES
+        "${PROJECT_SOURCE_DIR}/src/platform/checkpoint_pages.c"
         "${PROJECT_SOURCE_DIR}/src/region/memory_region.c"
         "${PROJECT_SOURCE_DIR}/src/region/region_patch.c"
         "${PROJECT_SOURCE_DIR}/src/region/checkpoint_words.c"
@@ -229,20 +240,15 @@ if(NMO_BUILD_SHARED)
     target_sources(nmo PRIVATE ${NMO_ENGINE_SOURCES})
     add_library(nmo_engine INTERFACE)
     target_link_libraries(nmo_engine INTERFACE nmo)
+    target_compile_definitions(nmo PRIVATE ${NMO_ENGINE_DEFINITIONS})
+    target_compile_definitions(nmo_engine INTERFACE ${NMO_ENGINE_DEFINITIONS})
     set(NMO_ENGINE_PC_LIBS "")
-    # Public: the engine's module records, which tests read, carry the fingerprint
-    if(NMO_ENGINE_GUARD_DOCUMENTS)
-        target_compile_definitions(nmo PUBLIC NMO_ENGINE_GUARD_DOCUMENTS=1)
-    endif()
 else()
     add_library(nmo_engine STATIC ${NMO_ENGINE_SOURCES})
     target_include_directories(nmo_engine PRIVATE ${PROJECT_SOURCE_DIR}/deps)
     target_link_libraries(nmo_engine PUBLIC nmo)
+    target_compile_definitions(nmo_engine PUBLIC ${NMO_ENGINE_DEFINITIONS})
     set(NMO_ENGINE_PC_LIBS "-lnmo_engine")
-    # Public: the engine's module records, which tests read, carry the fingerprint
-    if(NMO_ENGINE_GUARD_DOCUMENTS)
-        target_compile_definitions(nmo_engine PUBLIC NMO_ENGINE_GUARD_DOCUMENTS=1)
-    endif()
 endif()
 if(NMO_ENABLE_CHECKPOINTS AND NMO_COMPACT_CHECKPOINTS)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/region/region_patch.c"

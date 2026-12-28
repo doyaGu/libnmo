@@ -6,5 +6,5 @@ Name: libnmo-engine
 Description: Behavior engine for libnmo
 Version: @PROJECT_VERSION@
 Requires: libnmo = @PROJECT_VERSION@
-Cflags: -I${includedir}
+Cflags: -I${includedir}@NMO_PC_CHECKPOINT_CFLAGS@
 Libs: -L${libdir} @NMO_ENGINE_PC_LIBS@

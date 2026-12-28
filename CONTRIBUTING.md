@@ -147,6 +147,11 @@ interface the higher one fills in (as `nmo_chunk_file_context_t.ref_tokens` and
 `nmo_document_t`'s `behavior_index_destroy` hook do). The audit also fails when an allowlist entry is no
 longer needed.
 
+The engine component is optional (`NMO_BUILD_ENGINE`), so no code outside it may include its headers,
+call its functions or test its build macros, and it uses only what libnmo declares in `include/`.
+When the engine needs something private, publish it in a public header or move it into the engine.
+A new directory in `src/` goes in `layers` or `engine_component` in `tests/layering_audit.cmake`.
+
 1. No circular dependencies: always depend downward in the layer hierarchy
 2. Both `serialize` AND `deserialize` vtable methods are required for every new object type
 3. Explicit ownership: use arena allocation, reference counting, or clear ownership transfer
@@ -158,7 +163,8 @@ longer needed.
     or `tools/`, includes a system header (`<windows.h>`, `<unistd.h>`, `<sys/...>`), defines a
     feature macro (`_POSIX_C_SOURCE`) or branches on `_WIN32`, `__APPLE__` or `__linux__`; add
     what is missing to `platform.h` and implement it in `platform_posix.c` and
-    `platform_windows.c`. Paths are UTF-8: the library opens, removes and renames files only with
+    `platform_windows.c` (`checkpoint_pages.h` and `.c` hold the part only the engine's checkpoints
+    use). Paths are UTF-8: the library opens, removes and renames files only with
     `nmo_platform_fopen()`, `nmo_platform_remove()` and `nmo_platform_replace()`, and gives yyjson
     and Lua open files or bytes, not paths. Graphics API headers belong in `src/render/<backend>/`,
     and SDL only in `src/render/gpu/` and `src/view/`. `test_layering_audit` checks all of this.

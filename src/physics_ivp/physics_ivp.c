@@ -23,11 +23,11 @@
 #include "checkpoint.h"
 #ifdef NMO_HAS_CHECKPOINTS
 #include "geometry_cache.h"
-#include "../platform/platform.h"
+#include "platform/nmo_platform.h"
 #endif
-#include "../core/rotation.h"
+#include "core/nmo_rotation.h"
 #include "core/nmo_math.h"
-#include "../core/allocator_util.h"
+#include "core/nmo_allocator_util.h"
 
 #include <ivp/builder/ivp_build_ledge.h>
 #include <ivp/builder/ivp_build_ledge_soup.h>

@@ -13,7 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../platform/platform.h"
+#include "platform/nmo_platform.h"
 
 static void render_release_text(void *user_data, uintptr_t handle)
 {

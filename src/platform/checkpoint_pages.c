@@ -1,7 +1,22 @@
-#include "platform.h"
+/* mmap's anonymous mappings */
+#if defined(__linux__) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE
+#endif
+
+#include "checkpoint_pages.h"
+#include "platform/nmo_platform.h"
 
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 #ifdef __APPLE__
 #include <assert.h>
@@ -10,7 +25,102 @@
 #include <mach/mach_vm.h>
 #include <mach/memory_entry.h>
 #include <stdatomic.h>
-#include <unistd.h>
+#endif
+
+#ifdef _WIN32
+size_t nmo_platform_page_size(void)
+{
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    return info.dwPageSize;
+}
+
+void *nmo_platform_reserve_pages(size_t size)
+{
+    return VirtualAlloc(NULL, size, MEM_RESERVE, PAGE_NOACCESS);
+}
+
+bool nmo_platform_commit_pages(void *address, size_t size)
+{
+    return VirtualAlloc(address, size, MEM_COMMIT, PAGE_READWRITE) != NULL;
+}
+
+void nmo_platform_copy_pages(void *to, const void *from, size_t size, size_t page)
+{
+    (void)page;
+    memcpy(to, from, size);
+}
+
+void nmo_platform_release_pages(void *address, size_t size)
+{
+    (void)size;
+    VirtualFree(address, 0, MEM_RELEASE);
+}
+#else
+size_t nmo_platform_page_size(void)
+{
+    long size = sysconf(_SC_PAGESIZE);
+    return size > 0 ? (size_t)size : 0;
+}
+
+void *nmo_platform_reserve_pages(size_t size)
+{
+#if defined(MAP_ANONYMOUS)
+    void *address = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+#elif defined(MAP_ANON)
+    void *address = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+#else
+    int fd = open("/dev/zero", O_RDWR);
+    if (fd == -1) return NULL;
+    void *address = mmap(NULL, size, PROT_NONE, MAP_PRIVATE, fd, 0);
+    close(fd);
+#endif
+    return address == MAP_FAILED ? NULL : address;
+}
+
+bool nmo_platform_commit_pages(void *address, size_t size)
+{
+    return mprotect(address, size, PROT_READ | PROT_WRITE) == 0;
+}
+
+void nmo_platform_copy_pages(void *to, const void *from, size_t size, size_t page)
+{
+#ifdef __APPLE__
+    /* Mach can install copy-on-write mappings for whole pages of an immutable
+     * root. Both the caller's address and subsequent private writes are preserved. */
+    size_t whole = size / page * page;
+    mach_vm_address_t dest = (mach_vm_address_t)(uintptr_t)to;
+    vm_prot_t current, maximum;
+    if (whole && mach_vm_remap(mach_task_self(), &dest, whole, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
+                               mach_task_self(), (mach_vm_address_t)(uintptr_t)from, TRUE,
+                               &current, &maximum, VM_INHERIT_COPY) == KERN_SUCCESS) {
+        memcpy((unsigned char *)to + whole, (const unsigned char *)from + whole, size - whole);
+        return;
+    }
+#else
+    (void)page;
+#endif
+    memcpy(to, from, size);
+}
+
+void nmo_platform_release_pages(void *address, size_t size)
+{
+    munmap(address, size);
+}
+#endif
+
+#ifdef __APPLE__
+static pid_t page_worker_pid;
+
+/* Record the loading process before a host can fork, even if the first
+ * checkpoint will only be created in the child. libdispatch is not fork-safe. */
+__attribute__((constructor)) static void remember_page_worker_process(void) {
+    page_worker_pid = getpid();
+}
+
+bool nmo_platform_can_dispatch_page_work(void) {
+    return page_worker_pid == getpid();
+}
 
 /* Avoid spawning nested GCD helper threads when multiple pool workers already
  * have active overlays saturating the CPU cores. Single-world runs keep GCD. */

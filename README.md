@@ -137,7 +137,8 @@ Library `nmo_lua` (`nmo_lua.h`).
 ### Cross-Platform
 
 - Windows (MSVC and MinGW), Linux and macOS. The operating system is reached only through
-  `src/platform/`; a port to another system implements `src/platform/platform.h` and nothing else
+  `src/platform/`; a port to another system implements `src/platform/platform.h` and, for the
+  engine's checkpoints (`NMO_ENABLE_CHECKPOINTS`), `src/platform/checkpoint_pages.h`
 - Paths are UTF-8 everywhere. On Windows the library opens every file through the
   wide-character API, and `nmo.exe` runs with the UTF-8 code page (Windows 10 1903 and later), so
   its command line and the `io.open` of Lua scripts take UTF-8 too
@@ -319,6 +320,16 @@ The same test keeps the block packs apart: the engine's headers include no `bb/`
 pack (`src/bb/<pack>/`) includes neither another pack's files nor its public header, neither
 `src/engine/` nor `src/bb/` may include another layer's private `src/` headers, and
 `include/engine/sdk/` is restricted to `src/engine/`, `src/bb/`, and `src/ck2_bridge/`.
+The engine component (the directories in `engine_component`, `src/platform/checkpoint_pages.*`,
+the player and the files of `nmo behavior run`) is optional and uses libnmo as any other
+program does. The same test checks its includes, and `tests/layering_calls_audit.py` the
+functions called in `src/`:
+- nothing outside the component includes its headers, calls its functions or, in `src/` and
+  `include/`, names its build macros;
+- the component uses only what `include/` declares; the player and the CLI's run files may also
+  use `src/platform/platform.h`;
+- every directory in `src/` is in `layers` or `engine_component`.
+
 Inside the engine, `tests/layering_audit.cmake` also confines `block_util.h` to
 `src/engine/kernel/graph/` and forbids raw C heap calls (`malloc`/`calloc`/`realloc`/`free`)
 as well as duplicate `ENG_VEC`/`NMO_VEC` container macros.

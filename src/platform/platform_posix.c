@@ -32,10 +32,6 @@
 #include <mach-o/dyld.h>
 #include <CoreFoundation/CFString.h>
 #include <malloc/malloc.h>
-#ifdef NMO_HAS_CHECKPOINTS
-#include <mach/mach.h>
-#include <mach/mach_vm.h>
-#endif
 #endif
 
 #ifdef __linux__
@@ -82,59 +78,6 @@ static char *platform_copy(const char *text)
 }
 
 /* ---- Memory ---- */
-
-#ifdef NMO_HAS_CHECKPOINTS
-size_t nmo_platform_page_size(void)
-{
-    long size = sysconf(_SC_PAGESIZE);
-    return size > 0 ? (size_t)size : 0;
-}
-
-void *nmo_platform_reserve_pages(size_t size)
-{
-#if defined(MAP_ANONYMOUS)
-    void *address = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-#elif defined(MAP_ANON)
-    void *address = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
-#else
-    int fd = open("/dev/zero", O_RDWR);
-    if (fd == -1) return NULL;
-    void *address = mmap(NULL, size, PROT_NONE, MAP_PRIVATE, fd, 0);
-    close(fd);
-#endif
-    return address == MAP_FAILED ? NULL : address;
-}
-
-bool nmo_platform_commit_pages(void *address, size_t size)
-{
-    return mprotect(address, size, PROT_READ | PROT_WRITE) == 0;
-}
-
-void nmo_platform_copy_pages(void *to, const void *from, size_t size, size_t page)
-{
-#ifdef __APPLE__
-    /* Mach can install copy-on-write mappings for whole pages of an immutable
-     * root. Both the caller's address and subsequent private writes are preserved. */
-    size_t whole = size / page * page;
-    mach_vm_address_t dest = (mach_vm_address_t)(uintptr_t)to;
-    vm_prot_t current, maximum;
-    if (whole && mach_vm_remap(mach_task_self(), &dest, whole, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
-                               mach_task_self(), (mach_vm_address_t)(uintptr_t)from, TRUE,
-                               &current, &maximum, VM_INHERIT_COPY) == KERN_SUCCESS) {
-        memcpy((unsigned char *)to + whole, (const unsigned char *)from + whole, size - whole);
-        return;
-    }
-#else
-    (void)page;
-#endif
-    memcpy(to, from, size);
-}
-
-void nmo_platform_release_pages(void *address, size_t size)
-{
-    munmap(address, size);
-}
-#endif
 
 bool nmo_platform_is_windows(void)
 {
@@ -208,20 +151,6 @@ unsigned long nmo_platform_process_id(void)
 {
     return (unsigned long)getpid();
 }
-
-#if defined(__APPLE__) && defined(NMO_HAS_CHECKPOINTS)
-static pid_t page_worker_pid;
-
-/* Record the loading process before a host can fork, even if the first
- * checkpoint will only be created in the child. libdispatch is not fork-safe. */
-__attribute__((constructor)) static void remember_page_worker_process(void) {
-    page_worker_pid = getpid();
-}
-
-bool nmo_platform_can_dispatch_page_work(void) {
-    return page_worker_pid == getpid();
-}
-#endif
 
 #if !defined(__EMSCRIPTEN__)
 static bool platform_prepare_fork(void)

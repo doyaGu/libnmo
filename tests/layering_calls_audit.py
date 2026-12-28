@@ -24,6 +24,11 @@ services it hands them (eng_lifecycle_services_t).
 The kernel names no module: it reaches them through the managers and object
 kinds that src/engine/modules.c, the engine's composition, adds.
 
+The engine component as a whole (engine_component there) is optional and uses
+libnmo's public API only: nothing outside it uses its functions, whatever the
+layer order allows, and it uses no libnmo function that include/ does not
+declare.
+
 Usage: layering_calls_audit.py [SOURCE_DIR]
 """
 
@@ -52,27 +57,12 @@ KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "do", "else"}
 COMPOSITION = "composition"
 
 
-def read_layers(source_dir: Path) -> list[str]:
+def read_list(source_dir: Path, name: str) -> list[str]:
+    """The items of a set(<name> ...) in layering_audit.cmake."""
     text = (source_dir / "tests" / "layering_audit.cmake").read_text(encoding="utf-8")
-    match = re.search(r"^set\(layers ([a-z0-9_ ]+)\)", text, re.M)
+    match = re.search(rf"^set\({name} ([\w./ ]+)\)", text, re.M)
     if not match:
-        raise SystemExit("layering_calls_audit: layer list not found in layering_audit.cmake")
-    return match.group(1).split()
-
-
-def read_engine_modules(source_dir: Path) -> list[str]:
-    text = (source_dir / "tests" / "layering_audit.cmake").read_text(encoding="utf-8")
-    match = re.search(r"^set\(engine_modules ([a-z0-9_ ]+)\)", text, re.M)
-    if not match:
-        raise SystemExit("layering_calls_audit: engine_modules not found in layering_audit.cmake")
-    return match.group(1).split()
-
-
-def read_kernel_layers(source_dir: Path) -> list[str]:
-    text = (source_dir / "tests" / "layering_audit.cmake").read_text(encoding="utf-8")
-    match = re.search(r"^set\(kernel_layers ([a-z0-9_ ]+)\)", text, re.M)
-    if not match:
-        raise SystemExit("layering_calls_audit: kernel_layers not found in layering_audit.cmake")
+        raise SystemExit(f"layering_calls_audit: {name} not found in layering_audit.cmake")
     return match.group(1).split()
 
 
@@ -95,20 +85,26 @@ def engine_module(relative: str) -> str | None:
 def header_declarations(text: str) -> list[str]:
     """Names of the functions a header declares at file scope (not static, not typedefs)."""
     text = re.sub(r"^[ \t]*#(?:[^\n]*\\\n)*[^\n]*", "", strip_code(text), flags=re.M)
+    text = re.sub(r'\bextern\s*""\s*\{', "", text)  # its closing brace is ignored below
     names, depth, statement = [], 0, []
     for char in text:
         if char == "{":
             depth += 1
         elif char == "}":
-            depth -= 1
+            depth = max(0, depth - 1)
+            if depth == 0 and "(" in "".join(statement):
+                statement = []  # the body of an inline function
         elif depth == 0 and char == ";":
             declaration = " ".join("".join(statement).split())
             statement = []
             if declaration.startswith(("typedef", "static", "extern \"C\"")):
                 continue
-            match = re.match(r"(?:[A-Za-z_]\w*[\s\*]+)+([A-Za-z_]\w*)\s*\(", declaration)
-            if match and match.group(1) not in KEYWORDS:
-                names.append(match.group(1))
+            # A macro invocation without a semicolon can precede the declaration
+            # and an attribute macro follow it: take every name before a list.
+            while (flat := re.sub(r"\([^()]*\)", "\0", declaration)) != declaration:
+                declaration = flat
+            names += [name for name in re.findall(r"[\s*]([A-Za-z_]\w*)\s*\0", " " + declaration)
+                      if name not in KEYWORDS]
         elif depth == 0:
             statement.append(char)
     return names
@@ -160,6 +156,45 @@ def audit_engine_headers(source_dir: Path, owner: dict[str, str]) -> list[str]:
             defining_part = engine_module(defining_file) or COMPOSITION
             if defining_part not in allowed:
                 violations.append(f"{relative} (the {part or 'root'}'s) declares {name}, defined in {defining_file}")
+    return violations
+
+
+def audit_engine_component(source_dir: Path, files: dict[str, tuple[str, str]], owner: dict[str, str],
+                           local: dict[str, set[str]]) -> list[str]:
+    """The engine component (engine_component in layering_audit.cmake) is optional and uses
+    libnmo's public API only: no file outside it uses its functions, and it uses no function
+    of the rest of libnmo that no public header outside it declares."""
+    component = set(read_list(source_dir, "engine_component"))
+    platform_files = set(read_list(source_dir, "engine_platform_files"))
+
+    def in_component(relative: str) -> bool:
+        return relative.split("/")[1] in component or relative in platform_files
+
+    public: set[str] = set()
+    include_dir = source_dir / "include"
+    for path in include_dir.rglob("*.h"):
+        relative = path.relative_to(include_dir).as_posix()
+        if relative.split("/")[0] not in component | {"nmo_engine.h"}:
+            public.update(header_declarations(path.read_text(encoding="utf-8", errors="replace")))
+
+    users = {relative: text for relative, (_, text) in files.items()}
+    for name in component:  # C++ files and the directories outside the layer order
+        for path in (source_dir / "src" / name).rglob("*.c*"):
+            relative = path.relative_to(source_dir).as_posix()
+            if relative not in users:
+                users[relative] = strip_code(path.read_text(encoding="utf-8", errors="replace"))
+
+    violations = []
+    for relative, text in sorted(users.items()):
+        for name in sorted(set(IDENTIFIER_RE.findall(text)) - local.get(relative, set())):
+            defining_file = owner.get(name)
+            if defining_file is None or in_component(defining_file) == in_component(relative):
+                continue
+            if not in_component(relative):
+                violations.append(f"{relative} uses {name}, defined in {defining_file}: the engine is optional")
+            elif name not in public:
+                violations.append(f"{relative} uses {name}, defined in {defining_file}: "
+                                  f"no public libnmo header declares it")
     return violations
 
 
@@ -237,10 +272,10 @@ def expand_file_scope(text: str, macros: dict[str, tuple[list[str], str]], depth
 
 def main() -> int:
     source_dir = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1])
-    layers = read_layers(source_dir)
+    layers = read_list(source_dir, "layers")
     rank = {layer: index for index, layer in enumerate(layers)}
-    module_rank = {module: index for index, module in enumerate(read_engine_modules(source_dir))}
-    layer_rank = {layer: index for index, layer in enumerate(read_kernel_layers(source_dir))}
+    module_rank = {module: index for index, module in enumerate(read_list(source_dir, "engine_modules"))}
+    layer_rank = {layer: index for index, layer in enumerate(read_list(source_dir, "kernel_layers"))}
 
     macros = read_macros(sorted((source_dir / "src").rglob("*.[ch]"))
                          + sorted((source_dir / "include").rglob("*.h")))
@@ -305,6 +340,12 @@ def main() -> int:
         for line in header_violations:
             print("  " + line)
         print("Declare the function in a header of the part that defines it.")
+    component_violations = audit_engine_component(source_dir, files, owner, local)
+    if component_violations:
+        print("Layering audit failed: a function used across the engine component's boundary")
+        for line in component_violations:
+            print("  " + line)
+        print("The engine uses libnmo's public API, and nothing outside the engine uses it.")
     if violations:
         print("Layering audit failed: a function used against the layer, engine module or kernel rules")
         for line in violations:
@@ -312,7 +353,7 @@ def main() -> int:
         print("Move the function down the stack, or let the higher layer pass it in "
               "(a callback or an interface struct).")
         return 1
-    if header_violations or include_violations:
+    if header_violations or include_violations or component_violations:
         return 1
     print(f"Layering calls audit passed ({len(owner)} functions, {len(files)} files)")
     return 0

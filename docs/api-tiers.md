@@ -79,7 +79,8 @@ Header kinds:
     `io/nmo_artifact_fs.h`, `type/nmo_builtin_operations.h`, `type/nmo_parameter_math.h`,
     `type/nmo_scalar_words.h`, `region/nmo_memory_region_checkpoint.h`).
 
-`tests/unit/test_public_api_smoke.c` checks these declarations, so a tier
+`tests/unit/test_public_api_smoke.c` and, for the engine's headers,
+`tests/unit/test_engine_headers_standalone.c` check these declarations, so a tier
 change fails the test until someone updates it on purpose.
 
 To list the current assignments:

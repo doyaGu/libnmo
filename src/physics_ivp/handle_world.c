@@ -1,6 +1,6 @@
 #include "geometry_cache.h"
 #include <ivp/math/ivp_transform.h>
-#include "../core/allocator_util.h"
+#include "core/nmo_allocator_util.h"
 #include <ivp/base/ivp_allocator.h>
 #include <string.h>
 

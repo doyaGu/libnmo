@@ -356,6 +356,9 @@ The objects an engine runs live in a world, an entity-component store whose publ
   `region/nmo_memory_region.h`, formerly `core/nmo_memory_region.h`, which `nmo_engine.h`
   includes and `nmo.h` no longer does; link `nmo::engine`. Checkpoints require
   `NMO_BUILD_ENGINE`.
+- `NMO_HAS_CHECKPOINTS`, `NMO_COW_ENABLED` and `NMO_ENGINE_GUARD_DOCUMENTS` reach consumers
+  through `nmo::engine`, no longer through `nmo::nmo`; with pkg-config, `NMO_HAS_CHECKPOINTS`
+  comes from `libnmo-engine.pc`, no longer from `libnmo.pc`.
 - The CK2 bridge's header is `engine/nmo_ck2_bridge.h`, formerly `extension/nmo_ck2_bridge.h`.
 - `nmo._executor`'s step functions are `nmo.plan`'s on the run's plan.
 - A parameter connection may read a parameter of any graph holding the input, or a local of any

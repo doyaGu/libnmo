@@ -15,7 +15,7 @@ void run_free_route(run_route_t *route) {
 #ifdef NMO_HAS_CHECKPOINT_PROBE
 #include "../nmo_run_file_branch.h"
 #include "engine/nmo_engine.h"
-#include "../../src/platform/platform.h"
+#include "platform/nmo_platform.h"
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>

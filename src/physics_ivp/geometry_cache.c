@@ -1,7 +1,7 @@
 #include "geometry_cache.h"
-#include "../core/allocator_util.h"
-#include "../platform/platform.h"
-#include "../platform/threads.h"
+#include "core/nmo_allocator_util.h"
+#include "platform/nmo_platform.h"
+#include "platform/nmo_threads.h"
 
 #include <stdlib.h>
 #include <string.h>

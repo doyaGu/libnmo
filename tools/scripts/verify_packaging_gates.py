@@ -73,6 +73,15 @@ def run_p1_engine_disabled(work_dir: Path, prefix: Path | None, generator: str,
         run("cmake", "--build", build_dir, "--config", "Release")
         run("cmake", "--install", build_dir, "--config", "Release")
 
+    # Nothing of the engine component is installed
+    engine_files = ["include/nmo_engine.h", "include/engine", "include/bb", "include/render",
+                    "include/region"]
+    residue = [name for name in engine_files if (prefix / name).exists()]
+    for pattern in ("libnmo-engine.pc", "libnmo-bb.pc", "*nmo_engine.*", "*nmo_bb_*"):
+        residue += [path.relative_to(prefix).as_posix() for path in sorted(prefix.rglob(pattern))]
+    if residue:
+        raise GateError(f"NMO_BUILD_ENGINE=OFF installed engine files: {', '.join(residue)}")
+
     # 1. Valid core/edit/project components + OPTIONAL engine/bb_virtools + build & run
     ok_src = p1_dir / "consumer_ok_src"
     ok_bld = p1_dir / "consumer_ok_bld"

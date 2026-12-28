@@ -220,24 +220,95 @@ if(operation_boundary_violations)
         "(src/engine/kernel/object/param.c) uses services/operations/operations.h.\n")
 endif()
 
-# libnmo is the database the engine runs on. The engine uses its public
-# document and behavior headers (documents, live access, clones), never
-# their *_internal.h headers.
-set(internal_header_violations "")
-foreach(source IN LISTS engine_sources)
-    if(NOT source MATCHES "^src/engine/")
-        continue()
+# The engine component is optional (NMO_BUILD_ENGINE) and builds on libnmo as
+# any other program does. The layer order cannot say either: it lets edit, lua
+# and project use the engine, and the engine use libnmo's private headers.
+# - Nothing outside the component includes its headers or names its macros, so
+#   libnmo builds, installs and links without it.
+# - The component reaches the rest of libnmo through include/ only.
+# Includes are resolved to the file they name, so their spelling does not
+# matter. layering_calls_audit.py checks the same for functions.
+set(engine_component region engine bb physics_ivp sim_pool render view ck2_bridge flow)
+# Platform code that compiles into nmo_engine
+set(engine_platform_files src/platform/checkpoint_pages.c src/platform/checkpoint_pages.h)
+# The parts of the CLI that build only with the engine, which nmo's player
+# (apps/web) shares. As the rest of the CLI, they reach the operating system
+# through src/platform/platform.h.
+set(engine_host_regex "^(apps/|cli/nmo_run_|cli/commands/nmo_(run_|cmd_behavior_run))")
+
+string(REPLACE ";" "|" engine_component_regex "${engine_component}")
+set(engine_header_regex "^include/((region|engine|bb|render)/|nmo_engine[.]h$)")
+file(GLOB source_dirs RELATIVE "${SOURCE_DIR}/src" LIST_DIRECTORIES true "${SOURCE_DIR}/src/*")
+foreach(source_subdir IN LISTS source_dirs)
+    if(IS_DIRECTORY "${SOURCE_DIR}/src/${source_subdir}" AND
+       NOT source_subdir IN_LIST layers AND NOT source_subdir IN_LIST engine_component)
+        message(FATAL_ERROR
+            "src/${source_subdir} is in neither layers nor engine_component (tests/layering_audit.cmake), "
+            "so no audit covers it.\n")
     endif()
-    file(STRINGS "${SOURCE_DIR}/${source}" internal_header_lines
-        REGEX "^[ \t]*#[ \t]*include[ \t]*\"([.][.]/)+(document|behavior)/[A-Za-z0-9_]*[.]h\"")
-    foreach(line IN LISTS internal_header_lines)
-        string(APPEND internal_header_violations "  ${source}: ${line}\n")
+endforeach()
+
+set(component_sources "")
+foreach(tree IN ITEMS src include cli apps)
+    foreach(extension IN ITEMS c h cpp m)
+        list(APPEND component_globs "${SOURCE_DIR}/${tree}/*.${extension}")
     endforeach()
 endforeach()
-if(internal_header_violations)
+file(GLOB_RECURSE component_sources RELATIVE "${SOURCE_DIR}" ${component_globs})
+set(engine_dependents "")
+set(engine_macro_users "")
+set(private_header_users "")
+foreach(source IN LISTS component_sources)
+    set(in_engine FALSE)
+    set(engine_host FALSE)
+    if(source MATCHES "${engine_host_regex}")
+        set(engine_host TRUE)
+    elseif(source MATCHES "^src/(${engine_component_regex})/" OR source MATCHES "${engine_header_regex}" OR
+           source IN_LIST engine_platform_files)
+        set(in_engine TRUE)
+    endif()
+    get_filename_component(source_dir "${SOURCE_DIR}/${source}" DIRECTORY)
+    file(STRINGS "${SOURCE_DIR}/${source}" include_lines REGEX "^[ \t]*#[ \t]*include[ \t]*[\"<]")
+    foreach(line IN LISTS include_lines)
+        string(REGEX REPLACE "^[^\"<]*[\"<]([^\">]+)[\">].*$" "\\1" include_path "${line}")
+        set(target "")
+        foreach(base IN ITEMS "${source_dir}" "${SOURCE_DIR}/include" "${SOURCE_DIR}/src")
+            if(EXISTS "${base}/${include_path}")
+                get_filename_component(target "${base}/${include_path}" ABSOLUTE)
+                file(RELATIVE_PATH target "${SOURCE_DIR}" "${target}")
+                break()
+            endif()
+        endforeach()
+        if(target MATCHES "^src/(${engine_component_regex})/" OR target MATCHES "${engine_header_regex}" OR
+           target IN_LIST engine_platform_files)
+            if(NOT in_engine AND NOT engine_host)
+                string(APPEND engine_dependents "  ${source}: ${line}\n")
+            endif()
+        elseif(target MATCHES "^src/" AND (in_engine OR engine_host))
+            if(engine_host AND target STREQUAL "src/platform/platform.h")
+                continue()
+            endif()
+            string(APPEND private_header_users "  ${source}: ${line}\n")
+        endif()
+    endforeach()
+    if(NOT in_engine AND source MATCHES "^(src|include)/")
+        file(STRINGS "${SOURCE_DIR}/${source}" macro_lines
+            REGEX "(^|[^A-Za-z0-9_])NMO_(HAS_CHECKPOINTS|COW_ENABLED|BUILD_ENGINE|ENGINE_GUARD_DOCUMENTS|HAS_PHYSICS_IVP|HAS_VIEW|HAS_RENDER_[A-Z0-9]+)([^A-Za-z0-9_]|$)")
+        foreach(line IN LISTS macro_lines)
+            string(APPEND engine_macro_users "  ${source}: ${line}\n")
+        endforeach()
+    endif()
+endforeach()
+if(engine_dependents OR engine_macro_users)
     message(FATAL_ERROR
-        "Engine/libnmo internal header regression:\n${internal_header_violations}"
-        "Publish what the engine needs in a public libnmo header instead.\n")
+        "Engine component audit failed: the engine is optional, but code outside it depends on it\n"
+        "${engine_dependents}${engine_macro_users}"
+        "Move the code into the engine component, or let the engine pass in what it needs.\n")
+endif()
+if(private_header_users)
+    message(FATAL_ERROR
+        "Engine/libnmo internal header regression:\n${private_header_users}"
+        "Use a public libnmo header (include/), or publish what the engine needs in one.\n")
 endif()
 
 # Each engine module owns its state: only its own directory touches the
