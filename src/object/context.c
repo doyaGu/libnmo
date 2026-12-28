@@ -76,7 +76,8 @@ typedef struct nmo_context {
 /**
  * Create context
  */
-static nmo_context_t *create_context(const nmo_context_desc_t *desc, bool lazy_selection) {
+nmo_context_t *nmo_context_create_with_catalog(const nmo_context_desc_t *desc,
+                                               nmo_catalog_setup_fn setup, void *user) {
     nmo_allocator_t effective_allocator =
         (desc != NULL && desc->allocator != NULL)
             ? *desc->allocator
@@ -205,16 +206,17 @@ static nmo_context_t *create_context(const nmo_context_desc_t *desc, bool lazy_s
         }
     }
 
-    /* Compute state layouts for all types (including those loaded by plugin) */
-    nmo_type_registry_compute_state_layouts(ctx->type_registry);
-
     /* Register builtin operations with C implementations.
      * These override signature-only entries from JSON via function-aware policy. */
     nmo_status_t op_result = nmo_register_builtin_operations(
         ctx->operation_registry,
         ctx->type_registry);
-    if (op_result == NMO_OK && lazy_selection)
-        op_result = nmo_register_lazy_selection_operations(ctx->operation_registry, ctx->type_registry);
+    if (op_result == NMO_OK && setup) {
+        /* A data plugin may have already finalized the type registry. */
+        op_result = nmo_type_registry_begin_update(ctx->type_registry);
+        if (op_result == NMO_OK)
+            op_result = setup(ctx->type_registry, ctx->operation_registry, user);
+    }
     if (op_result != NMO_OK) {
         nmo_extension_registry_destroy(ctx->extension_registry);
         nmo_manager_registry_destroy(ctx->manager_registry);
@@ -226,6 +228,8 @@ static nmo_context_t *create_context(const nmo_context_desc_t *desc, bool lazy_s
         return NULL;
     }
 
+    /* Include the host's additional types before sealing both registries. */
+    nmo_type_registry_compute_state_layouts(ctx->type_registry);
     ctx->type_runtime.types = ctx->type_registry;
     ctx->type_runtime.ops = ctx->operation_registry;
     ctx->type_runtime.types_finalized_version = 0u;
@@ -249,12 +253,19 @@ static nmo_context_t *create_context(const nmo_context_desc_t *desc, bool lazy_s
 
 nmo_context_t *nmo_context_create(const nmo_context_desc_t *desc)
 {
-    return create_context(desc, false);
+    return nmo_context_create_with_catalog(desc, NULL, NULL);
+}
+
+static nmo_status_t add_lazy_selection(nmo_type_registry_t *types,
+                                       nmo_operation_registry_t *operations, void *user)
+{
+    (void)user;
+    return nmo_register_lazy_selection_operations(operations, types);
 }
 
 nmo_context_t *nmo_context_create_with_lazy_selection(const nmo_context_desc_t *desc)
 {
-    return create_context(desc, true);
+    return nmo_context_create_with_catalog(desc, add_lazy_selection, NULL);
 }
 
 /**

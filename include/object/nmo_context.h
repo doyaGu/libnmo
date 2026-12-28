@@ -44,6 +44,13 @@ typedef struct nmo_context_desc {
 } nmo_context_desc_t;
 
 NMO_API nmo_context_t *nmo_context_create(const nmo_context_desc_t *desc);
+/** Called once after builtins and before finalization. Register additional
+ * types and operations only. The registries are borrowed for this call.
+ * Returning an error discards the entire context. */
+typedef nmo_status_t (*nmo_catalog_setup_fn)(nmo_type_registry_t *types,
+                                             nmo_operation_registry_t *operations, void *user);
+NMO_API nmo_context_t *nmo_context_create_with_catalog(const nmo_context_desc_t *desc,
+                                                       nmo_catalog_setup_fn setup, void *user);
 /** Create a context with the optional lazy scalar selection operations. */
 NMO_API nmo_context_t *nmo_context_create_with_lazy_selection(const nmo_context_desc_t *desc);
 NMO_API void nmo_context_retain(nmo_context_t *ctx);

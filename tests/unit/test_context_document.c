@@ -473,7 +473,39 @@ TEST(context_document, document_desc_sets_initial_file_info) {
     nmo_context_release(ctx);
 }
 
+static nmo_status_t setup_catalog(nmo_type_registry_t *types, nmo_operation_registry_t *ops,
+                                  void *user)
+{
+    int *calls = user;
+    ++*calls;
+    if (!ops || ops->finalized)
+        return NMO_ERR_INVALID_STATE;
+    const nmo_type_descriptor_t extra = {
+        .guid = NMO_GUID(0x4e4d4607, 42), .name = "FixtureWord",
+        .category = NMO_TYPE_CATEGORY_SCALAR, .size = 4, .alignment = 4
+    };
+    nmo_status_t status = nmo_type_registry_register(types, &extra);
+    return *calls == 1 ? NMO_ERR_INVALID_ARGUMENT : status;
+}
+
+TEST(context_document, catalog_before_finalize) {
+    int calls = 0;
+    ASSERT_NULL(nmo_context_create_with_catalog(NULL, setup_catalog, &calls));
+    ASSERT_EQ(1, calls);
+    nmo_context_t *ctx = nmo_context_create_with_catalog(NULL, setup_catalog, &calls);
+    ASSERT_NOT_NULL(ctx);
+    ASSERT_EQ(2, calls);
+    ASSERT_NOT_NULL(nmo_type_registry_find_by_name(nmo_context_get_type_registry(ctx), "FixtureWord"));
+    ASSERT_TRUE(nmo_context_get_operation_registry(ctx)->finalized);
+    nmo_context_release(ctx);
+    ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    ASSERT_NULL(nmo_type_registry_find_by_name(nmo_context_get_type_registry(ctx), "FixtureWord"));
+    nmo_context_release(ctx);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(context_document, catalog_before_finalize);
     REGISTER_TEST(context_document, create_default);
     REGISTER_TEST(context_document, create_custom);
     REGISTER_TEST(context_document, refcounting);
