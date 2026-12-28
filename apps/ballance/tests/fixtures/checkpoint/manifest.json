@@ -1,7 +1,7 @@
 {
   "build": {
-    "libnmo_base": "ab5caf1c975bba66dfea9ce7eed6fd39c12551cd",
-    "libivp": "8dd468d5aaa606423dc5324aebfee3cb23baa7c0",
+    "libnmo_base": "4115d94d272e438b432c1db4c14f83ba3bd028b5",
+    "libivp": "2c6e27deae205aeca4566b34b75702700147c17e",
     "machine": "arm64",
     "macOS": "26.6.2",
     "type": "Release",
@@ -30,7 +30,7 @@
   },
   "sha256": {
     "short.zip": "411eff79612b71f0320f3cf90b2017f21fb1c3d0fbc4816c66d50a3ba193cb3c",
-    "nodes.csv": "03827ac605a23bb6d4dcb1952b0f6aad973a5948a0c3441fed5d4c03561fe93c",
+    "nodes.csv": "0d7f7dd238cd0212e43b0149fa5b35b86f73572adddad2262cdae1527bee0477",
     "pre-M1-evidence.zip": "3e8017fbfd2dc1c31c26fde62acb738ba81c934332c9a05e18bd2ef4373f6e07",
     "ivp-codec-benchmark.zip": "3882a346e02a8edc7bf601bab418a1c1b1f53dfa04bc68a31a8d599033c8db82"
   },
@@ -92,8 +92,8 @@
     }
   },
   "node_observations": {
-    "libnmo_base": "ab5caf1c975bba66dfea9ce7eed6fd39c12551cd",
-    "libivp_base": "8dd468d5aaa606423dc5324aebfee3cb23baa7c0",
+    "libnmo_base": "4115d94d272e438b432c1db4c14f83ba3bd028b5",
+    "libivp_base": "2c6e27deae205aeca4566b34b75702700147c17e",
     "source": "Frame-zero replay of every recorded command path on the legacy heap-backed IVP adapter, with control ivp-state enabled at the endpoint. Native RETAIL Release, x87 off, macOS arm64.",
     "sha256_layout": "Little-endian <7I frame, keys, ball, deaths, checkpoints, finished, body count. Followed by <4I13d records in ascending entity ID order: id, present, movement, fixed, position xyz, orientation xyzw, linear and angular velocity xyz."
   }
