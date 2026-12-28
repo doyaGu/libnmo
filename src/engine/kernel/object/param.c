@@ -411,6 +411,7 @@ nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest,
         eng_param_copy_bytes(engine, dest->id, dst, eng_param_value(engine, dest)->size,
                              source->id, eng_param_value(engine, source)->data, eng_param_value(engine, source)->size, dest->type);
     }
+    eng_emit(engine, NMO_ENGINE_EVENT_PARAMETER_COPY, -1, dest->id, (int32_t)source->id);
 #ifdef NMO_KERNEL_PROBE_COPIES
     nmo_kernel_probe_copy(engine, source, dest, NMO_OK);
 #endif
@@ -451,7 +452,8 @@ bool eng_param_publish_plan(nmo_engine_t *engine, eng_param_h src, eng_publish_p
     return false;
 #else
     uint32_t path[5];
-    return !engine->param_delete_hooks.count && plan_publish(engine, src, plan, path, 0);
+    return !engine->param_delete_hooks.count &&
+           !(engine->trace && (engine->trace_events & (UINT64_C(1) << NMO_ENGINE_EVENT_PARAMETER_COPY))) && plan_publish(engine, src, plan, path, 0);
 #endif
 }
 
@@ -486,7 +488,9 @@ static bool stage_fixed_write(nmo_engine_t *engine, eng_fixed_writes_t *batch, u
 bool eng_prepare_fixed_write(nmo_engine_t *engine, eng_fixed_writes_t *batch,
                              eng_param_t *param, const void *data, size_t size)
 {
-    if (!param || !data || !size) return false;
+    if (!param || !data || !size || (engine->trace &&
+        (engine->trace_events & ((UINT64_C(1) << NMO_ENGINE_EVENT_PARAMETER_COPY) |
+                                (UINT64_C(1) << NMO_ENGINE_EVENT_PARAMETER_WRITE))))) return false;
     batch->visited.allocator = engine->host_allocator;
     size_t first = batch->writes.count;
     eng_param_t *params = engine->params.data;
@@ -537,6 +541,7 @@ static nmo_status_t eng_param_data_changed(nmo_engine_t *engine, eng_param_t *pa
        can have other writers, so compare its live bits even on a repeated
        publication. Never prune a subtree based on its parent's value. */
     if (param->destination_count == 1 && !engine->param_delete_hooks.count &&
+        !(engine->trace && (engine->trace_events & (UINT64_C(1) << NMO_ENGINE_EVENT_PARAMETER_COPY))) &&
         param->value.size == 4 && param->slot_plus_one && !param->value.payload &&
         !param->array_value && !param->deletion_shortcuts.value) {
         uint32_t index = (uint32_t)*eng_index(engine, param->first_destination);
@@ -600,6 +605,12 @@ nmo_status_t eng_param_copy(nmo_engine_t *engine, eng_param_t *dest, eng_param_t
     return status == NMO_OK ? eng_param_data_changed(engine, dest) : status;
 }
 
+static nmo_status_t observed_write(nmo_engine_t *engine, eng_param_t *param)
+{
+    eng_emit(engine, NMO_ENGINE_EVENT_PARAMETER_WRITE, -1, param->id, 0);
+    return eng_param_data_changed(engine, param);
+}
+
 nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const void *data,
                              size_t size)
 {
@@ -622,7 +633,7 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
             if (!dst) return NMO_ERR_NOMEM;
             memcpy(dst, words, sizeof(words));
         }
-        return eng_param_data_changed(engine, param);
+        return observed_write(engine, param);
     }
     /* A stable inline word needs no resize. Read before taking the write
        barrier because data can be borrowed from this very page. */
@@ -632,11 +643,11 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
         memcpy(&word, data, sizeof(word));
         eng_param_h slot = {param->slot_plus_one - 1u};
         if (param->kind == ENG_PARAM_OUTPUT && eng_param_load_u32_fast(engine, slot) == word)
-            return eng_param_data_changed(engine, param);
+            return observed_write(engine, param);
         void *dst = eng_param_slot_mut(engine, slot.idx);
         if (!dst) return NMO_ERR_NOMEM;
         memcpy(dst, &word, sizeof(word));
-        return eng_param_data_changed(engine, param);
+        return observed_write(engine, param);
     }
     /* A local may be replaced by a slice of its own overflow payload.
      * Resize can free that allocation even when the new value is inline. */
@@ -662,7 +673,7 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
     }
     if (saved) nmo_free(engine->host_allocator, saved);
     if (!ok) return NMO_ERR_NOMEM;
-    return eng_param_data_changed(engine, param);
+    return observed_write(engine, param);
 }
 
 nmo_status_t eng_param_clear(nmo_engine_t *engine, eng_param_t *param)

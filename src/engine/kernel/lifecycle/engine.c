@@ -377,7 +377,8 @@ void nmo_engine_set_activity_observer(nmo_engine_t *engine, nmo_engine_trace_fn 
 void nmo_engine_set_trace(nmo_engine_t *engine, nmo_engine_trace_fn fn, void *user_data)
 {
     if (engine != NULL && eng_engine_on_owner_thread(engine)) {
-        engine->trace_events = UINT64_MAX;
+        engine->trace_events = UINT64_MAX & ~(UINT64_C(1) << NMO_ENGINE_EVENT_PARAMETER_WRITE) &
+                                                    ~(UINT64_C(1) << NMO_ENGINE_EVENT_PARAMETER_COPY);
         engine->trace = fn;
         engine->activity_observer = NULL;
         engine->trace_user_data = user_data;
@@ -742,6 +743,8 @@ const char *nmo_engine_event_kind_name(nmo_engine_event_kind_t kind)
     case NMO_ENGINE_EVENT_MESSAGE_RECEIVED: return "message received";
     case NMO_ENGINE_EVENT_EFFECT: return "effect";
     case NMO_ENGINE_EVENT_FILE_LOADED: return "file loaded";
+    case NMO_ENGINE_EVENT_PARAMETER_WRITE: return "parameter write";
+    case NMO_ENGINE_EVENT_PARAMETER_COPY: return "parameter copy";
     }
     return "?";
 }

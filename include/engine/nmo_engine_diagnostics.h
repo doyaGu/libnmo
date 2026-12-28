@@ -47,6 +47,11 @@ typedef enum nmo_engine_event_kind {
     NMO_ENGINE_EVENT_FILE_LOADED,      /* behavior: the block that loaded it, if any;
                                           result: the loaded file (nmo_engine_load), or -1
                                           when it could not be loaded */
+    /* Opt-in detailed events. object is the destination. COPY result holds
+     * the source ID's uint32 bit pattern; WRITE result is zero. Callbacks
+     * may read the completed value. */
+    NMO_ENGINE_EVENT_PARAMETER_WRITE,
+    NMO_ENGINE_EVENT_PARAMETER_COPY,
 } nmo_engine_event_kind_t;
 
 typedef struct nmo_engine_event {
@@ -65,7 +70,8 @@ typedef void (*nmo_engine_trace_fn)(const nmo_engine_event_t *event, void *user_
 NMO_API void nmo_engine_set_trace(nmo_engine_t *engine, nmo_engine_trace_fn fn, void *user_data);
 
 /** Select trace events by bit (1 << event kind). Failure checks are independent.
- * Calling nmo_engine_set_trace again restores all events. */
+ * Calling nmo_engine_set_trace again restores control events.
+ * Detailed parameter WRITE/COPY events require explicit mask bits. */
 NMO_API void nmo_engine_set_trace_events(nmo_engine_t *engine, uint64_t events);
 
 /** Observe sent messages and unknown blocks without enabling instruction tracing.
