@@ -2,8 +2,7 @@
 #include "../../src/bb/terratools/gravity/extra_motion.h"
 
 /* The expected values come from exact rational arithmetic, rounded to double
- * after each operation and to float where TT_Gravity_RT.dll stores one. In
- * every case float intermediates give another result. */
+ * after each operation and to float where TT_Gravity_RT.dll stores one. */
 
 TEST(tt_extra_motion, flight_rounds_once)
 {
@@ -16,6 +15,48 @@ TEST(tt_extra_motion, flight_rounds_once)
         const double away = (double)cases[i].position - cases[i].away;
         ASSERT_FLOAT_EQ(cases[i].expected,
                         extra_fly(cases[i].position, cases[i].old, away, 0.5f, cases[i].force), 0.0f);
+    }
+}
+
+/* Identical inputs on all axes isolate the rounding of position - away.
+ * Three flight steps, then check for collection before each chase step.
+ * The two adjacent targets share the same rounded positions until the first
+ * hit. Rounding all distances early gives hits on 6/6, keeping doubles 7/7. */
+TEST(tt_extra_motion, flight_rounding_sets_collection_frame)
+{
+    static const struct { float target; int hit; } cases[] = {{6.64787054f, 6}, {6.64787102f, 7}};
+    static const struct { float x, yz; } path[] = {
+        {0.243999988f, 0.244000003f}, {0.759199977f, 0.759200037f}, {1.83216f, 1.83216012f},
+        {2.80244708f, 2.80244732f}, {3.67939711f, 3.67939734f}, {4.47150183f, 4.4715023f},
+        {5.18648529f, 5.18648624f}, {5.83137321f, 5.83137465f}, {6.41255617f, 6.41255808f},
+    };
+    const nmo_vector_t away = {-0.26f, -0.26f, -0.26f};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const float t = cases[i].target;
+        const nmo_vector_t target = {t, t, t};
+        nmo_vector_t pos = {0.02f, 0.02f, 0.02f}, old = pos;
+        int frame = 0;
+        for (size_t j = 0; j < sizeof(path) / sizeof(path[0]); j++) {
+            nmo_vector_t next;
+            if (j < 3) {
+                next = extra_flight(pos, old, away, 0.5f, 0.8f);
+            } else {
+                next.x = extra_chase(t, pos.x, old.x, 0.06f, 0.016f, 0.9f);
+                next.y = extra_chase(t, pos.y, old.y, 0.06f, 0.016f, 0.9f);
+                next.z = extra_chase(t, pos.z, old.z, 0.06f, 0.016f, 0.9f);
+            }
+            old = pos;
+            pos = next;
+            ASSERT_TRUE(pos.x == path[j].x && pos.y == path[j].yz && pos.z == path[j].yz);
+            if (j >= 2) {
+                frame++;
+                if (!(extra_distance2(&pos, &target) > 2.0)) {
+                    break;
+                }
+            }
+        }
+        ASSERT_EQ(cases[i].hit, frame);
+        ASSERT_TRUE(extra_distance2(&pos, &target) <= 2.0);
     }
 }
 
@@ -67,6 +108,7 @@ TEST(tt_extra_motion, orbit_keeps_the_radius_and_leaves_a_nan)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(tt_extra_motion, flight_rounds_once);
+REGISTER_TEST(tt_extra_motion, flight_rounding_sets_collection_frame);
 REGISTER_TEST(tt_extra_motion, chase_rounds_once);
 REGISTER_TEST(tt_extra_motion, distance_is_compared_before_it_is_stored);
 REGISTER_TEST(tt_extra_motion, orbit_keeps_the_radius_and_leaves_a_nan);

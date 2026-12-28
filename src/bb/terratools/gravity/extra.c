@@ -265,11 +265,7 @@ static int extra_away(nmo_engine_block_t *b, extra_state_t *state)
         nmo_vector_t old = small->position;
         nmo_vector_t pos = gravity_position(b, small->ball, 0);
         small->position = pos;
-        /* The DLL stores the distances from away for y and z, not for x */
-        const float away_y = pos.y - away.y, away_z = pos.z - away.z;
-        nmo_vector_t next = {extra_fly(pos.x, old.x, (double)pos.x - away.x, damping, force),
-                             extra_fly(pos.y, old.y, away_y, damping, force),
-                             extra_fly(pos.z, old.z, away_z, damping, force)};
+        nmo_vector_t next = extra_flight(pos, old, away, damping, force);
         gravity_set_position(b, small->ball, &next, 0);
     }
     return NMO_ENGINE_BR_OK;

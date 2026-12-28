@@ -41,6 +41,17 @@ static inline float extra_fly(float position, float old, double away, float damp
     return (float)((((double)position - old) * damping + away * force) + position);
 }
 
+/** The DLL stores the distances from away for y and z, not for x. */
+static inline nmo_vector_t extra_flight(nmo_vector_t pos, nmo_vector_t old, nmo_vector_t away,
+                                        float damping, float force)
+{
+    const float away_y = pos.y - away.y, away_z = pos.z - away.z;
+    nmo_vector_t next = {extra_fly(pos.x, old.x, (double)pos.x - away.x, damping, force),
+                         extra_fly(pos.y, old.y, away_y, damping, force),
+                         extra_fly(pos.z, old.z, away_z, damping, force)};
+    return next;
+}
+
 /** One coordinate of a ball chasing the player (0x10002d35). */
 static inline float extra_chase(float target, float position, float old, float force, float time,
                                 float damping)
