@@ -17,51 +17,20 @@ target_compile_definitions(test_framework PUBLIC
     NMO_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/data"
     NMO_TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}/scratch")
 
-add_test(
-    NAME test_schema_io_result_audit
-    COMMAND ${CMAKE_COMMAND}
-            -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/schema_io_result_audit.cmake
-)
-
-add_test(
-    NAME test_source_encoding_audit
-    COMMAND ${CMAKE_COMMAND}
-            -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/source_encoding_audit.cmake
-)
-
-add_test(
-    NAME test_layering_audit
-    COMMAND ${CMAKE_COMMAND}
-            -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/layering_audit.cmake
-)
-
-add_test(
-    NAME test_file_size_audit
-    COMMAND ${CMAKE_COMMAND}
-            -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/file_size_audit.cmake
-)
+option(NMO_TEST_SOURCE_CHECKS "Register checks that only inspect the source tree" ON)
+if(NMO_TEST_SOURCE_CHECKS)
+    foreach(audit IN ITEMS schema_io_result_audit source_encoding_audit layering_audit file_size_audit)
+        add_test(
+            NAME test_${audit}
+            COMMAND ${CMAKE_COMMAND}
+                    -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/${audit}.cmake
+        )
+    endforeach()
+endif()
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
-if(Python3_Interpreter_FOUND)
-    if(TARGET nmo_cli)
-        set(_ballance_test_env "")
-        if(NOT NMO_ENABLE_CHECKPOINTS OR NOT TARGET nmo_physics_ivp)
-            set(_ballance_test_env "NMO_TEST_PHYSICS=0")
-        endif()
-        add_test(
-            NAME test_ballance_tools
-            COMMAND ${CMAKE_COMMAND} -E env
-                    ${_ballance_test_env}
-                    "NMO_TEST_CLI=$<TARGET_FILE:nmo_cli>"
-                    "PYTHONDONTWRITEBYTECODE=1"
-                    ${Python3_EXECUTABLE} -m unittest discover
-                    -s "${PROJECT_SOURCE_DIR}/apps/ballance/tests" -v
-        )
-    endif()
+if(Python3_Interpreter_FOUND AND NMO_TEST_SOURCE_CHECKS)
     add_test(
         NAME test_public_api_tiers
         COMMAND ${Python3_EXECUTABLE}
@@ -108,6 +77,24 @@ if(Python3_Interpreter_FOUND)
                 ${PROJECT_SOURCE_DIR}/tools/scripts/gen_lua_edit_bindings.py
                 --check
     )
+endif()
+
+if(Python3_Interpreter_FOUND)
+    if(TARGET nmo_cli)
+        set(_ballance_test_env "")
+        if(NOT NMO_ENABLE_CHECKPOINTS OR NOT TARGET nmo_physics_ivp)
+            set(_ballance_test_env "NMO_TEST_PHYSICS=0")
+        endif()
+        add_test(
+            NAME test_ballance_tools
+            COMMAND ${CMAKE_COMMAND} -E env
+                    ${_ballance_test_env}
+                    "NMO_TEST_CLI=$<TARGET_FILE:nmo_cli>"
+                    "PYTHONDONTWRITEBYTECODE=1"
+                    ${Python3_EXECUTABLE} -m unittest discover
+                    -s "${PROJECT_SOURCE_DIR}/apps/ballance/tests" -v
+        )
+    endif()
     # The Python binding loads the shared library (bindings/python). Skip under
     # AddressSanitizer because a non-sanitized Python interpreter aborts when
     # dlopen()ing an ASan-instrumented libnmo.

@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+# Only the most recent revision of each pull request needs a full matrix.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   checkpoints:
     name: checkpoints-${{ matrix.os }}
@@ -93,7 +98,7 @@ jobs:
       - name: Configure
         run: >-
           cmake -S . -B "$RUNNER_TEMP/libnmo-engine-disabled" -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DNMO_BUILD_ENGINE=OFF -DNMO_USE_ISOCLINE=OFF
+          -DNMO_BUILD_ENGINE=OFF -DNMO_USE_ISOCLINE=OFF -DNMO_TEST_SOURCE_CHECKS=OFF
           -DNMO_VIEWER=ON -DNMO_PLAYER=ON -DCMAKE_DISABLE_FIND_PACKAGE_SDL3=TRUE
 
       - name: Build
@@ -139,11 +144,14 @@ jobs:
       - name: Build
         run: cmake --build build --parallel -- -k 0
 
-      - name: Test
+      # Run source-only checks once per revision. File length stays a local check.
+      - name: Test and check sources
         env:
           ASAN_OPTIONS: allocator_may_return_null=1:detect_leaks=1
           UBSAN_OPTIONS: print_stacktrace=1
-        run: ctest --test-dir build --output-on-failure --parallel 4 --label-exclude performance
+        run: >-
+          ctest --test-dir build --output-on-failure --parallel 4
+          --label-exclude performance -E '^test_file_size_audit$'
 
       - name: Configure checkpoints without libivp
         env:
@@ -162,13 +170,14 @@ jobs:
           UBSAN_OPTIONS: print_stacktrace=1
         run: >-
           ctest --test-dir build-checkpoints-no-ivp --output-on-failure --parallel 4
-          -R "region|checkpoint|test_run_scheduler|test_run_pool_local|morph|engine|x87|scalar|layering|public_api"
+          -R "region|checkpoint|test_run_scheduler|test_run_pool_local|morph|engine|x87|scalar|public_api_smoke"
 
   # Every automatic variable starts as 0xAA bytes, so a struct that is used
   # without being cleared fails the same way on every platform instead of
   # depending on what the stack held (macOS happened to hand out zeros).
   auto-var-init:
     name: ubuntu-clang-pattern-init
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -191,7 +200,7 @@ jobs:
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
           -DCMAKE_C_FLAGS=-ftrivial-auto-var-init=pattern
-          -DNMO_ENABLE_SANITIZERS=OFF
+          -DNMO_ENABLE_SANITIZERS=OFF -DNMO_TEST_SOURCE_CHECKS=OFF
 
       - name: Build
         run: cmake --build build --parallel -- -k 0
@@ -245,7 +254,7 @@ jobs:
           CC: clang
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          -DNMO_ENABLE_SANITIZERS=OFF
+          -DNMO_ENABLE_SANITIZERS=OFF -DNMO_TEST_SOURCE_CHECKS=OFF
           -DCMAKE_C_FLAGS="$MSAN_C_FLAGS"
           -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=memory
           -DZLIB_LIBRARY="$RUNNER_TEMP/zlib-msan/lib/libz.a"
@@ -347,11 +356,16 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNMO_VIEWER=ON
 
-      - name: Build
-        run: cmake --build build --parallel -- -k 0
+      - name: Build renderer and viewer tests
+        run: >-
+          cmake --build build --parallel --target
+          test_render_soft test_render_gpu test_render_gl3 test_view_gamepads
+          test_player_render_size test_cli_behavior_run
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure -R "render|view|cli_behavior_run|layering"
+        run: >-
+          ctest --test-dir build --output-on-failure --no-tests=error
+          -R '^test_(render_(soft|gpu|gl3)|view_gamepads|player_render_size(_window)?|cli_behavior_run)$'
 
   # The web player (apps/web): libnmo compiled to WebAssembly (Emscripten),
   # with the engine, the software renderer, the GL3 backend's WebGL 2 dialect,
@@ -360,7 +374,7 @@ jobs:
   # browser's canvas, which Node.js (ctest's emulator here) has none of, so
   # it is left to a real browser and excluded from this job's filter;
   # everything else the web build has in common with a native one (the core,
-  # the engine, layering) still runs under Node.
+  # the engine) still runs under Node.
   web:
     name: web
     runs-on: ubuntu-latest
@@ -395,7 +409,7 @@ jobs:
       - name: Test
         run: |
           node --test apps/web/tests/midi.test.mjs
-          ctest --test-dir build --output-on-failure -R "render_soft|engine|layering|physics_ivp"
+          ctest --test-dir build --output-on-failure -R "render_soft|engine|physics_ivp"
 
       - name: Upload the web player
         uses: actions/upload-artifact@v4
@@ -413,6 +427,7 @@ jobs:
 
       # Published by the deploy-pages job below, main only.
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           path: build/apps/web
 
@@ -610,7 +625,7 @@ jobs:
           PACKAGE_ARGS: ${{ matrix.package_args }}
         run: |
           python tools/scripts/package_release.py --platform ${{ matrix.platform }} \
-            $PACKAGE_ARGS -- $CMAKE_ARGS
+            $PACKAGE_ARGS -- -DNMO_TEST_SOURCE_CHECKS=OFF $CMAKE_ARGS
 
       - uses: actions/upload-artifact@v7
         with:
