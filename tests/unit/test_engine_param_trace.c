@@ -174,7 +174,7 @@ typedef struct ports {
     nmo_engine_block_t block;
     nmo_object_id_t ids[6]; /* in the order of the enum below */
 } ports_t;
-enum { TEXT, TEXT_DEST, WORD, VECTOR, QUAD, INPUT, PORT_COUNT };
+enum { PORT_TEXT, PORT_TEXT_DEST, PORT_WORD, PORT_VECTOR, PORT_QUAD, PORT_INPUT, PORT_COUNT };
 
 static void begin_ports(ports_t *p)
 {
@@ -182,20 +182,20 @@ static void begin_ports(ports_t *p)
     engine_fixture_t *f = &p->f;
     nmo_object_id_t block = fixture_block(f, GUID_NOP, "Ports");
     ASSERT_TRUE(block != 0);
-    p->ids[TEXT] = add_param(f, block, NMO_SCRIPT_EDIT_PARAM_OUT, CKPGUID_STRING, "Text");
-    p->ids[TEXT_DEST] = add_param(f, f->script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_STRING, "Text dest");
-    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, p->ids[TEXT], p->ids[TEXT_DEST]));
-    p->ids[WORD] = add_param(f, block, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_INT, "Word");
-    p->ids[VECTOR] = add_param(f, block, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_VECTOR, "Vector");
-    p->ids[QUAD] = add_param(f, block, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_QUATERNION, "Quad");
+    p->ids[PORT_TEXT] = add_param(f, block, NMO_SCRIPT_EDIT_PARAM_OUT, CKPGUID_STRING, "Text");
+    p->ids[PORT_TEXT_DEST] = add_param(f, f->script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_STRING, "Text dest");
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, p->ids[PORT_TEXT], p->ids[PORT_TEXT_DEST]));
+    p->ids[PORT_WORD] = add_param(f, block, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_INT, "Word");
+    p->ids[PORT_VECTOR] = add_param(f, block, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_VECTOR, "Vector");
+    p->ids[PORT_QUAD] = add_param(f, block, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_QUATERNION, "Quad");
     nmo_object_id_t pin = add_param(f, block, NMO_SCRIPT_EDIT_PARAM_IN, CKPGUID_STRING, "Input");
-    p->ids[INPUT] = add_param(f, f->script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_STRING, "Source");
-    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, p->ids[INPUT], pin));
+    p->ids[PORT_INPUT] = add_param(f, f->script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_STRING, "Source");
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f->tx, p->ids[PORT_INPUT], pin));
     fixture_commit(f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f->engine, NMO_ENGINE_START_NONE));
     p->block = (nmo_engine_block_t){f->engine, eng_map_get(&f->engine->node_map, block)};
-    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, p->ids[TEXT], "text", 5));
-    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, p->ids[INPUT], "abc", 4));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, p->ids[PORT_TEXT], "text", 5));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, p->ids[PORT_INPUT], "abc", 4));
 }
 
 /* One store and the events it should produce. A step that did not run ends the sequence. */
@@ -230,12 +230,12 @@ static void clear_stores(ports_t *p, int step, store_step_t *now)
     now->ran = step < 3;
     if (step == 0) { /* an output and what it feeds, down to size zero */
         now->status = nmo_engine_block_clear_output(&p->block, 0);
-        now->expected[0] = (seen_t)WRITE_OF(p->ids[TEXT]);
-        now->expected[1] = (seen_t)COPY_OF(p->ids[TEXT_DEST], p->ids[TEXT]);
+        now->expected[0] = (seen_t)WRITE_OF(p->ids[PORT_TEXT]);
+        now->expected[1] = (seen_t)COPY_OF(p->ids[PORT_TEXT_DEST], p->ids[PORT_TEXT]);
         now->count = 2;
     } else if (step == 1) {
         now->status = nmo_engine_block_clear_local(&p->block, 0);
-        now->expected[0] = (seen_t)WRITE_OF(p->ids[WORD]);
+        now->expected[0] = (seen_t)WRITE_OF(p->ids[PORT_WORD]);
         now->count = 1;
     } else if (step == 2) { /* refused: nothing to report */
         now->status = nmo_engine_block_clear_output(&p->block, 9);
@@ -254,7 +254,7 @@ static void local_stores(ports_t *p, int step, store_step_t *now)
     now->status = step < 6 ? nmo_engine_block_set_local_value(&p->block, pos, values, sizes[pos])
                            : nmo_engine_block_set_local_bytes(&p->block, pos, step == 6 ? 4 : 5, values, 4);
     ASSERT_EQ(step == 7 ? NMO_ERR_INVALID_ARGUMENT : NMO_OK, now->status);
-    now->expected[0] = (seen_t)WRITE_OF(p->ids[WORD + pos]);
+    now->expected[0] = (seen_t)WRITE_OF(p->ids[PORT_WORD + pos]);
     now->count = now->status == NMO_OK;
 }
 
@@ -264,9 +264,9 @@ static void input_stores(ports_t *p, int step, store_step_t *now)
     now->ran = true;
     nmo_engine_block_reverse_input_string(&p->block, 0);
     char text[4];
-    read_value(&p->f, p->ids[INPUT], text, sizeof(text));
+    read_value(&p->f, p->ids[PORT_INPUT], text, sizeof(text));
     ASSERT_STR_EQ("cba", text);
-    now->expected[0] = (seen_t)WRITE_OF(p->ids[INPUT]);
+    now->expected[0] = (seen_t)WRITE_OF(p->ids[PORT_INPUT]);
     now->count = 1;
 }
 
@@ -278,11 +278,11 @@ static void portal_stores(ports_t *p, int step, store_step_t *now)
     now->status = nmo_engine_portal_write_output(&p->block, 0, &p->f.owner_id, 1, step == 1);
     ASSERT_EQ(NMO_OK, now->status);
     if (step == 0) {
-        now->expected[0] = (seen_t)WRITE_OF(p->ids[TEXT]);
+        now->expected[0] = (seen_t)WRITE_OF(p->ids[PORT_TEXT]);
         now->count = 1;
     } else {
-        now->expected[0] = (seen_t)COPY_OF(p->ids[TEXT], p->ids[TEXT]);
-        now->expected[1] = (seen_t)COPY_OF(p->ids[TEXT_DEST], p->ids[TEXT]);
+        now->expected[0] = (seen_t)COPY_OF(p->ids[PORT_TEXT], p->ids[PORT_TEXT]);
+        now->expected[1] = (seen_t)COPY_OF(p->ids[PORT_TEXT_DEST], p->ids[PORT_TEXT]);
         now->count = 2;
     }
 }
@@ -504,9 +504,9 @@ TEST(engine_param_trace, a_callback_may_request_shutdown)
     begin_ports(&p);
     nmo_engine_set_trace(p.f.engine, request_shutdown, p.f.engine);
     nmo_engine_set_trace_events(p.f.engine, WRITES);
-    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(p.f.engine, p.ids[TEXT], "bye", 4));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(p.f.engine, p.ids[PORT_TEXT], "bye", 4));
     char text[4];
-    read_value(&p.f, p.ids[TEXT_DEST], text, sizeof(text));
+    read_value(&p.f, p.ids[PORT_TEXT_DEST], text, sizeof(text));
     ASSERT_STR_EQ("bye", text);
     fixture_end(&p.f);
 }
