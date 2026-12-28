@@ -730,8 +730,12 @@ static bool eng_operation_exact(nmo_engine_t *engine, nmo_guid_t guid,
         return true;
     }
     const nmo_operation_tree_cell_t *cell = NULL;
-    if (t1 != NULL && tr != NULL &&
-        nmo_operation_registry_find_typed(engine->operations_registry, &guid, t1, t2, tr, NULL,
+    /* The registry keys a nullary callback by CKPGUID_NONE and no
+     * second operand. Keep both actual operands absent for execution. */
+    const nmo_type_descriptor_t *key = !t1 && !t2
+        ? nmo_type_registry_find_by_guid(engine->types, CKPGUID_NONE) : t1;
+    if (key != NULL && tr != NULL &&
+        nmo_operation_registry_find_typed(engine->operations_registry, &guid, key, t2, tr, NULL,
                                           &cell) == NMO_OK &&
         cell != NULL && cell->desc.function != NULL) {
         found->cell = cell;

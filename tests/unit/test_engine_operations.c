@@ -838,6 +838,59 @@ static uint32_t read_id(engine_fixture_t *f, nmo_object_id_t identity)
     return id;
 }
 
+static nmo_status_t sample_no_inputs(const void *a, const nmo_type_descriptor_t *ta,
+                                     const void *b, const nmo_type_descriptor_t *tb,
+                                     void *out, const nmo_type_descriptor_t *type, void *user)
+{
+    if (a || b || ta || tb || !nmo_guid_equals(type->guid, CKPGUID_INT))
+        return NMO_ERR_INVALID_ARGUMENT;
+    int32_t value = ++*(int32_t *)user;
+    memcpy(out, &value, sizeof(value));
+    return NMO_OK;
+}
+
+static nmo_status_t install_no_inputs(nmo_type_registry_t *types, nmo_operation_registry_t *ops, void *user)
+{
+    const nmo_operation_desc_t desc = {
+        .operation_guid = NMO_GUID(0x70423876, 0x99da1a30), .name = "Sample",
+        .p1_type_guid = CKPGUID_NONE, .flags = NMO_OP_UNARY, .result_type_guid = CKPGUID_INT,
+        .function = sample_no_inputs, .user_data = user
+    };
+    return nmo_operation_registry_register(ops, &desc, types);
+}
+
+TEST(engine_operations, plugin_no_inputs_runs_per_demand)
+{
+    for (int vm = 0; vm < 2; ++vm) {
+        int32_t calls = 0;
+        engine_fixture_t f = {0};
+        f.ctx = nmo_context_create_with_catalog(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR},
+                                                install_no_inputs, &calls);
+        ASSERT_NOT_NULL(f.ctx);
+        f.document = nmo_document_create(f.ctx, NULL);
+        ASSERT_NOT_NULL(f.document);
+        f.repo = nmo_document_internal_repository(f.document);
+        f.owner_id = fixture_create(&f, NMO_CID_3DENTITY, "Owner");
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        nmo_object_id_t out = operation(&f, NMO_GUID(0x70423876, 0x99da1a30), 0, 0, CKPGUID_INT);
+        ASSERT_TRUE(out != 0);
+        nmo_object_id_t first = identity_of(&f, out, CKPGUID_INT, f.script_in);
+        ASSERT_TRUE(first != 0);
+        ASSERT_TRUE(identity_of(&f, out, CKPGUID_INT, BLOCK_OUT(&f, first, 0)) != 0);
+        nmo_engine_options_t options = nmo_engine_options_default();
+        if (!vm) options.exec_flags |= NMO_ENGINE_EXEC_DISABLE_VM;
+        fixture_commit(&f, &options);
+        ASSERT_EQ(0, calls);
+        run_frame(&f, 16);
+        int32_t result = 0;
+        read_value(&f, out, &result, sizeof(result));
+        ASSERT_EQ(2, calls);
+        ASSERT_EQ(2, result);
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_operations, render_context_and_mouse_getters)
 {
     engine_fixture_t f;
@@ -1349,6 +1402,7 @@ REGISTER_TEST(engine_operations, x87_matrix_inverse_matches_nemo2_output_words);
     REGISTER_TEST(engine_operations, per_second_scales_by_the_frame_delta);
     REGISTER_TEST(engine_operations, random_stays_in_its_bounds_and_repeats_with_the_seed);
     REGISTER_TEST(engine_operations, derived_types_find_the_float_functions);
+    REGISTER_TEST(engine_operations, plugin_no_inputs_runs_per_demand);
     REGISTER_TEST(engine_operations, render_context_and_mouse_getters);
     REGISTER_TEST(engine_operations, object_class_group_and_collection_getters);
     REGISTER_TEST(engine_operations, box_and_rectangle_getters);
