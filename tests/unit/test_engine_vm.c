@@ -859,7 +859,7 @@ TEST(engine_vm, idle_polls_observe_live_words_messages_and_pending_outputs)
 
 typedef struct vm_control_log {
     nmo_engine_event_t events[96];
-    unsigned count, keys, mask, stack, delayed, arrived, deferred, pressed, released;
+    unsigned count, keys, mask, stack, delayed, arrived, deferred, pressed, released, polls, sleeps;
 } vm_control_log_t;
 
 static void vm_control_event(const nmo_engine_event_t *e, void *user)
@@ -868,6 +868,8 @@ static void vm_control_event(const nmo_engine_event_t *e, void *user)
     if (e->kind == NMO_ENGINE_EVENT_VM_DISPATCH) {
         log->keys += e->result == NMO_ENGINE_VM_KEY_EVENT;
         log->deferred += e->result == NMO_ENGINE_VM_DEFER;
+        log->polls += e->result == NMO_ENGINE_VM_KEY_POLL;
+        log->sleeps += e->result == NMO_ENGINE_VM_KEY_SLEEP;
         log->pressed += e->result == NMO_ENGINE_VM_KEY_PRESS;
         log->released += e->result == NMO_ENGINE_VM_KEY_RELEASE;
         log->mask += e->result == NMO_ENGINE_VM_MASK_POP;
@@ -938,9 +940,65 @@ TEST(engine_vm, dispatch_only_observes_sleep_and_keyboard_wakeup)
     ASSERT_EQ(0u, log.count);
     ASSERT_EQ(1u, log.pressed);
     ASSERT_EQ(1u, log.released);
-    ASSERT_TRUE(log.deferred > 0);
+    ASSERT_TRUE(log.polls > 0 && log.sleeps > 0);
+    ASSERT_EQ(log.deferred, log.polls + log.sleeps);
     ASSERT_EQ(7u, log.deferred + log.keys);
     ASSERT_EQ(7u, runs(&f, key));
+    fixture_end(&f);
+}
+
+TEST(engine_vm, key_program_dependencies_and_revalidation)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t key = fixture_block(&f, NMO_GUID(0x1af2274b, 0x6b8c1524), "Key");
+    nmo_object_id_t unused = fixture_block(&f, GUID_COUNTER, "Unrelated");
+    fixture_input_int(&f, BLOCK_PIN(&f, key, 0), 0x2d);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, key, 0), 0);
+    vm_start(&f, 0);
+    nmo_engine_t *e = f.engine;
+    nmo_engine_vm_key_info_t k;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16));
+    ASSERT_FALSE(nmo_engine_vm_key_info(e, unused, &k));
+    ASSERT_TRUE(nmo_engine_vm_key_info(e, key, &k));
+    ASSERT_EQ(VM_BB_KEY_EVENT, (uint8_t)k.instruction);
+    ASSERT_EQ(k.source, (uint32_t)(k.instruction >> 8) & 0xffffffu);
+    ASSERT_EQ(k.state, (uint32_t)(k.instruction >> 32));
+    ASSERT_EQ(3u, k.readers);
+    ASSERT_EQ(15u, k.wake);
+    ASSERT_FALSE(k.dirty);
+    ASSERT_EQ(k.active, k.ready);
+    ASSERT_EQ(k.keyboard, k.armed_keyboard);
+    ASSERT_EQ(k.pc + 2, k.next_pc);
+    ASSERT_EQ(VM_FIRE_OUT_MULTI, (uint8_t)k.route);
+    uint64_t compiled = e->vm_host->compiled;
+    uint8_t wide[17] = {0};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(e, BLOCK_POUT(&f, unused, 0), wide, sizeof(wide)));
+    ASSERT_TRUE(nmo_engine_vm_key_info(e, key, &k));
+    ASSERT_TRUE(k.program_epoch < k.live_epoch);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16));
+    ASSERT_TRUE(nmo_engine_vm_key_info(e, key, &k));
+    ASSERT_EQ(k.live_epoch, k.program_epoch);
+    ASSERT_EQ(compiled, e->vm_host->compiled);
+    /* Each input or output transition must invalidate the sleeping plan,
+       even if the pulse is withdrawn before the next frame. */
+    for (unsigned j = 0; j < 4; ++j) {
+        nmo_object_id_t io = j < 2 ? BLOCK_IN(&f, key, j) : BLOCK_OUT(&f, key, j - 2);
+        ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(e, io, true));
+        ASSERT_EQ(NMO_OK, nmo_engine_set_io_active(e, io, false));
+        ASSERT_TRUE(nmo_engine_vm_key_info(e, key, &k));
+        ASSERT_TRUE(k.dirty);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16));
+        ASSERT_TRUE(nmo_engine_vm_key_info(e, key, &k));
+        ASSERT_FALSE(k.dirty);
+    }
+    eng_bump_vm_epoch(e);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(e, 16));
+    ASSERT_TRUE(e->vm_host->compiled > compiled);
+    ASSERT_TRUE(nmo_engine_vm_key_info(e, key, &k));
+    ASSERT_EQ(k.live_epoch, k.program_epoch);
+    ASSERT_EQ(3u, k.readers);
     fixture_end(&f);
 }
 
@@ -1566,6 +1624,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, numeric_test_rounds_integers_and_handles_disabled_operator);
     REGISTER_TEST(engine_vm, traced_feedback_matches_ordinary_control_events);
     REGISTER_TEST(engine_vm, dispatch_only_observes_sleep_and_keyboard_wakeup);
+    REGISTER_TEST(engine_vm, key_program_dependencies_and_revalidation);
     REGISTER_TEST(engine_vm, parameter_trace_keeps_every_store);
     REGISTER_TEST(engine_vm, key_event_preserves_priority_and_transitions);
     REGISTER_TEST(engine_vm, copied_graph_keeps_a_ready_child_without_a_new_edge);
