@@ -70,7 +70,19 @@ typedef enum nmo_engine_event_kind {
      * except to request its destruction. */
     NMO_ENGINE_EVENT_PARAMETER_WRITE,
     NMO_ENGINE_EVENT_PARAMETER_COPY,
+    /* Only with EXEC_TRACE_VM. Behavior identifies the graph or child,
+     * object the executing graph, result a nmo_engine_vm_dispatch_t. */
+    NMO_ENGINE_EVENT_VM_DISPATCH,
 } nmo_engine_event_kind_t;
+
+typedef enum nmo_engine_vm_dispatch {
+    NMO_ENGINE_VM_ENTER = 1,
+    NMO_ENGINE_VM_FUSED_ENTER,
+    NMO_ENGINE_VM_MASK_POP,
+    NMO_ENGINE_VM_STACK_POP,
+    NMO_ENGINE_VM_KEY_EVENT,
+    NMO_ENGINE_VM_RESUME,
+} nmo_engine_vm_dispatch_t;
 
 typedef struct nmo_engine_event {
     nmo_engine_event_kind_t kind;

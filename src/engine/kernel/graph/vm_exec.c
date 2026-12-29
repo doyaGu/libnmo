@@ -25,6 +25,24 @@ static inline eng_node_t *node_at(nmo_engine_t *e, uint32_t id)
     return &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[id];
 }
 
+/* Parameter traces require every store, including the intermediate ones
+ * removed by lowering. A control observer can use the compiled program
+ * provided we materialize each observable dispatch and pulse. */
+static inline bool needs_interpreter(const nmo_engine_t *e)
+{
+    const uint64_t stores = (UINT64_C(1) << NMO_ENGINE_EVENT_PARAMETER_WRITE) |
+                            (UINT64_C(1) << NMO_ENGINE_EVENT_PARAMETER_COPY);
+    return e->profile.enabled || (e->options.exec_flags & NMO_ENGINE_EXEC_DISABLE_VM) ||
+           (e->trace && (!(e->options.exec_flags & NMO_ENGINE_EXEC_TRACE_VM) || (e->trace_events & stores)));
+}
+
+static inline void mark_dispatch(nmo_engine_t *e, uint32_t graph, uint32_t node,
+                                 nmo_engine_vm_dispatch_t kind)
+{
+    if (ENG_UNLIKELY(e->trace && (e->options.exec_flags & NMO_ENGINE_EXEC_TRACE_VM)))
+        eng_emit(e, NMO_ENGINE_EVENT_VM_DISPATCH, node, node_at(e, graph)->id, kind);
+}
+
 static inline uint32_t low_bit(uint64_t bits)
 {
 #if defined(__GNUC__) || defined(__clang__)
@@ -105,6 +123,7 @@ static void flush(eng_vm_frame_t *f)
 static inline bool can_tail(const eng_vm_frame_t *f, uint16_t target)
 {
     const nmo_vm_proto_t *p = &f->plan->proto;
+    if (f->e->trace) return false;
     if (f->mask || f->count) {
         uint32_t top = f->mask ? low_bit(f->mask) : f->plan->stack[f->count - 1];
         if (p->children[target].priority < p->children[top].priority) return false;
@@ -205,6 +224,12 @@ static void enter(eng_vm_frame_t *f)
     for (uint32_t i = 0; i < count; ++i) {
         const eng_vm_edge_t *edge = &p->edges[plan->fired[i]];
         if (edge->delayed) eng_delay_link(e, f->graph, edge->link.idx);
+        else if (ENG_UNLIKELY(e->trace))
+            eng_emit(e, NMO_ENGINE_EVENT_LINK, f->graph,
+                     NMO_ARRAY_DATA(eng_link_t, &e->links)[edge->link.idx].id, 0);
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        const eng_vm_edge_t *edge = &p->edges[plan->fired[i]];
         eng_set_io_active(e, edge->source.idx, false);
     }
     for (uint32_t i = 0; i < count; ++i) {
@@ -229,6 +254,7 @@ static void fire(eng_vm_frame_t *f, uint32_t link_index)
     }
     const eng_io_t *io = &NMO_ARRAY_DATA(eng_io_t, &e->ios)[link->target];
     eng_set_io_active(e, link->target, true);
+    if (ENG_UNLIKELY(e->trace)) eng_emit(e, NMO_ENGINE_EVENT_LINK, f->graph, link->id, 0);
     if (io->is_output || io->node < 0 || (uint32_t)io->node == f->graph) return;
     eng_set_node_active(e, io->node, true);
     const eng_vm_slot_t *slot = &e->vm_host->vm_cache[io->node];
@@ -243,7 +269,7 @@ static inline void fire_last(eng_vm_frame_t *f, uint32_t index)
 {
     nmo_engine_t *e = f->e;
     const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &e->links)[index];
-    if (link->initial_delay == 1 && !f->mask && !f->count && !e->options.fail_on &&
+    if (!e->trace && link->initial_delay == 1 && !f->mask && !f->count && !e->options.fail_on &&
         !e->failed && link->source >= 0 && link->target >= 0 && !link->in_delayed_list &&
         (uint32_t)link->delayed_graph == f->graph) {
         const eng_node_t *g = node_at(e, f->graph);
@@ -603,6 +629,7 @@ first_ready:
         node_at(e, graph)->stack_count = 0;
         if (!plan->active) goto leave;
         slot = low_bit(plan->active);
+        mark_dispatch(e, graph, p->children[slot].node.idx, NMO_ENGINE_VM_MASK_POP);
         uint64_t rest = plan->active & (plan->active - 1);
         if (rest) prepare_queue(f, rest);
         goto pop_child;
@@ -632,7 +659,11 @@ dispatch_next:
         if (f->mask) {
             slot = low_bit(f->mask);
             f->mask &= f->mask - 1;
-        } else slot = f->plan->stack[--f->count];
+            mark_dispatch(e, graph, p->children[slot].node.idx, NMO_ENGINE_VM_MASK_POP);
+        } else {
+            slot = f->plan->stack[--f->count];
+            mark_dispatch(e, graph, p->children[slot].node.idx, NMO_ENGINE_VM_STACK_POP);
+        }
 pop_child:
         eng_set_node_in_stack(e, p->children[slot].node.idx, false);
 begin_child:
@@ -760,7 +791,7 @@ sound_control: {
             if (!chain) set_pulse(e, node_at(e, child)->first_output, 0, true);
             nmo_object_id_t sound = nmo_engine_block_target(&block);
             if (host->set_sound_control(e, sound, (nmo_engine_sound_control_t)D, carried.f32) &&
-                ENG_UNLIKELY(e->options.fail_on))
+                ENG_UNLIKELY(e->trace || e->options.fail_on))
                 eng_emit(e, NMO_ENGINE_EVENT_EFFECT, child, sound, 0);
             if (!chain) break;
             /* Only the callback-free service separates these direct reads.
@@ -904,6 +935,7 @@ sound_control: {
         NEXT();
     }
     CASE(BB_KEY_EVENT) {
+        mark_dispatch(e, graph, child, NMO_ENGINE_VM_KEY_EVENT);
         bool idle = poll_idle(e, &p->children[slot]);
         if (!idle && input_pulse(e, child, 1)) {
             set_pulse(e, node_at(e, child)->first_input, 1, false);
@@ -914,7 +946,7 @@ sound_control: {
         uint32_t previous = reset_key ? 0 : eng_param_load_u32_fast(e, PARAM);
         bool down = host->key_down(e, eng_param_load_u32_fast(e, eng_vm_key_slot(ins)));
         /* A noncanonical true word must still be normalized. */
-        if (idle && previous == (uint32_t)down) goto dispatch_next;
+        if (!e->trace && idle && previous == (uint32_t)down) goto dispatch_next;
         if ((previous != 0) != down) set_pulse(e, node_at(e, child)->first_output, down ? 0 : 1, true);
         eng_param_store_u32_fast(e, PARAM, down);
         result = NMO_ENGINE_BR_ACTIVATENEXTFRAME;
@@ -960,7 +992,7 @@ conditional:
            transient pulse or invalidate the plan. Pending pulses need both
            outputs processed in canonical order, even with a disabled Test. */
         ins = p->code[pc];
-        if (D && !e->options.fail_on && !e->failed &&
+        if (D && !e->trace && !e->options.fail_on && !e->failed &&
             !((eng_bitmap_word(&e->hot.io_active_bits, IMM) >> (IMM & 63)) & (uint16_t)(ins >> 16))) {
             eng_set_node_active(e, child, false);
             if (arm < 2 && p->children[slot].branch[arm] != UINT16_MAX)
@@ -1025,7 +1057,7 @@ conditional:
         counter(&block, D);
         NEXT();
     CASE(BB_SWITCH_ON_MSG)
-        if (!e->messages.received.count && poll_idle(e, &p->children[slot])) goto dispatch_next;
+        if (!e->trace && !e->messages.received.count && poll_idle(e, &p->children[slot])) goto dispatch_next;
         result = switch_message(&block, f, &flushed);
         NEXT();
     CASE(CALL_SUBGRAPH)
@@ -1074,6 +1106,7 @@ call_child:
                     parent_id = node_at(e, graph)->id;
                     reset = node_at(e, graph)->reset_generation;
                     iterations = 0;
+                    mark_dispatch(e, graph, graph, NMO_ENGINE_VM_FUSED_ENTER);
                     goto first_ready;
                 }
             }
@@ -1104,7 +1137,7 @@ call_child:
 route_child: {
         if (p->children[slot].inlined) {
             if (!(result & NMO_ENGINE_BR_ACTIVATENEXTFRAME)) eng_set_node_active(e, child, false);
-            if (ENG_UNLIKELY(e->options.fail_on)) eng_emit(e, NMO_ENGINE_EVENT_EXECUTE, child, 0, result);
+            if (ENG_UNLIKELY(e->trace || e->options.fail_on)) eng_emit(e, NMO_ENGINE_EVENT_EXECUTE, child, 0, result);
             result = NMO_ENGINE_BR_OK;
             /* Keep callback-free instructions in the region across the
                routing boundary. Every slow store, operation or BB fallback
@@ -1118,7 +1151,7 @@ route_child: {
 check_region:
         if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) goto failed;
         if (ENG_UNLIKELY(!eng_vm_valid(e, p) || host->reentries != reentries ||
-                         node_at(e, graph)->reset_generation != reset || e->trace || e->profile.enabled)) {
+                         node_at(e, graph)->reset_generation != reset || needs_interpreter(e))) {
             ++host->osr_exits;
             if (eng_destroyed(e, parent_id)) {
                 result = NMO_ENGINE_BR_GENERICERROR;
@@ -1128,6 +1161,7 @@ check_region:
                 f->published = false;
                 flush(f);
             }
+            mark_dispatch(e, graph, child, NMO_ENGINE_VM_RESUME);
             eng_find_next(e, graph, child);
             result = eng_execute_graph_resume(e, graph, iterations, true);
             goto finish;
@@ -1270,7 +1304,7 @@ finish:
  * before a block has a chance to handle it. Nested programs remain lazy. */
 void eng_vm_prepare_scripts(nmo_engine_t *e)
 {
-    if (e->trace || e->profile.enabled || (e->options.exec_flags & NMO_ENGINE_EXEC_DISABLE_VM)) return;
+    if (needs_interpreter(e)) return;
     for (uint32_t i = 0; i < e->nodes.count; ++i) {
         const eng_node_t *n = node_at(e, i);
         if (n->uses_function || !(n->flags & CKBEHAVIOR_SCRIPT) || !eng_node_active(e, i)) continue;
@@ -1361,7 +1395,7 @@ static inline void account_polls(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t 
 static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
 {
     uint64_t ready = plan->active;
-    if (plan->active_count || plan->scan_links ||
+    if (e->trace || plan->active_count || plan->scan_links ||
         plan->pulses || plan->pulse_count || e->options.max_iterations < 0 ||
         e->shutdown_requested || e->failed || e->options.fail_on) return false;
     eng_node_t *g = node_at(e, graph);
@@ -1487,6 +1521,7 @@ static int run_host_leaf(nmo_engine_t *e, uint32_t graph, const eng_vm_plan_t *p
     eng_vm_host_t *h = e->vm_host;
     const nmo_vm_proto_t *p = &plan->proto;
     uint32_t child = p->children[0].node.idx;
+    mark_dispatch(e, graph, child, NMO_ENGINE_VM_MASK_POP);
     nmo_object_id_t parent = node_at(e, graph)->id;
     uint64_t reset = node_at(e, graph)->reset_generation, reentries = h->reentries;
     if (eng_count_executions(e)) e->profile.frame.links_parsed += (int32_t)p->link_count;
@@ -1500,7 +1535,7 @@ static int run_host_leaf(nmo_engine_t *e, uint32_t graph, const eng_vm_plan_t *p
     if (ENG_UNLIKELY(e->trace || e->options.fail_on)) eng_emit(e, NMO_ENGINE_EVENT_EXECUTE, child, 0, rc);
     if (ENG_UNLIKELY(e->failed || e->shutdown_requested)) return NMO_ENGINE_BR_BEHAVIORERROR;
     if (ENG_UNLIKELY(!eng_vm_valid(e, p) || h->reentries != reentries ||
-                     node_at(e, graph)->reset_generation != reset || e->trace || e->profile.enabled)) {
+                     node_at(e, graph)->reset_generation != reset || needs_interpreter(e))) {
         ++h->osr_exits;
         if (eng_destroyed(e, parent)) return NMO_ENGINE_BR_GENERICERROR;
     } else {
@@ -1515,14 +1550,14 @@ static int run_host_leaf(nmo_engine_t *e, uint32_t graph, const eng_vm_plan_t *p
             return NMO_ENGINE_BR_OK;
         }
     }
+    mark_dispatch(e, graph, child, NMO_ENGINE_VM_RESUME);
     eng_find_next(e, graph, child);
     return eng_execute_graph_resume(e, graph, 1, true);
 }
 
 bool eng_vm_execute(nmo_engine_t *e, int32_t index, int *result)
 {
-    if (!e->vm_host || e->trace || e->profile.enabled ||
-        (e->options.exec_flags & NMO_ENGINE_EXEC_DISABLE_VM)) return false;
+    if (!e->vm_host || needs_interpreter(e)) return false;
     eng_vm_host_t *h = e->vm_host;
 #ifdef NMO_HAS_CHECKPOINTS
     /* Direct region users do not pass through nmo_engine_checkpoint_restore. */
@@ -1550,6 +1585,7 @@ bool eng_vm_execute(nmo_engine_t *e, int32_t index, int *result)
     h->vm_regs.sp += plan->proto.reg_count;
     plan->running = true;
     ++h->graphs;
+    mark_dispatch(e, index, index, NMO_ENGINE_VM_ENTER);
     if (plan->proto.host_leaf && plan->active == 1 && !plan->pulses && !plan->pulse_count &&
         !plan->scan_links && !e->failed && !e->shutdown_requested && !e->options.fail_on &&
         e->options.max_iterations >= 0)

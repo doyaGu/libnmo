@@ -745,6 +745,7 @@ const char *nmo_engine_event_kind_name(nmo_engine_event_kind_t kind)
     case NMO_ENGINE_EVENT_FILE_LOADED: return "file loaded";
     case NMO_ENGINE_EVENT_PARAMETER_WRITE: return "parameter write";
     case NMO_ENGINE_EVENT_PARAMETER_COPY: return "parameter copy";
+    case NMO_ENGINE_EVENT_VM_DISPATCH: return "VM dispatch";
     }
     return "?";
 }

@@ -132,6 +132,10 @@ typedef struct nmo_engine_options {
 #define NMO_ENGINE_EXEC_SKIP_COUNTERS 0x01u
 #define NMO_ENGINE_EXEC_DISABLE_VM    0x02u
 #define NMO_ENGINE_EXEC_VERIFY_VM     0x04u
+/* Permit control-event tracing inside the VM. The callback must be
+ * read-only and non-reentrant. Detailed parameter tracing, profiling
+ * and DISABLE_VM still select the ordinary executor. */
+#define NMO_ENGINE_EXEC_TRACE_VM      0x08u
 
 NMO_API nmo_engine_options_t nmo_engine_options_default(void);
 
