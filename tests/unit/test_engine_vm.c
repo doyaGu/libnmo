@@ -857,6 +857,92 @@ TEST(engine_vm, idle_polls_observe_live_words_messages_and_pending_outputs)
     fixture_end(pair + 1);
 }
 
+typedef struct vm_control_log {
+    nmo_engine_event_t events[96];
+    unsigned count, keys, mask, stack, delayed, arrived;
+} vm_control_log_t;
+
+static void vm_control_event(const nmo_engine_event_t *e, void *user)
+{
+    vm_control_log_t *log = user;
+    if (e->kind == NMO_ENGINE_EVENT_VM_DISPATCH) {
+        log->keys += e->result == NMO_ENGINE_VM_KEY_EVENT;
+        log->mask += e->result == NMO_ENGINE_VM_MASK_POP;
+        log->stack += e->result == NMO_ENGINE_VM_STACK_POP;
+        return;
+    }
+    log->delayed += e->kind == NMO_ENGINE_EVENT_LINK_DELAYED;
+    log->arrived += e->kind == NMO_ENGINE_EVENT_LINK_ARRIVED;
+    if (log->count < 96) log->events[log->count] = *e;
+    ++log->count;
+}
+
+TEST(engine_vm, traced_feedback_matches_ordinary_control_events)
+{
+    engine_fixture_t pair[2];
+    vm_control_log_t logs[2] = {0};
+    for (int i = 0; i < 2; ++i) {
+        engine_fixture_t *f = &pair[i];
+        fixture_begin(f);
+        nmo_object_id_t key = fixture_block(f, NMO_GUID(0x1af2274b, 0x6b8c1524), "Key");
+        nmo_object_id_t sink = fixture_block(f, GUID_NOP, "Delayed");
+        fixture_input_int(f, BLOCK_PIN(f, key, 0), 0x2d);
+        fixture_link(f, f->script_in, BLOCK_IN(f, key, 0), 0);
+        fixture_link(f, BLOCK_OUT(f, key, 0), BLOCK_IN(f, key, 1), 0);
+        fixture_link(f, BLOCK_OUT(f, key, 0), BLOCK_IN(f, sink, 0), 1);
+        vm_start(f, NMO_ENGINE_EXEC_TRACE_VM | (i ? NMO_ENGINE_EXEC_DISABLE_VM : 0));
+        nmo_engine_set_trace(f->engine, vm_control_event, &logs[i]);
+    }
+    for (int frame = 0; frame < 5; ++frame) {
+        for (int i = 0; i < 2; ++i) nmo_engine_set_key(pair[i].engine, 0x2d, frame == 2);
+        vm_pair_step(pair);
+    }
+    ASSERT_EQ(4u, logs[0].keys); /* two idle polls, press, same-frame Off */
+    ASSERT_EQ(0u, logs[1].keys);
+    ASSERT_TRUE(logs[0].mask > 0 && logs[0].stack > 0);
+    ASSERT_EQ(1u, logs[0].delayed);
+    ASSERT_EQ(1u, logs[0].arrived);
+    ASSERT_TRUE(logs[0].count < 96);
+    ASSERT_EQ(logs[0].count, logs[1].count);
+    for (unsigned j = 0; j < logs[0].count; ++j) {
+        const nmo_engine_event_t *a = &logs[0].events[j], *b = &logs[1].events[j];
+        ASSERT_EQ(a->kind, b->kind);
+        ASSERT_EQ(a->frame, b->frame);
+        ASSERT_EQ(a->depth, b->depth);
+        ASSERT_EQ(a->behavior_id, b->behavior_id);
+        ASSERT_EQ(a->object_id, b->object_id);
+        ASSERT_EQ(a->result, b->result);
+    }
+    fixture_end(pair);
+    fixture_end(pair + 1);
+}
+
+TEST(engine_vm, parameter_trace_keeps_every_store)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t key = fixture_block(&f, NMO_GUID(0x1af2274b, 0x6b8c1524), "Key");
+    fixture_input_int(&f, BLOCK_PIN(&f, key, 0), 0x2d);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, key, 0), 0);
+    vm_start(&f, NMO_ENGINE_EXEC_TRACE_VM);
+    vm_control_log_t log = {0};
+    nmo_engine_set_trace(f.engine, vm_control_event, &log);
+    nmo_engine_set_trace_events(f.engine, UINT64_MAX);
+    nmo_engine_set_key(f.engine, 0x2d, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(0u, f.engine->vm_host->graphs);
+    ASSERT_TRUE(log.count < 96);
+    unsigned writes = 0;
+    for (unsigned i = 0; i < log.count; ++i)
+        writes += log.events[i].kind == NMO_ENGINE_EVENT_PARAMETER_WRITE &&
+                  log.events[i].object_id == BLOCK_POUT(&f, key, 0);
+    ASSERT_EQ(2u, writes); /* reset followed by sampled state */
+    nmo_engine_set_trace(f.engine, vm_control_event, &log);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, log.keys);
+    fixture_end(&f);
+}
+
 TEST(engine_vm, key_event_preserves_priority_and_transitions)
 {
     engine_fixture_t pair[2];
@@ -1451,6 +1537,8 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, bound_inputs_split_full_mask_across_pages);
     REGISTER_TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives);
     REGISTER_TEST(engine_vm, numeric_test_rounds_integers_and_handles_disabled_operator);
+    REGISTER_TEST(engine_vm, traced_feedback_matches_ordinary_control_events);
+    REGISTER_TEST(engine_vm, parameter_trace_keeps_every_store);
     REGISTER_TEST(engine_vm, key_event_preserves_priority_and_transitions);
     REGISTER_TEST(engine_vm, copied_graph_keeps_a_ready_child_without_a_new_edge);
     REGISTER_TEST(engine_vm, replacing_named_sources_resumes_with_updated_input);
