@@ -1421,12 +1421,14 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
     eng_node_t *g = node_at(e, graph);
     if (g->delayed_count || !eng_node_active(e, graph)) return false;
     const nmo_vm_proto_t *p = &plan->proto;
+    bool cached = false;
     if (ready && plan->sleep.ready == ready && !plan->sleep.dirty &&
         plan->sleep.iterations - 1 <= (uint32_t)e->options.max_iterations &&
         (!plan->sleep.keys || plan->sleep.keyboard == e->vm_host->keyboard_epoch) &&
         (!plan->sleep.messages || !e->messages.received.count)) {
         /* No child dispatch or reads of sleeping ports, keys or state.
            Execution statistics and CK stack bits are still observable. */
+        cached = true;
         e->vm_host->inline_calls += plan->sleep.iterations;
         account_polls(e, graph, plan, 0);
     } else if (ready && ready == plan->tick.ready) {
@@ -1530,6 +1532,13 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
     if (eng_count_executions(e)) e->profile.frame.links_parsed += (int32_t)plan->proto.link_count;
     g->stack_count = 0;
     mark_dispatch(e, graph, graph, NMO_ENGINE_VM_DEFER);
+    if (ENG_UNLIKELY(e->trace && (e->options.exec_flags & NMO_ENGINE_EXEC_VERIFY_VM))) {
+        for (uint64_t bits = ready; bits; bits &= bits - 1) {
+            const eng_vm_child_t *c = &p->children[low_bit(bits)];
+            if ((uint8_t)p->code[c->pc] == VM_BB_KEY_EVENT)
+                mark_dispatch(e, graph, c->node.idx, cached ? NMO_ENGINE_VM_KEY_SLEEP : NMO_ENGINE_VM_KEY_POLL);
+        }
+    }
     return true;
 }
 

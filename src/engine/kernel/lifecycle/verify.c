@@ -17,6 +17,60 @@ bool nmo_engine_vm_frame(const nmo_engine_t *e, nmo_engine_vm_frame_t *out)
     return true;
 }
 
+static bool subscribed(const eng_vm_host_t *h, const eng_vm_plan_t *plan, uint32_t slot)
+{
+    if (slot >= h->watched_count) return false;
+    for (const eng_vm_reader_t *r = h->watched[slot]; r; r = r->next)
+        if (r->dirty == &plan->sleep.dirty && r->slot == slot) return true;
+    return false;
+}
+
+bool nmo_engine_vm_key_info(nmo_engine_t *e, nmo_object_id_t id, nmo_engine_vm_key_info_t *out)
+{
+    if (!e || !out || !(e->options.exec_flags & NMO_ENGINE_EXEC_VERIFY_VM) || !e->vm_host) return false;
+    const eng_vm_host_t *h = e->vm_host;
+    int32_t node = eng_map_get(&e->node_map, id);
+    if ((size_t)node >= e->nodes.count || (size_t)node >= h->slot_count) return false;
+    const eng_vm_slot_t *slot = &h->vm_cache[node];
+    if (!slot->bound || slot->parent >= h->slot_count) return false;
+    const eng_vm_plan_t *plan = h->vm_cache[slot->parent].plan;
+    if (!plan || slot->ordinal >= plan->proto.child_count) return false;
+    const nmo_vm_proto_t *p = &plan->proto;
+    const eng_vm_child_t *c = &p->children[slot->ordinal];
+    const eng_node_t *n = &NMO_ARRAY_DATA(eng_node_t, &e->nodes)[node];
+    if (c->node.idx != (uint32_t)node || n->parent != (int32_t)slot->parent ||
+        n->intrinsic != NMO_ENGINE_INTRINSIC_KEY_EVENT || n->input_count != 2 || n->output_count != 2 ||
+        n->pin_count != 1 || n->pout_count != 1 || c->pc >= p->exit_pc || !c->inlined) return false;
+    const eng_param_t *src = eng_param_real_source(e, eng_node_param(e, n->first_pin, n->pin_count, 0));
+    const eng_param_t *dst = eng_node_param(e, n->first_pout, n->pout_count, 0);
+    if (!src || !dst || !src->slot_plus_one || !dst->slot_plus_one) return false;
+    uint32_t a = src->slot_plus_one - 1, b = dst->slot_plus_one - 1;
+    *out = (nmo_engine_vm_key_info_t){
+        .enter = p->code[0], .dispatch = p->code[1], .instruction = p->code[c->pc],
+        .route = p->code[c->pc + 1], .exit = p->code[p->exit_pc],
+        .ordinal = slot->ordinal, .pc = c->pc, .exit_pc = p->exit_pc,
+        .next_pc = slot->ordinal + 1u < p->child_count ? c[1].pc : p->exit_pc,
+        .source = a, .state = b, .source_width = src->value.size, .state_width = dst->value.size,
+        .first = c->poll.first, .mask = c->poll.mask,
+        .readers = subscribed(h, plan, a) | (subscribed(h, plan, b) << 1),
+        .active = plan->active, .ready = plan->sleep.ready, .keyboard = h->keyboard_epoch,
+        .armed_keyboard = plan->sleep.keyboard, .dirty = plan->sleep.dirty, .watches_keys = plan->sleep.keys,
+        .program_epoch = p->key.vm_epoch, .live_epoch = h->vm_epoch,
+        .program_visibility = p->key.visibility_version, .live_visibility = e->world->visibility_version,
+        .program_types = p->key.type_registry_version, .live_types = e->types->registry_version,
+        .program_ops = p->key.op_registry_version,
+        .live_ops = e->operations_registry ? e->operations_registry->registry_version : 0
+    };
+    for (unsigned i = 0; i < 4; ++i) {
+        uint32_t io = (uint32_t)*eng_index(e, (i < 2 ? n->first_input : n->first_output) + i % 2);
+        if (io >= e->ios.count) return false;
+        out->io[i] = io;
+        if (io < h->io_count && h->io_watch[io].wake == slot->parent + 1u) out->wake |= 1u << i;
+    }
+    out->controls = eng_bitmap_word(&e->hot.io_active_bits, out->io[0]);
+    return true;
+}
+
 static bool append(nmo_engine_t *e, size_t *pos, const void *data, size_t size)
 {
     if (!size) return true;

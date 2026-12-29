@@ -91,7 +91,28 @@ typedef enum nmo_engine_vm_dispatch {
     NMO_ENGINE_VM_KEY_PRESS,
     NMO_ENGINE_VM_KEY_RELEASE,
     NMO_ENGINE_VM_KEY_IDLE,
+    /* VERIFY_VM also reports the keys in a deferred graph. Only the
+     * second form uses the cached dependency check without polling. */
+    NMO_ENGINE_VM_KEY_POLL,
+    NMO_ENGINE_VM_KEY_SLEEP,
 } nmo_engine_vm_dispatch_t;
+
+/* Same-build diagnostics for VERIFY_VM. No VM pointers escape. Slots and
+ * IO indices come from the loaded node independently of the packed code.
+ * The low four bits of wake cover On, Off, Pressed, Released in that order.
+ * Readers bits 0 and 1 cover the key source and private state respectively. */
+typedef struct nmo_engine_vm_key_info {
+    uint64_t enter, dispatch, instruction, route, exit;
+    uint32_t ordinal, pc, next_pc, exit_pc, source, state, io[4];
+    uint32_t source_width, state_width, first, mask, wake, readers;
+    uint64_t active, ready, controls, keyboard, armed_keyboard;
+    bool dirty, watches_keys;
+    uint64_t program_epoch, live_epoch, program_visibility, live_visibility;
+    uint32_t program_types, live_types, program_ops, live_ops;
+} nmo_engine_vm_key_info_t;
+
+NMO_API bool nmo_engine_vm_key_info(nmo_engine_t *engine, nmo_object_id_t key,
+                                    nmo_engine_vm_key_info_t *out);
 
 typedef struct nmo_engine_event {
     nmo_engine_event_kind_t kind;
