@@ -36,6 +36,13 @@ static inline bool needs_interpreter(const nmo_engine_t *e)
            (e->trace && (!(e->options.exec_flags & NMO_ENGINE_EXEC_TRACE_VM) || (e->trace_events & stores)));
 }
 
+/* A dispatch-only observer sees physical VM instructions, including
+ * fast paths. A control observer also needs the elided logical events. */
+static inline bool trace_controls(const nmo_engine_t *e)
+{
+    return e->trace && e->trace_events != (UINT64_C(1) << NMO_ENGINE_EVENT_VM_DISPATCH);
+}
+
 static inline void mark_dispatch(nmo_engine_t *e, uint32_t graph, uint32_t node,
                                  nmo_engine_vm_dispatch_t kind)
 {
@@ -123,7 +130,7 @@ static void flush(eng_vm_frame_t *f)
 static inline bool can_tail(const eng_vm_frame_t *f, uint16_t target)
 {
     const nmo_vm_proto_t *p = &f->plan->proto;
-    if (f->e->trace) return false;
+    if (trace_controls(f->e)) return false;
     if (f->mask || f->count) {
         uint32_t top = f->mask ? low_bit(f->mask) : f->plan->stack[f->count - 1];
         if (p->children[target].priority < p->children[top].priority) return false;
@@ -269,7 +276,7 @@ static inline void fire_last(eng_vm_frame_t *f, uint32_t index)
 {
     nmo_engine_t *e = f->e;
     const eng_link_t *link = &NMO_ARRAY_DATA(eng_link_t, &e->links)[index];
-    if (!e->trace && link->initial_delay == 1 && !f->mask && !f->count && !e->options.fail_on &&
+    if (!trace_controls(e) && link->initial_delay == 1 && !f->mask && !f->count && !e->options.fail_on &&
         !e->failed && link->source >= 0 && link->target >= 0 && !link->in_delayed_list &&
         (uint32_t)link->delayed_graph == f->graph) {
         const eng_node_t *g = node_at(e, f->graph);
@@ -809,6 +816,7 @@ sound_control: {
             slot = next - 1u;
             ++iterations;
             child = p->children[slot].node.idx;
+            mark_dispatch(e, graph, child, NMO_ENGINE_VM_JUMP);
             block.node = (int32_t)child;
             ++host->inline_calls;
             count_node(e, child, true);
@@ -909,6 +917,7 @@ sound_control: {
                 ++iterations;
                 slot = test;
                 child = p->children[slot].node.idx;
+                mark_dispatch(e, graph, child, NMO_ENGINE_VM_JUMP);
                 count_node(e, child, true);
                 pc = p->children[slot].pc;
                 ins = p->code[pc++];
@@ -946,8 +955,15 @@ sound_control: {
         uint32_t previous = reset_key ? 0 : eng_param_load_u32_fast(e, PARAM);
         bool down = host->key_down(e, eng_param_load_u32_fast(e, eng_vm_key_slot(ins)));
         /* A noncanonical true word must still be normalized. */
-        if (!e->trace && idle && previous == (uint32_t)down) goto dispatch_next;
-        if ((previous != 0) != down) set_pulse(e, node_at(e, child)->first_output, down ? 0 : 1, true);
+        if (idle && previous == (uint32_t)down && !trace_controls(e)) {
+            mark_dispatch(e, graph, child, NMO_ENGINE_VM_KEY_IDLE);
+            goto dispatch_next;
+        }
+        if ((previous != 0) != down) {
+            set_pulse(e, node_at(e, child)->first_output, down ? 0 : 1, true);
+            if (!trace_controls(e))
+                mark_dispatch(e, graph, child, down ? NMO_ENGINE_VM_KEY_PRESS : NMO_ENGINE_VM_KEY_RELEASE);
+        }
         eng_param_store_u32_fast(e, PARAM, down);
         result = NMO_ENGINE_BR_ACTIVATENEXTFRAME;
         NEXT();
@@ -992,7 +1008,7 @@ conditional:
            transient pulse or invalidate the plan. Pending pulses need both
            outputs processed in canonical order, even with a disabled Test. */
         ins = p->code[pc];
-        if (D && !e->trace && !e->options.fail_on && !e->failed &&
+        if (D && !trace_controls(e) && !e->options.fail_on && !e->failed &&
             !((eng_bitmap_word(&e->hot.io_active_bits, IMM) >> (IMM & 63)) & (uint16_t)(ins >> 16))) {
             eng_set_node_active(e, child, false);
             if (arm < 2 && p->children[slot].branch[arm] != UINT16_MAX)
@@ -1025,6 +1041,7 @@ conditional:
                 carried.u32 = R[IMM >> 8].u32;
                 slot = forward - 1u;
                 child = p->children[slot].node.idx;
+                mark_dispatch(e, graph, child, NMO_ENGINE_VM_JUMP);
                 block.node = (int32_t)child;
                 ++iterations;
                 ++host->tails;
@@ -1057,7 +1074,7 @@ conditional:
         counter(&block, D);
         NEXT();
     CASE(BB_SWITCH_ON_MSG)
-        if (!e->trace && !e->messages.received.count && poll_idle(e, &p->children[slot])) goto dispatch_next;
+        if (!trace_controls(e) && !e->messages.received.count && poll_idle(e, &p->children[slot])) goto dispatch_next;
         result = switch_message(&block, f, &flushed);
         NEXT();
     CASE(CALL_SUBGRAPH)
@@ -1177,6 +1194,7 @@ route_links:
                 eng_set_io_active(e, IMM, false);
                 ++host->tails;
                 slot = c->consumer;
+                mark_dispatch(e, graph, p->children[slot].node.idx, NMO_ENGINE_VM_JUMP);
                 goto begin_child;
             }
             if (!mask || live) fan_out(f, child);
@@ -1197,6 +1215,7 @@ route_links:
                     if (ENG_UNLIKELY(e->failed)) goto failed;
                 }
                 slot = next;
+                mark_dispatch(e, graph, p->children[slot].node.idx, NMO_ENGINE_VM_JUMP);
                 goto begin_child;
             }
             fire_last(f, IMM);
@@ -1233,7 +1252,7 @@ finish:
     bool observed = (p->effects & (VM_OBSERVE | VM_NESTED)) != 0;
     uint32_t exported = ENG_HANDLE_NULL, word = 0;
     if (p->exit_word != ENG_HANDLE_NULL && iterations && result == NMO_ENGINE_BR_OK &&
-        !e->failed && !e->shutdown_requested && !e->trace && !e->options.fail_on &&
+        !e->failed && !e->shutdown_requested && !trace_controls(e) && !e->options.fail_on &&
         eng_vm_valid(e, p) && !(node_at(e, graph)->flags & CKBEHAVIOR_SCRIPT)) {
         exported = p->exit_word;
         word = R[0].u32;
@@ -1261,7 +1280,7 @@ finish:
     /* Link the callee's exit version to the caller's first scalar use.
        This is a guarded edge, never a replacement of the shared entry PC.
        Every scheduler guard must succeed before consuming the pulse. */
-    if (exported != ENG_HANDLE_NULL && OP == VM_FIRE_OUT_ONE && !e->trace &&
+    if (exported != ENG_HANDLE_NULL && OP == VM_FIRE_OUT_ONE && !trace_controls(e) &&
         !e->profile.enabled && !e->options.fail_on && host->reentries == reentries &&
         eng_vm_valid(e, p) && node_at(e, graph)->reset_generation == reset &&
         iterations <= e->options.max_iterations && eng_io_active(e, p->children[slot].output.idx)) {
@@ -1275,6 +1294,7 @@ finish:
                 eng_set_io_active(e, NMO_ARRAY_DATA(eng_link_t, &e->links)[IMM].target, true);
                 slot = next;
                 child = p->children[slot].node.idx;
+                mark_dispatch(e, graph, child, NMO_ENGINE_VM_JUMP);
                 eng_set_node_active(e, child, true);
                 if (ENG_UNLIKELY(e->failed)) goto failed;
                 ++iterations;
@@ -1395,7 +1415,7 @@ static inline void account_polls(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t 
 static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *plan)
 {
     uint64_t ready = plan->active;
-    if (e->trace || plan->active_count || plan->scan_links ||
+    if (trace_controls(e) || plan->active_count || plan->scan_links ||
         plan->pulses || plan->pulse_count || e->options.max_iterations < 0 ||
         e->shutdown_requested || e->failed || e->options.fail_on) return false;
     eng_node_t *g = node_at(e, graph);
@@ -1509,6 +1529,7 @@ static inline bool defer_graph(nmo_engine_t *e, uint32_t graph, eng_vm_plan_t *p
     }
     if (eng_count_executions(e)) e->profile.frame.links_parsed += (int32_t)plan->proto.link_count;
     g->stack_count = 0;
+    mark_dispatch(e, graph, graph, NMO_ENGINE_VM_DEFER);
     return true;
 }
 

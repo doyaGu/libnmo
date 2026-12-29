@@ -859,7 +859,7 @@ TEST(engine_vm, idle_polls_observe_live_words_messages_and_pending_outputs)
 
 typedef struct vm_control_log {
     nmo_engine_event_t events[96];
-    unsigned count, keys, mask, stack, delayed, arrived;
+    unsigned count, keys, mask, stack, delayed, arrived, deferred, pressed, released;
 } vm_control_log_t;
 
 static void vm_control_event(const nmo_engine_event_t *e, void *user)
@@ -867,6 +867,9 @@ static void vm_control_event(const nmo_engine_event_t *e, void *user)
     vm_control_log_t *log = user;
     if (e->kind == NMO_ENGINE_EVENT_VM_DISPATCH) {
         log->keys += e->result == NMO_ENGINE_VM_KEY_EVENT;
+        log->deferred += e->result == NMO_ENGINE_VM_DEFER;
+        log->pressed += e->result == NMO_ENGINE_VM_KEY_PRESS;
+        log->released += e->result == NMO_ENGINE_VM_KEY_RELEASE;
         log->mask += e->result == NMO_ENGINE_VM_MASK_POP;
         log->stack += e->result == NMO_ENGINE_VM_STACK_POP;
         return;
@@ -915,6 +918,30 @@ TEST(engine_vm, traced_feedback_matches_ordinary_control_events)
     }
     fixture_end(pair);
     fixture_end(pair + 1);
+}
+
+TEST(engine_vm, dispatch_only_observes_sleep_and_keyboard_wakeup)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t key = fixture_block(&f, NMO_GUID(0x1af2274b, 0x6b8c1524), "Key");
+    fixture_input_int(&f, BLOCK_PIN(&f, key, 0), 0x2d);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, key, 0), 0);
+    vm_start(&f, NMO_ENGINE_EXEC_TRACE_VM);
+    vm_control_log_t log = {0};
+    nmo_engine_set_trace(f.engine, vm_control_event, &log);
+    nmo_engine_set_trace_events(f.engine, UINT64_C(1) << NMO_ENGINE_EVENT_VM_DISPATCH);
+    for (int i = 0; i < 7; ++i) {
+        nmo_engine_set_key(f.engine, 0x2d, i >= 2 && i < 6);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    }
+    ASSERT_EQ(0u, log.count);
+    ASSERT_EQ(1u, log.pressed);
+    ASSERT_EQ(1u, log.released);
+    ASSERT_TRUE(log.deferred > 0);
+    ASSERT_EQ(7u, log.deferred + log.keys);
+    ASSERT_EQ(7u, runs(&f, key));
+    fixture_end(&f);
 }
 
 TEST(engine_vm, parameter_trace_keeps_every_store)
@@ -1538,6 +1565,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_vm, wide_fanout_rearms_above_bit_63_and_delayed_sibling_survives);
     REGISTER_TEST(engine_vm, numeric_test_rounds_integers_and_handles_disabled_operator);
     REGISTER_TEST(engine_vm, traced_feedback_matches_ordinary_control_events);
+    REGISTER_TEST(engine_vm, dispatch_only_observes_sleep_and_keyboard_wakeup);
     REGISTER_TEST(engine_vm, parameter_trace_keeps_every_store);
     REGISTER_TEST(engine_vm, key_event_preserves_priority_and_transitions);
     REGISTER_TEST(engine_vm, copied_graph_keeps_a_ready_child_without_a_new_edge);

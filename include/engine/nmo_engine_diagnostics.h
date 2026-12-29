@@ -82,6 +82,15 @@ typedef enum nmo_engine_vm_dispatch {
     NMO_ENGINE_VM_STACK_POP,
     NMO_ENGINE_VM_KEY_EVENT,
     NMO_ENGINE_VM_RESUME,
+    /* Selecting only VM_DISPATCH preserves optimized execution. A
+     * deferred graph has no child dispatch. A direct jump replaces a
+     * queue pop. These key markers distinguish actual output pulses
+     * from unchanged idle polls in this mode. */
+    NMO_ENGINE_VM_DEFER,
+    NMO_ENGINE_VM_JUMP,
+    NMO_ENGINE_VM_KEY_PRESS,
+    NMO_ENGINE_VM_KEY_RELEASE,
+    NMO_ENGINE_VM_KEY_IDLE,
 } nmo_engine_vm_dispatch_t;
 
 typedef struct nmo_engine_event {
