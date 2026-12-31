@@ -306,6 +306,13 @@ NMO_API nmo_status_t nmo_object_alloc_state(nmo_object_t *object, uint32_t size)
  */
 NMO_API void *nmo_object_get_state(const nmo_object_t *object);
 
+/** Read a borrowed object without granting write access to its state.
+ * Only owners of mutable objects may write through the legacy getter. */
+static inline const void *nmo_object_read_state(const nmo_object_t *object)
+{
+    return nmo_object_get_state(object);
+}
+
 /**
  * @brief Get state size
  *

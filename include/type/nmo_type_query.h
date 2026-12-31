@@ -114,6 +114,8 @@ NMO_API bool nmo_type_query_object_is_derived_from_guid(
  * possible instead of retaining raw ancestor-state pointers.
  * @ownership borrowed
  */
+NMO_API const void *nmo_type_query_object_read_ancestor_state_by_guid(
+    const nmo_type_registry_t *registry, const nmo_object_t *obj, nmo_guid_t base_guid);
 NMO_API void *nmo_type_query_object_get_ancestor_state_by_guid(
     const nmo_type_registry_t *registry,
     nmo_object_t *obj,

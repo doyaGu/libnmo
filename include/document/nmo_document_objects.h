@@ -32,6 +32,12 @@ NMO_API const char *nmo_document_object_name(const nmo_document_t *document, nmo
 /** @brief Class id of an object; 0 for none. */
 NMO_API nmo_class_id_t nmo_document_object_class(const nmo_document_t *document, nmo_object_id_t id);
 
+/** Borrow a read-only schema layer of an object, NULL for a missing object,
+ * unloaded state or unrelated layer. The state and any nested buffers belong
+ * to the document. Do not retain them across edits or document release. */
+NMO_API const void *nmo_document_object_state(const nmo_document_t *document, nmo_object_id_t id,
+                                              nmo_class_id_t layer);
+
 /** @brief Name of a class ("CK3dObject"); NULL when the document's types do not know it. */
 NMO_API const char *nmo_document_class_name(const nmo_document_t *document, nmo_class_id_t class_id);
 

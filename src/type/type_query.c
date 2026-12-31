@@ -110,9 +110,9 @@ bool nmo_type_query_object_is_derived_from_guid(
     return nmo_type_is_derived_from((nmo_type_registry_t *)registry, derived->id, base->id);
 }
 
-void *nmo_type_query_object_get_ancestor_state_by_guid(
+const void *nmo_type_query_object_read_ancestor_state_by_guid(
     const nmo_type_registry_t *registry,
-    nmo_object_t *obj, nmo_guid_t base_guid)
+    const nmo_object_t *obj, nmo_guid_t base_guid)
 {
     if (!registry || !obj) return NULL;
     const nmo_type_descriptor_t *base = nmo_type_query_find_by_guid(registry, base_guid);
@@ -120,4 +120,11 @@ void *nmo_type_query_object_get_ancestor_state_by_guid(
         nmo_type_query_find_for_object(registry, obj);
     if (!base || !derived) return NULL;
     return nmo_object_get_ancestor_state(obj, base, derived);
+}
+
+void *nmo_type_query_object_get_ancestor_state_by_guid(
+    const nmo_type_registry_t *registry,
+    nmo_object_t *obj, nmo_guid_t base_guid)
+{
+    return (void *)nmo_type_query_object_read_ancestor_state_by_guid(registry, obj, base_guid);
 }

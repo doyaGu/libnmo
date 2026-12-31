@@ -33,16 +33,29 @@ _Static_assert(offsetof(nmo_vertex_t, normal) == 3u * sizeof(float),
 _Static_assert(offsetof(nmo_vertex_t, uv) == 6u * sizeof(float),
                "nmo_vertex_t.uv must follow normal");
 
-static nmo_object_t *document_object(const nmo_document_t *document, nmo_object_id_t id)
+static const nmo_object_t *document_object(const nmo_document_t *document, nmo_object_id_t id)
 {
     const nmo_object_repository_t *repo = document != NULL ? nmo_document_get_repository(document) : NULL;
-    return repo != NULL && id != NMO_OBJECT_ID_NONE ? nmo_object_repository_find_by_id(repo, id) : NULL;
+    return repo && id != NMO_OBJECT_ID_NONE ? nmo_object_repository_read_by_id(repo, id) : NULL;
 }
 
 static const nmo_type_registry_t *document_types(const nmo_document_t *document)
 {
     nmo_context_t *ctx = document != NULL ? nmo_document_get_context(document) : NULL;
     return ctx != NULL ? nmo_context_get_type_registry(ctx) : NULL;
+}
+
+const void *nmo_document_object_state(const nmo_document_t *document, nmo_object_id_t id,
+                                      nmo_class_id_t layer)
+{
+    const nmo_object_t *object = document_object(document, id);
+    if (!object || !layer) return NULL;
+    nmo_class_id_t own = nmo_object_get_class_id(object);
+    if (own == layer) return nmo_object_read_state(object);
+    const nmo_type_registry_t *types = document_types(document);
+    if (!types || !nmo_document_class_is_derived(document, own, layer)) return NULL;
+    return nmo_object_get_ancestor_state(object, nmo_type_query_find_by_class_id(types, layer),
+                                         nmo_type_query_find_by_class_id(types, own));
 }
 
 size_t nmo_document_object_count(const nmo_document_t *document)
@@ -54,20 +67,20 @@ size_t nmo_document_object_count(const nmo_document_t *document)
 nmo_object_id_t nmo_document_object_at(const nmo_document_t *document, size_t index)
 {
     const nmo_object_repository_t *repo = document != NULL ? nmo_document_get_repository(document) : NULL;
-    nmo_object_t *object = repo != NULL && index < nmo_object_repository_get_count(repo)
-        ? nmo_object_repository_get_by_index(repo, index) : NULL;
+    const nmo_object_t *object = repo != NULL && index < nmo_object_repository_get_count(repo)
+        ? nmo_object_repository_read_at(repo, index) : NULL;
     return object != NULL ? nmo_object_get_id(object) : NMO_OBJECT_ID_NONE;
 }
 
 const char *nmo_document_object_name(const nmo_document_t *document, nmo_object_id_t id)
 {
-    nmo_object_t *object = document_object(document, id);
+    const nmo_object_t *object = document_object(document, id);
     return object != NULL ? nmo_object_get_name(object) : NULL;
 }
 
 nmo_class_id_t nmo_document_object_class(const nmo_document_t *document, nmo_object_id_t id)
 {
-    nmo_object_t *object = document_object(document, id);
+    const nmo_object_t *object = document_object(document, id);
     return object != NULL ? nmo_object_get_class_id(object) : 0;
 }
 
@@ -101,7 +114,7 @@ nmo_status_t nmo_document_object_json(
     if (out_json != NULL) *out_json = NULL;
     if (out_size != NULL) *out_size = 0;
     if (document == NULL || out_json == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    nmo_object_t *object = document_object(document, id);
+    nmo_object_t *object = nmo_object_repository_find_by_id(nmo_document_internal_repository(document), id);
     if (object == NULL) return NMO_ERR_NOT_FOUND;
 
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
@@ -162,14 +175,14 @@ static nmo_status_t document_mesh_state(
 {
     *out_state = NULL;
     if (document == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    nmo_object_t *object = document_object(document, id);
+    const nmo_object_t *object = document_object(document, id);
     if (object == NULL) return NMO_ERR_NOT_FOUND;
     const nmo_class_id_t class_id = nmo_object_get_class_id(object);
     if (class_id != NMO_CID_MESH &&
         !nmo_document_class_is_derived(document, class_id, NMO_CID_MESH)) {
         return NMO_ERR_INVALID_STATE;
     }
-    const nmo_mesh_state_t *state = (const nmo_mesh_state_t *)nmo_object_get_state(object);
+    const nmo_mesh_state_t *state = (const nmo_mesh_state_t *)nmo_object_read_state(object);
     if (state == NULL) return NMO_ERR_INVALID_STATE;
     *out_state = state;
     return NMO_OK;
@@ -247,14 +260,14 @@ nmo_status_t nmo_document_entity3d_view(
 {
     if (out_view != NULL) memset(out_view, 0, sizeof(*out_view));
     if (document == NULL || out_view == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    nmo_object_t *object = document_object(document, id);
+    const nmo_object_t *object = document_object(document, id);
     if (object == NULL) return NMO_ERR_NOT_FOUND;
     const nmo_class_id_t class_id = nmo_object_get_class_id(object);
     if (class_id != NMO_CID_3DENTITY &&
         !nmo_document_class_is_derived(document, class_id, NMO_CID_3DENTITY)) {
         return NMO_ERR_INVALID_STATE;
     }
-    const nmo_3dentity_state_t *state = (const nmo_3dentity_state_t *)nmo_object_get_state(object);
+    const nmo_3dentity_state_t *state = (const nmo_3dentity_state_t *)nmo_object_read_state(object);
     if (state == NULL) return NMO_ERR_INVALID_STATE;
 
     memcpy(out_view->world_matrix, state->world_matrix, sizeof(out_view->world_matrix));
@@ -275,14 +288,14 @@ nmo_status_t nmo_document_group_members(
 {
     if (out_total_count != NULL) *out_total_count = 0u;
     if (document == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    nmo_object_t *object = document_object(document, id);
+    const nmo_object_t *object = document_object(document, id);
     if (object == NULL) return NMO_ERR_NOT_FOUND;
     const nmo_class_id_t class_id = nmo_object_get_class_id(object);
     if (class_id != NMO_CID_GROUP &&
         !nmo_document_class_is_derived(document, class_id, NMO_CID_GROUP)) {
         return NMO_ERR_INVALID_STATE;
     }
-    const nmo_group_state_t *state = (const nmo_group_state_t *)nmo_object_get_state(object);
+    const nmo_group_state_t *state = (const nmo_group_state_t *)nmo_object_read_state(object);
     if (state == NULL) return NMO_ERR_INVALID_STATE;
 
     const size_t total = state->object_ids.count;

@@ -244,6 +244,20 @@ NMO_API nmo_status_t nmo_object_repository_get_all_checked(
 NMO_API nmo_object_t *nmo_object_repository_get_by_index(const nmo_object_repository_t *repository,
                                                          size_t index);
 
+/** Read-only lookups for borrowed repositories. The legacy find/get functions
+ * retain their mutable return types for callers that own the repository. */
+static inline const nmo_object_t *nmo_object_repository_read_by_id(
+    const nmo_object_repository_t *repository, nmo_object_id_t id)
+{
+    return nmo_object_repository_find_by_id(repository, id);
+}
+
+static inline const nmo_object_t *nmo_object_repository_read_at(
+    const nmo_object_repository_t *repository, size_t index)
+{
+    return nmo_object_repository_get_by_index(repository, index);
+}
+
 /**
  * @brief Remove object from repository
  * @param repository Repository
