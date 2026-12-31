@@ -32,7 +32,7 @@ typedef struct eng_shared_module {
     uint8_t digest[32];
     uint64_t file_size;
     nmo_document_t *document;
-    nmo_object_repository_t *repo;
+    const nmo_object_repository_t *repo;
     nmo_script_model_t *model;
     nmo_arena_t *meta_arena;
     const char **message_names;
@@ -86,7 +86,7 @@ typedef struct eng_module {
 #ifdef NMO_ENGINE_GUARD_DOCUMENTS
     uint64_t guard;          /* the document's fingerprint when the module was opened */
 #endif
-    nmo_object_repository_t *repo;
+    const nmo_object_repository_t *repo;
     nmo_script_model_t *model;
     nmo_object_id_t offset;
     nmo_object_id_t limit;
@@ -158,7 +158,7 @@ const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id
 size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_id_t **out_ids);
 /* The document object of engine ID `id`, as it was loaded; NULL for an object the world does not
    have (destroyed or discarded: its document keeps it) or one in no document */
-nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id);
+const nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id);
 /* The engine's world: its own storage, which keeps no state for loaded rows of the 8 behavior
    graph and parameter classes (behaviors, behavior IOs and links, parameter inputs, parameter
    operations, parameter locals, parameter outputs, and parameters) */

@@ -314,7 +314,7 @@ static nmo_object_id_t eng_ic_ref(const eng_module_t *module, bool own_ids, cons
 
 /* The repository a chunk of `module`'s objects decodes against: its document's (a world module's
    origin's), NULL for none */
-static nmo_object_repository_t *chunk_repository(const eng_module_t *module)
+static const nmo_object_repository_t *chunk_repository(const eng_module_t *module)
 {
     const eng_module_t *document = eng_module_document(module);
     return document != NULL ? document->repo : NULL;
@@ -331,7 +331,7 @@ static nmo_status_t capture_custom_local(nmo_allocator_t *storage, nmo_allocator
     if (arena == NULL) return NMO_ERR_NOMEM;
     nmo_chunk_t *copy = nmo_chunk_clone(payload, arena);
     nmo_status_t status = copy != NULL ? NMO_OK : NMO_ERR_NOMEM;
-    nmo_object_repository_t *repo = chunk_repository(module);
+    const nmo_object_repository_t *repo = chunk_repository(module);
     size_t count = repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
     nmo_id_remap_entry_t *entries =
         count != 0 ? nmo_alloc_zeroed_array(host_allocator, count, sizeof(*entries), 0) : NULL;
@@ -339,7 +339,7 @@ static nmo_status_t capture_custom_local(nmo_allocator_t *storage, nmo_allocator
     if (status == NMO_OK) {
         size_t filled = 0;
         for (size_t i = 0; i < count; i++) {
-            const nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+            const nmo_object_t *object = nmo_object_repository_read_at(repo, i);
             if (object == NULL) continue;
             entries[filled++] = (nmo_id_remap_entry_t){.old_id = object->file_id != 0 ? object->file_id : object->id,
                 .new_id = eng_module_id(module, object->id)};
@@ -457,7 +457,8 @@ static nmo_status_t eng_load_behavior_ic(nmo_engine_t *engine, eng_ics_t *ics, n
     if (arena == NULL) return NMO_ERR_NOMEM;
     const eng_module_t *module = eng_module_of(engine, id, NULL);
     const nmo_type_runtime_t runtime = {.types = engine->types, .ops = engine->operations_registry};
-    nmo_deserialize_context_t context = nmo_deserialize_context_create(arena, chunk_repository(module), &runtime, 0);
+    nmo_deserialize_context_t context = nmo_deserialize_context_create(
+        arena, (void *)chunk_repository(module), &runtime, 0);
     nmo_chunk_t *saved = nmo_chunk_clone(chunk, arena);
     eng_ic_t ic = {.id = id, .from_file = true};
     nmo_status_t status = saved != NULL
@@ -499,7 +500,8 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
     decoded.state = nmo_arena_alloc(arena, decoded.state_size, NMO_MAX_ALIGN);
     nmo_status_t status = decoded.state != NULL && saved != NULL ? NMO_OK : NMO_ERR_NOMEM;
     const nmo_type_runtime_t runtime = {.types = engine->types, .ops = engine->operations_registry};
-    nmo_deserialize_context_t context = nmo_deserialize_context_create(arena, chunk_repository(module), &runtime, 0);
+    nmo_deserialize_context_t context = nmo_deserialize_context_create(
+        arena, (void *)chunk_repository(module), &runtime, 0);
     context.object = &decoded;
     bool created = false;
     if (status == NMO_OK) {

@@ -2029,7 +2029,7 @@ TEST(engine_physics, contact_output_rebuild_recovers_after_an_allocation_failure
         ASSERT_EQ(0u, runs(&f, linked));
         nmo_object_id_t warm = eng_create_runtime_object(f.engine, NMO_CID_OBJECT, "Runtime object");
         ASSERT_TRUE(warm != 0);
-        nmo_object_repository_t *repo = eng_module_of(f.engine, warm, NULL)->repo;
+        const nmo_object_repository_t *repo = eng_module_of(f.engine, warm, NULL)->repo;
         const size_t old_objects = nmo_object_repository_get_count(repo);
         nmo_engine_block_t block = {f.engine, eng_map_get(&f.engine->node_map, contact)};
         const int old_outputs = nmo_engine_block_output_count(&block);

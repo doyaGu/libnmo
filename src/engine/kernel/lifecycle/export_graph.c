@@ -179,13 +179,13 @@ static const nmo_object_t *iface_find_behavior_obj(
     if (id == NMO_OBJECT_ID_NONE || lookup == NULL || lookup->repo == NULL) {
         return NULL;
     }
-    nmo_object_t *obj = lookup->prefer_runtime_ids
-        ? nmo_object_repository_find_by_id(lookup->repo, id)
+    const nmo_object_t *obj = lookup->prefer_runtime_ids
+        ? nmo_object_repository_read_by_id(lookup->repo, id)
         : nmo_object_repository_find_by_file_id(lookup->repo, id);
     if (obj == NULL) {
         obj = lookup->prefer_runtime_ids
             ? nmo_object_repository_find_by_file_id(lookup->repo, id)
-            : nmo_object_repository_find_by_id(lookup->repo, id);
+            : nmo_object_repository_read_by_id(lookup->repo, id);
     }
     return (obj != NULL && obj->class_id == NMO_CID_BEHAVIOR) ? obj : NULL;
 }
@@ -212,7 +212,7 @@ static bool iface_is_script_cb(nmo_object_id_t id, void *user)
     if (obj == NULL) {
         return true;
     }
-    const nmo_behavior_state_t *st = (const nmo_behavior_state_t *)nmo_object_get_state(obj);
+    const nmo_behavior_state_t *st = (const nmo_behavior_state_t *)nmo_object_read_state(obj);
     return st == NULL || (st->flags & CKBEHAVIOR_SCRIPT) != 0u;
 }
 
@@ -226,7 +226,7 @@ static bool iface_is_building_block_cb(nmo_object_id_t id, void *user)
     if (obj == NULL) {
         return false;
     }
-    const nmo_behavior_state_t *st = (const nmo_behavior_state_t *)nmo_object_get_state(obj);
+    const nmo_behavior_state_t *st = (const nmo_behavior_state_t *)nmo_object_read_state(obj);
     return st != NULL && (st->flags & CKBEHAVIOR_BUILDINGBLOCK) != 0u;
 }
 
@@ -378,7 +378,7 @@ static nmo_status_t try_parse_source_interface_chunk(
     }
 
     const nmo_behavior_state_t *src_beh =
-        (const nmo_behavior_state_t *)nmo_object_get_state(src->source_obj);
+        (const nmo_behavior_state_t *)nmo_object_read_state(src->source_obj);
     const nmo_chunk_file_context_t *src_file_ctx =
         (src_beh != NULL && src_beh->interface_chunk != NULL)
             ? nmo_chunk_get_file_context(src_beh->interface_chunk)

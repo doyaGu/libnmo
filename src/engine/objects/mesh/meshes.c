@@ -630,7 +630,7 @@ void eng_mesh_reset_vertices(nmo_engine_t *engine, eng_mesh_handle_t *copy)
     /* the file's: the mesh's document's object (a mesh made at run time has none) */
     const nmo_object_t *object = eng_find_object(engine, copy->mesh);
     const nmo_mesh_state_t *file = object != NULL && nmo_object_get_class_id(object) == NMO_CID_MESH
-        ? nmo_object_get_state(object) : NULL;
+        ? nmo_object_read_state(object) : NULL;
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
     if (file == NULL || state == NULL || file->vertices == NULL || copy->vertices == NULL) {
         return;

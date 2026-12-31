@@ -253,7 +253,7 @@ nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char 
     memcpy(entry->digest, digest, sizeof(digest));
     entry->file_size = file_size;
     entry->document = document;
-    entry->repo = (nmo_object_repository_t *)nmo_document_get_repository(document);
+    entry->repo = nmo_document_get_repository(document);
     if (!entry->repo) {
         destroy_entry(cache, entry);
         nmo_platform_mutex_unlock(&cache->mutex);
@@ -263,7 +263,7 @@ nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char 
     size_t obj_count = nmo_object_repository_get_count(entry->repo);
     nmo_object_id_t highest = 0;
     for (size_t i = 0; i < obj_count; ++i) {
-        const nmo_object_t *object = nmo_object_repository_get_by_index(entry->repo, i);
+        const nmo_object_t *object = nmo_object_repository_read_at(entry->repo, i);
         nmo_object_id_t id = object != NULL ? nmo_object_get_id(object) : 0u;
         if (id > highest) highest = id;
     }

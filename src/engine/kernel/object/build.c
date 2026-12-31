@@ -428,9 +428,9 @@ static const nmo_behavior_state_t *eng_behavior_state(eng_builder_t *b, nmo_obje
         return nmo_world_class(world, id) == NMO_CID_BEHAVIOR ? nmo_world_get(world, id, NMO_CID_BEHAVIOR)
                                                               : NULL;
     }
-    nmo_object_t *object = nmo_object_repository_find_by_id(b->module->repo, id);
+    const nmo_object_t *object = nmo_object_repository_read_by_id(b->module->repo, id);
     return object != NULL && nmo_object_get_class_id(object) == NMO_CID_BEHAVIOR
-               ? nmo_type_query_object_get_ancestor_state_by_guid(b->engine->types, object,
+               ? nmo_type_query_object_read_ancestor_state_by_guid(b->engine->types, object,
                                                                   b->behavior_type)
                : NULL;
 }

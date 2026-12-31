@@ -153,7 +153,7 @@ static void module_apply_settings(nmo_engine_t *engine, const eng_module_setting
 static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document, bool owned,
                                 int32_t *out_module)
 {
-    nmo_object_repository_t *repo = (nmo_object_repository_t *)nmo_document_get_repository(document);
+    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -162,7 +162,7 @@ static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document, 
     nmo_object_id_t highest = 0;
     size_t count = nmo_object_repository_get_count(repo);
     for (size_t i = 0; i < count; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        const nmo_object_t *object = nmo_object_repository_read_at(repo, i);
         nmo_object_id_t id = object != NULL ? nmo_object_get_id(object) : 0u;
         if (id > highest) {
             highest = id;

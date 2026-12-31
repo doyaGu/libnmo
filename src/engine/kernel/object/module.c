@@ -118,7 +118,7 @@ static uint64_t document_fingerprint(const nmo_type_registry_t *types, const nmo
     size_t count = repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
     uint64_t hash = guard_mix(14695981039346656037ull, count);
     for (size_t i = 0; i < count; i++) {
-        const nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        const nmo_object_t *object = nmo_object_repository_read_at(repo, i);
         if (object == NULL) continue;
         hash = guard_mix(hash, nmo_object_get_id(object));
         hash = guard_mix(hash, (uint64_t)nmo_object_get_class_id(object));
@@ -128,7 +128,7 @@ static uint64_t document_fingerprint(const nmo_type_registry_t *types, const nmo
         }
         const nmo_type_descriptor_t *type =
             nmo_type_registry_find_by_class_id_inherited(types, nmo_object_get_class_id(object));
-        const void *state = nmo_object_get_state(object);
+        const void *state = nmo_object_read_state(object);
         if (state != NULL && type != NULL && type->vtable != NULL && type->vtable->hash != NULL) {
             hash = guard_mix(hash, type->vtable->hash(state));
         }
@@ -419,7 +419,7 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
         }
         size_t total = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
         for (size_t i = 0; i < total; i++) {
-            nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
+            const nmo_object_t *object = nmo_object_repository_read_at(module->repo, i);
             nmo_object_id_t local = object != NULL ? nmo_object_get_id(object) : 0u;
             if (local == 0 || !eng_module_has(module, local) ||
                 (uint32_t)nmo_object_get_class_id(object) != class_id) {
@@ -445,14 +445,14 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
     return count;
 }
 
-nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id)
+const nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     /* The world says whether it is there: a document keeps what the engine destroyed or
        discarded */
     if (engine->ending || !nmo_world_has(engine->world, id)) return NULL;
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
-    return module != NULL && module->repo != NULL ? nmo_object_repository_find_by_id(module->repo, local)
+    return module != NULL && module->repo != NULL ? nmo_object_repository_read_by_id(module->repo, local)
                                                   : NULL;
 }
 
@@ -559,11 +559,11 @@ const void *eng_graph_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_
     if (kept != NULL) return kept;
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
-    nmo_object_t *object = module != NULL && module->repo != NULL
-                               ? nmo_object_repository_find_by_id(module->repo, local) : NULL;
+    const nmo_object_t *object = module != NULL && module->repo != NULL
+                               ? nmo_object_repository_read_by_id(module->repo, local) : NULL;
     const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(engine->types, layer);
     const void *state = object != NULL && type != NULL
-        ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, type->guid)
+        ? nmo_type_query_object_read_ancestor_state_by_guid(engine->types, object, type->guid)
         : NULL;
     if (state != NULL) *out_module = module;
     return state;
@@ -587,9 +587,9 @@ const nmo_parameter_state_t *eng_parameter_saved_state(const nmo_engine_t *engin
 
 const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t type)
 {
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
+    const nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
     return object != NULL
-        ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, type) : NULL;
+        ? nmo_type_query_object_read_ancestor_state_by_guid(engine->types, object, type) : NULL;
 }
 
 const char *eng_walk_object_name(const nmo_engine_t *engine, const nmo_world_iter_t *it, uint32_t i)
@@ -979,7 +979,7 @@ static const eng_module_t *module_loaded(const nmo_engine_t *engine, int32_t fil
                              total > 0 ? total : 1u, sizeof(*module->loaded))) return NULL;
     module->loaded_count = 0;
     for (size_t i = 0; i < total; i++) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
+        const nmo_object_t *object = nmo_object_repository_read_at(module->repo, i);
         if (object != NULL && eng_module_has(module, nmo_object_get_id(object))) {
             module->loaded[module->loaded_count++] = eng_module_id(module, nmo_object_get_id(object));
         }

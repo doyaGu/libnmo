@@ -278,7 +278,7 @@ static bool record_candidate(
     }
 
     const bool source_has_state = source_obj != NULL &&
-                                  nmo_object_get_state(source_obj) != NULL &&
+                                  nmo_object_read_state(source_obj) != NULL &&
                                   source_obj->state_size > 0u;
     const void *world_state = (source_obj == NULL || source_has_state)
         ? resolve_world_object_state(engine->world, eid)
@@ -386,7 +386,7 @@ static nmo_status_t collect_export_candidates(
         }
         size_t total = nmo_object_repository_get_count(mod->repo);
         for (size_t i = 0u; i < total; ++i) {
-            const nmo_object_t *obj = nmo_object_repository_get_by_index(mod->repo, i);
+            const nmo_object_t *obj = nmo_object_repository_read_at(mod->repo, i);
             nmo_object_id_t local = obj != NULL ? nmo_object_get_id(obj) : NMO_OBJECT_ID_NONE;
             if (local == NMO_OBJECT_ID_NONE || !eng_module_has(mod, local)) {
                 continue;
@@ -428,7 +428,7 @@ static nmo_status_t build_module_remaps(
         size_t surviving = 0;
         bool identical = true;
         for (size_t i = 0u; i < total; ++i) {
-            const nmo_object_t *obj = nmo_object_repository_get_by_index(mod->repo, i);
+            const nmo_object_t *obj = nmo_object_repository_read_at(mod->repo, i);
             if (obj == NULL) continue;
             nmo_object_id_t local = nmo_object_get_id(obj);
             nmo_object_id_t eid = eng_export_resolve_module_local_id(engine, mod, local);
@@ -463,7 +463,7 @@ static nmo_status_t build_module_remaps(
             return NMO_ERR_NOMEM;
         }
         for (size_t i = 0u; i < total; ++i) {
-            const nmo_object_t *obj = nmo_object_repository_get_by_index(mod->repo, i);
+            const nmo_object_t *obj = nmo_object_repository_read_at(mod->repo, i);
             if (obj == NULL) continue;
             nmo_object_id_t local = nmo_object_get_id(obj);
             nmo_object_id_t eid = eng_export_resolve_module_local_id(engine, mod, local);
@@ -925,7 +925,7 @@ static nmo_status_t export_stage_capture(const nmo_engine_t *engine, void *user)
                 .engine_to_export = &session->engine_to_export,
             };
             const void *src_ptr = from_doc
-                ? nmo_object_get_state(cand->source_obj)
+                ? nmo_object_read_state(cand->source_obj)
                 : cand->world_state;
             size_t src_size = from_doc ? cand->source_obj->state_size : 0u;
             void *copied_state = NULL;

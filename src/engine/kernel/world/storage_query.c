@@ -252,7 +252,7 @@ nmo_status_t nmo_world_storage_load(nmo_world_t *world, const nmo_world_load_des
         : NULL;
     if (total != 0 && objects == NULL) return NMO_ERR_NOMEM;
     for (size_t i = 0; i < total; i++) {
-        const nmo_object_t *object = nmo_object_repository_get_by_index(desc->repository, i);
+        const nmo_object_t *object = nmo_object_repository_read_at(desc->repository, i);
         nmo_object_id_t id = object != NULL ? nmo_object_get_id(object) : 0u;
         if (id >= desc->first && id <= desc->last) objects[found++] = object;
     }
