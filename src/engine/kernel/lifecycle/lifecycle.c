@@ -23,11 +23,7 @@ nmo_status_t eng_engine_save_ex(
         callbacks->write == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (!eng_engine_on_owner_thread(engine) || engine->ending ||
-        engine->shutdown_requested || engine->resetting || engine->saving ||
-        engine->stepping || engine->callback_depth > 0u ||
-        engine->owner_change_depth != 0u || engine->dynamic.preparing_delete ||
-        engine->manager_changing) {
+    if (!eng_engine_idle(engine)) {
         return NMO_ERR_INVALID_STATE;
     }
     if (run_hooks && (!engine->started || engine->failed)) {
@@ -148,8 +144,7 @@ bool nmo_engine_is_playing(const nmo_engine_t *engine)
 nmo_status_t nmo_engine_pause(nmo_engine_t *engine)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (!eng_engine_on_owner_thread(engine) || !engine->started || engine->resetting ||
-        engine->ending || engine->shutdown_requested) {
+    if (!eng_engine_live(engine) || !engine->started || engine->resetting) {
         return NMO_ERR_INVALID_STATE;
     }
     if (engine->playing && !engine->pausing) {
@@ -165,8 +160,7 @@ nmo_status_t nmo_engine_pause(nmo_engine_t *engine)
 nmo_status_t nmo_engine_play(nmo_engine_t *engine)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (!eng_engine_on_owner_thread(engine) || !engine->started || engine->resetting ||
-        engine->ending || engine->shutdown_requested) {
+    if (!eng_engine_live(engine) || !engine->started || engine->resetting) {
         return NMO_ERR_INVALID_STATE;
     }
     if (!engine->playing) {
@@ -201,10 +195,12 @@ nmo_status_t eng_finish_context_reset(nmo_engine_t *engine)
 nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (!eng_engine_on_owner_thread(engine) || !engine->started || engine->failed ||
-        engine->ending || engine->shutdown_requested ||
-        engine->dynamic.defer || engine->resetting || engine->saving || engine->messages.dispatching ||
-        engine->owner_change_depth != 0)
+    /* A frame may request a reset while a provider is running. The provider
+     * defers teardown until it returns. A direct callback has no such frame. */
+    if (!eng_engine_live(engine) || !engine->started || engine->failed ||
+        engine->resetting || engine->saving || engine->owner_change_depth ||
+        engine->dynamic.defer || engine->messages.dispatching ||
+        (engine->callback_depth && !engine->stepping))
         return NMO_ERR_INVALID_STATE;
 
     engine->resetting = true;

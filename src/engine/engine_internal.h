@@ -393,6 +393,9 @@ static inline char *eng_storage_strdup(nmo_allocator_t *storage, const char *tex
 }
 
 bool eng_engine_on_owner_thread(const nmo_engine_t *engine);
+bool eng_engine_busy(const nmo_engine_t *engine);
+bool eng_engine_live(const nmo_engine_t *engine);
+bool eng_engine_idle(const nmo_engine_t *engine);
 /* The calling thread becomes the engine's owner (kernel/base/trace.c) */
 void eng_engine_take_thread(nmo_engine_t *engine);
 #ifdef NMO_HAS_CHECKPOINTS

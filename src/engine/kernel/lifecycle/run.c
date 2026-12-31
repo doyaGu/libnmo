@@ -119,7 +119,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     if (engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (!eng_engine_on_owner_thread(engine) || engine->started || engine->ending || engine->shutdown_requested) {
+    if (!eng_engine_idle(engine) || engine->started) {
         return NMO_ERR_INVALID_STATE;
     }
     uint32_t object_count = 0;
@@ -839,8 +839,7 @@ bool nmo_engine_exit_requested(const nmo_engine_t *engine)
 
 static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_ms)
 {
-    if (!engine->started || engine->ending || engine->shutdown_requested || engine->resetting ||
-        engine->stepping || engine->saving || engine->callback_depth || engine->owner_change_depth != 0) {
+    if (!eng_engine_idle(engine) || !engine->started) {
         return NMO_ERR_INVALID_STATE;
     }
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
@@ -908,7 +907,6 @@ finish_step:
 nmo_status_t nmo_engine_step(nmo_engine_t *engine, float delta_ms)
 {
     if (engine == NULL || !isfinite(delta_ms) || delta_ms < 0.0f) return NMO_ERR_INVALID_ARGUMENT;
-    if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     return step_frame(engine, delta_ms, delta_ms);
 }
 

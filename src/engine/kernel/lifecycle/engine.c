@@ -232,18 +232,10 @@ bool nmo_engine_has_runtime_region(const nmo_engine_t *engine)
 }
 #endif
 
-static bool engine_in_use(const nmo_engine_t *engine)
-{
-    return engine->callback_depth != 0 || engine->stepping || engine->resetting ||
-           engine->owner_change_depth != 0 || engine->dynamic.preparing_delete;
-}
-
 #ifdef NMO_HAS_CHECKPOINTS
 bool nmo_engine_at_checkpoint_boundary(const nmo_engine_t *engine)
 {
-    return engine && eng_engine_on_owner_thread(engine) && engine->runtime_region &&
-           !engine_in_use(engine) && !engine->saving && !engine->manager_changing &&
-           !engine->ending && !engine->shutdown_requested;
+    return engine && eng_engine_idle(engine) && engine->runtime_region;
 }
 #endif
 
@@ -258,7 +250,7 @@ static void end_managers(nmo_engine_t *engine)
 
 void eng_engine_finish_shutdown(nmo_engine_t *engine)
 {
-    if (!engine->shutdown_requested || engine->ending || engine->managers_ended || engine_in_use(engine)) return;
+    if (!engine->shutdown_requested || engine->ending || engine->managers_ended || eng_engine_busy(engine)) return;
     engine->ending = true;
     end_managers(engine);
     engine->ending = false;
@@ -269,7 +261,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     if (engine == NULL || !eng_engine_on_owner_thread(engine) || engine->ending) {
         return;
     }
-    if (engine_in_use(engine)) {
+    if (eng_engine_busy(engine)) {
         engine->shutdown_requested = true;
         return;
     }

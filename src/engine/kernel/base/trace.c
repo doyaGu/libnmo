@@ -15,6 +15,25 @@ void eng_engine_take_thread(nmo_engine_t *engine)
     engine->owner_thread = (uintptr_t)&engine_thread_token;
 }
 
+/* Full-frame operations share one boundary. Play/pause may also run inside
+ * callbacks. Destruction uses the narrower busy check while shutting down. */
+bool eng_engine_busy(const nmo_engine_t *engine)
+{
+    return engine->callback_depth || engine->stepping || engine->resetting ||
+           engine->owner_change_depth || engine->dynamic.preparing_delete;
+}
+
+bool eng_engine_live(const nmo_engine_t *engine)
+{
+    return eng_engine_on_owner_thread(engine) && !engine->ending && !engine->shutdown_requested;
+}
+
+bool eng_engine_idle(const nmo_engine_t *engine)
+{
+    return eng_engine_live(engine) && !eng_engine_busy(engine) &&
+           !engine->saving && !engine->manager_changing;
+}
+
 void nmo_engine_set_trace_events(nmo_engine_t *engine, uint64_t events)
 {
     if (engine && eng_engine_on_owner_thread(engine)) engine->trace_events = events;

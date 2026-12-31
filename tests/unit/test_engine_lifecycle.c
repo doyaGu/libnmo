@@ -105,7 +105,7 @@ static void record_shutdown(nmo_engine_t *engine, void *state)
 
 typedef struct direct_call_probe {
     unsigned calls;
-    nmo_status_t step, elapsed, capture;
+    nmo_status_t step, elapsed, reset, capture;
     bool boundary;
 } direct_call_probe_t;
 
@@ -116,6 +116,7 @@ static int step_inside_behavior(nmo_engine_block_t *block)
     ++probe->calls;
     probe->step = nmo_engine_step(engine, 16);
     probe->elapsed = nmo_engine_step_elapsed(engine, 16);
+    probe->reset = nmo_engine_reset(engine);
 #ifdef NMO_HAS_CHECKPOINTS
     nmo_engine_checkpoint_t *image = NULL;
     probe->boundary = nmo_engine_at_checkpoint_boundary(engine);
@@ -145,6 +146,8 @@ TEST(engine_lifecycle, direct_behavior_call_excludes_steps_and_checkpoints)
         ASSERT_EQ((unsigned)wait + 1, probe.calls);
         ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.step);
         ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.elapsed);
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.reset);
+        ASSERT_TRUE(nmo_engine_is_playing(f.engine));
 #ifdef NMO_HAS_CHECKPOINTS
         ASSERT_FALSE(probe.boundary);
         ASSERT_EQ(NMO_ERR_INVALID_STATE, probe.capture);

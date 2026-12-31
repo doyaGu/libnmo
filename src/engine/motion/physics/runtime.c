@@ -239,10 +239,7 @@ static nmo_status_t replace_provider(
     if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     eng_physics_t *physics = eng_physics_of(engine);
     if (physics == NULL) return NMO_ERR_NOT_SUPPORTED;
-    if (engine->callback_depth || engine->ending || engine->shutdown_requested ||
-        engine->stepping || engine->resetting ||
-        engine->owner_change_depth != 0 ||
-        eng_is_preparing_deletion(engine) || physics->resetting || physics->changing_provider ||
+    if (!eng_engine_idle(engine) || physics->resetting || physics->changing_provider ||
         eng_physics_busy(physics)) return NMO_ERR_INVALID_STATE;
     if (provider == NULL && !physics->provider.installed) return NMO_OK;
 
