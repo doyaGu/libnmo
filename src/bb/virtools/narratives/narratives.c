@@ -455,7 +455,6 @@ static const nmo_engine_block_desc_t blocks[] = {
     {NMO_GUID_INIT(0x200123d8, 0x65f802b6), "Save State", bb_save_state, NULL, NULL},
     {NMO_GUID_INIT(0x3ab6273f, 0x578f7118), "Read State", bb_read_state, NULL, NULL},
     {NMO_GUID_INIT(0x4cae18cc, 0x03520c5a), "Object Rename", bb_object_rename, NULL, NULL},
-    {NMO_GUID_INIT(0x4ca718cc, 0x03520c5a), "Object Rename", bb_object_rename, NULL, NULL},
     {NMO_GUID_INIT(0x1dba5f4a, 0x14481212), "Attach Script", bb_attach_script, NULL, NULL},
     {NMO_GUID_INIT(0xd0b7adf3, 0xd3ff3cf6), "Dummy0", bb_dummy0, NULL, NULL},
     {NMO_GUID_INIT(0x00dc125f, 0x592b00a8), "Get Current Scene", bb_get_current_scene, NULL, NULL},

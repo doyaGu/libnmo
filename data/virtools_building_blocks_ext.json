@@ -1695,41 +1695,6 @@
         "settings": []
     },
     {
-        "name": "Object Rename",
-        "guid": [
-            1286478028,
-            55708762
-        ],
-        "guid_hex": "0x4CAE18CC-0x03520C5A",
-        "dll": "Narratives.dll",
-        "description": "Renames an object",
-        "category": "Narratives/Object Management",
-        "version": 65536,
-        "compatible_class_id": 19,
-        "behavior_flags": 262144,
-        "prototype_flags": 1,
-        "inputs": [
-            "In"
-        ],
-        "outputs": [
-            "Out"
-        ],
-        "input_params": [
-            {
-                "name": "Name",
-                "type_guid": [
-                    1808797922,
-                    290854890
-                ],
-                "type_name": "String",
-                "default_value": ""
-            }
-        ],
-        "output_params": [],
-        "local_params": [],
-        "settings": []
-    },
-    {
         "name": "Multi Mesh Morpher",
         "guid": [
             1406821828,
