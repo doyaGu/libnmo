@@ -1012,6 +1012,11 @@ nmo_status_t nmo_runtime_kernel_execute(
             break;
         }
         case NMO_RUNTIME_OP_SAVE: {
+            /* Edits apply some writes immediately and defer others until commit. */
+            if (!nmo_document_begin_write(document)) {
+                result = NMO_ERR_INVALID_STATE;
+                break;
+            }
             const nmo_runtime_ops_t *ops = nmo_document_internal_runtime_ops(document);
             if (ops && ops->save_file)
                 result = ops->save_file(document,
@@ -1019,6 +1024,7 @@ nmo_status_t nmo_runtime_kernel_execute(
                     request->payload.save.options);
             else
                 result = NMO_ERR_NOT_IMPLEMENTED;
+            nmo_document_end_write(document);
             break;
         }
         case NMO_RUNTIME_OP_CREATE:

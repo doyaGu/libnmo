@@ -38,6 +38,13 @@
 #include "object/nmo_edit_flags.h"
 #include <stdbool.h>
 
+#if defined(_MSC_VER) && !defined(__clang__)
+typedef volatile long nmo_document_counter_t;
+#else
+#include <stdatomic.h>
+typedef _Atomic int32_t nmo_document_counter_t;
+#endif
+
 typedef struct nmo_document nmo_document_t;
 typedef struct nmo_object nmo_object_t;
 typedef struct nmo_arena nmo_arena_t;
@@ -60,6 +67,9 @@ typedef struct nmo_header nmo_header_t;
 
 #define NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION 0x40000000u
 
+bool nmo_document_begin_write(nmo_document_t *document);
+void nmo_document_end_write(nmo_document_t *document);
+
 #define NMO_DOCUMENT_EDIT_KNOWN_FLAGS \
     ((uint32_t)(NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES | \
                 NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_NAMES | \
@@ -70,9 +80,9 @@ typedef struct nmo_header nmo_header_t;
  * objects, the file round-trip state and the derived caches.
  */
 struct nmo_document {
-    /* Holders of this document. Kept in its own allocator, so a document in a
-     * runtime world's region rolls back with it. Not thread-safe. */
-    uint32_t refs;
+    /* Workers may finish concurrently. Both counters roll back with a
+     * region-owned document. Access is -1 while editing/saving, else readers. */
+    nmo_document_counter_t refs, access;
 
     nmo_context_t *context;
     bool owns_context_reference;

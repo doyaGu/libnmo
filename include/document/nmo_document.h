@@ -63,13 +63,18 @@ NMO_API nmo_document_t *nmo_document_create(nmo_context_t *ctx, const nmo_docume
 NMO_API nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t *source,
                                         const nmo_document_desc_t *desc, nmo_document_t **out_document);
 /**
- * Add a holder. The count lives in the document's own allocator and is not
- * thread-safe: retain only documents in your own allocator, from the thread that
- * owns them.
+ * Add a holder. The reference count is atomic. Use the owning thread for
+ * document operations and final release when the allocator requires it.
  */
 NMO_API nmo_document_t *nmo_document_retain(nmo_document_t *document);
 /** Drop a holder; the last one frees the document. NULL is ignored. */
 NMO_API void nmo_document_release(nmo_document_t *document);
+
+/** Pin the document and exclude edits and serialization until the matching
+ * release. Multiple readers may coexist. Returns NMO_ERR_INVALID_STATE if a
+ * write is active. This does not make lazy document queries thread-safe. */
+NMO_API nmo_status_t nmo_document_acquire_read(nmo_document_t *document);
+NMO_API void nmo_document_release_read(nmo_document_t *document);
 
 /**
  * The names of the file's message types (Message Manager data), by type,

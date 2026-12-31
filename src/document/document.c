@@ -31,6 +31,9 @@
 #include "object/builtin/nmo_behavior_schemas.h"
 #include <stddef.h>
 #include <string.h>
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
 
 #define DEFAULT_ARENA_SIZE (1024 * 1024)  /* 1 MB */
 
@@ -172,15 +175,66 @@ nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t *source
     return NMO_OK;
 }
 
+static int32_t counter_add(nmo_document_counter_t *counter, int32_t delta)
+{
+#if defined(_MSC_VER) && !defined(__clang__)
+    return _InterlockedExchangeAdd(counter, delta);
+#else
+    return atomic_fetch_add(counter, delta);
+#endif
+}
+
+static bool counter_replace(nmo_document_counter_t *counter, int32_t old, int32_t next)
+{
+#if defined(_MSC_VER) && !defined(__clang__)
+    return _InterlockedCompareExchange(counter, next, old) == old;
+#else
+    return atomic_compare_exchange_strong(counter, &old, next);
+#endif
+}
+
+bool nmo_document_begin_write(nmo_document_t *document)
+{
+    return counter_replace(&document->access, 0, -1);
+}
+
+void nmo_document_end_write(nmo_document_t *document)
+{
+    counter_add(&document->access, 1);
+}
+
+nmo_status_t nmo_document_acquire_read(nmo_document_t *document)
+{
+    if (!document) return NMO_ERR_INVALID_ARGUMENT;
+    int32_t readers;
+    do {
+        readers = counter_add(&document->access, 0);
+        if (readers < 0 || readers == INT32_MAX) return NMO_ERR_INVALID_STATE;
+    } while (!counter_replace(&document->access, readers, readers + 1));
+    nmo_document_retain(document);
+    return NMO_OK;
+}
+
+void nmo_document_release_read(nmo_document_t *document)
+{
+    if (!document) return;
+    int32_t readers;
+    do {
+        readers = counter_add(&document->access, 0);
+        if (readers <= 0) return;
+    } while (!counter_replace(&document->access, readers, readers - 1));
+    nmo_document_release(document);
+}
+
 nmo_document_t *nmo_document_retain(nmo_document_t *document)
 {
-    if (document != NULL) document->refs++;
+    if (document != NULL) counter_add(&document->refs, 1);
     return document;
 }
 
 void nmo_document_release(nmo_document_t *document)
 {
-    if (document == NULL || --document->refs != 0) {
+    if (document == NULL || counter_add(&document->refs, -1) != 1) {
         return;
     }
     document_destroy(document);
@@ -251,6 +305,7 @@ static nmo_document_t *document_alloc(nmo_context_t *ctx, nmo_allocator_t alloca
     /* Snapshot allocator for consistent frees */
     document->allocator = allocator;
     document->refs = 1;
+    document->access = 0;
 
     /* Create arena for document-local allocations */
     document->arena = nmo_arena_create(&document->allocator, initial_arena_size);

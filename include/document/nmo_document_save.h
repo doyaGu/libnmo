@@ -12,6 +12,8 @@ extern "C" {
 #endif
 typedef struct nmo_save_options nmo_save_options_t;
 
+/** Saving during an edit, live read or save returns NMO_ERR_INVALID_STATE
+ * without touching the destination. */
 NMO_API nmo_status_t nmo_document_save_file(
     nmo_document_t *document,
     const char *path,

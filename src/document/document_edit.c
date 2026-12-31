@@ -40,6 +40,7 @@ static void document_edit_free(nmo_document_edit_t *edit)
     }
     if (edit->document->active_edit == edit) {
         edit->document->active_edit = NULL;
+        nmo_document_end_write(edit->document);
     }
     nmo_document_edit_journal_dispose(&edit->journal);
     free(edit->label);
@@ -293,21 +294,24 @@ nmo_status_t nmo_document_edit_begin(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_edit = NULL;
-    if (document->active_edit || nmo_document_is_partial_load(document)) {
+    if (nmo_document_is_partial_load(document) || !nmo_document_begin_write(document)) {
         return NMO_ERR_INVALID_STATE;
     }
 
     nmo_document_edit_t *edit = (nmo_document_edit_t *)calloc(1, sizeof(*edit));
     if (edit == NULL) {
+        nmo_document_end_write(document);
         return NMO_ERR_NOMEM;
     }
     nmo_status_t journal_result =
         nmo_document_edit_journal_init(&edit->journal);
     if (journal_result != NMO_OK) {
+        nmo_document_end_write(document);
         free(edit);
         return journal_result;
     }
     edit->document = document;
+    document->active_edit = edit;
 
     if (label != NULL) {
         size_t len = strlen(label);
@@ -319,7 +323,6 @@ nmo_status_t nmo_document_edit_begin(
         memcpy(edit->label, label, len + 1u);
     }
 
-    document->active_edit = edit;
     *out_edit = edit;
     return NMO_OK;
 }

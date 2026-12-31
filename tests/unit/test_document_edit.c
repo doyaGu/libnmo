@@ -1,6 +1,8 @@
 #include "test_framework.h"
 
 #include "document/nmo_document.h"
+#include "document/nmo_document_load.h"
+#include "document/nmo_document_save.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_context.h"
 #include "../../src/document/document_internal.h"
@@ -214,6 +216,47 @@ TEST(document_edit, rollback_keeps_the_last_error) {
 
     nmo_last_error_clear();
     nmo_document_release(document);
+    nmo_context_release(ctx);
+}
+
+TEST(document_edit, save_never_publishes_a_partly_applied_edit)
+{
+    const char *path = NMO_TEST_SCRATCH_FILE("document-edit-publish.nmo");
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(doc);
+    nmo_document_edit_t *edit = NULL;
+    nmo_object_id_t a = 0, b = 0;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "initial", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit,
+        &(nmo_object_create_desc_t){.class_id = NMO_CID_MESH, .name = "A"}, &a));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit,
+        &(nmo_object_create_desc_t){.class_id = NMO_CID_MESH, .name = "B"}, &b));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, path, NULL));
+
+    for (int commit = 0; commit <= 1; ++commit) {
+        ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "rename and delete", &edit));
+        ASSERT_EQ(NMO_OK, nmo_object_edit_rename(edit, a, "new-A"));
+        ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, &b, 1, 0, NULL));
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_document_save_file(doc, path, NULL));
+        if (commit) {
+            ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+            ASSERT_EQ(NMO_OK, nmo_document_save_file(doc, path, NULL));
+        } else {
+            nmo_document_edit_rollback(edit);
+            ASSERT_STR_EQ("A", nmo_document_object_name(doc, a));
+        }
+        nmo_document_t *saved = NULL;
+        ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &saved));
+        ASSERT_EQ(commit ? 1u : 2u, nmo_document_object_count(saved));
+        ASSERT_STR_EQ(commit ? "new-A" : "A", nmo_document_object_name(saved, a));
+        if (!commit) ASSERT_STR_EQ("B", nmo_document_object_name(saved, b));
+        nmo_document_release(saved);
+    }
+    remove(path);
+    nmo_document_release(doc);
     nmo_context_release(ctx);
 }
 
@@ -2724,6 +2767,7 @@ REGISTER_TEST(document_edit, rollback_keeps_the_last_error);
 REGISTER_TEST(document_edit, file_state_rolls_back_with_the_edit);
 REGISTER_TEST(document_edit, copy_rolls_back_and_destroy_waits_for_commit);
 REGISTER_TEST(document_edit, rejects_overlapping_edits_for_same_document);
+REGISTER_TEST(document_edit, save_never_publishes_a_partly_applied_edit);
 REGISTER_TEST(document_edit, set_reference_field_commit_invalidates_ref_graph);
 REGISTER_TEST(document_edit, set_fields_uses_explicit_object_type);
 REGISTER_TEST(document_edit, set_fields_failure_reclaims_transaction_allocations);
