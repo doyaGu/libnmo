@@ -1015,25 +1015,9 @@ PLAYER_EXPORT double player_trace_dropped(void)
 /* What a record's kind means, in a few words */
 PLAYER_EXPORT const char *player_trace_kind_name(int kind)
 {
-    switch ((nmo_engine_event_kind_t)kind) {
-    case NMO_ENGINE_EVENT_FRAME_BEGIN: return "frame begin";
-    case NMO_ENGINE_EVENT_FRAME_END: return "frame end";
-    case NMO_ENGINE_EVENT_ACTIVATE: return "activate";
-    case NMO_ENGINE_EVENT_EXECUTE: return "execute";
-    case NMO_ENGINE_EVENT_LINK: return "link";
-    case NMO_ENGINE_EVENT_LINK_DELAYED: return "link delayed";
-    case NMO_ENGINE_EVENT_LINK_ARRIVED: return "link arrived";
-    case NMO_ENGINE_EVENT_OPERATION: return "operation";
-    case NMO_ENGINE_EVENT_UNKNOWN_BLOCK: return "unknown block";
-    case NMO_ENGINE_EVENT_INFINITE_LOOP: return "infinite loop";
-    case NMO_ENGINE_EVENT_MESSAGE_SENT: return "message sent";
-    case NMO_ENGINE_EVENT_MESSAGE_RECEIVED: return "message received";
-    case NMO_ENGINE_EVENT_EFFECT: return "effect";
-    case NMO_ENGINE_EVENT_FILE_LOADED: return "file loaded";
-    case NMO_ENGINE_EVENT_PARAMETER_WRITE: return "parameter write";
-    case NMO_ENGINE_EVENT_PARAMETER_COPY: return "parameter copy";
-    }
-    return "";
+    if (kind == NMO_ENGINE_EVENT_FRAME_BEGIN) return "frame begin";
+    const char *name = nmo_engine_event_kind_name((nmo_engine_event_kind_t)kind);
+    return strcmp(name, "?") == 0 ? "" : name;
 }
 
 /* Frames run so far (the page shows the rate) */
