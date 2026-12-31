@@ -488,7 +488,7 @@ int main(void) {
 
 
 def run_p3_ivp_parent_embed(work_dir: Path, generator: str, cmake_args: list[str]) -> None:
-    step("P3: Verify parent add_subdirectory() preserves pre-set IVP cache options")
+    step("P3: Verify parent add_subdirectory() preserves IVP and NeMoFlow options")
     p3_dir = work_dir / "p3"
     clean_dir(p3_dir)
     lib_args, _ = split_cmake_args(cmake_args)
@@ -517,6 +517,25 @@ add_library(ivp STATIC ivp_dummy.c)
         encoding="utf-8",
     )
 
+    fake_flow = p3_dir / "fake-nemoflow"
+    fake_flow.mkdir()
+    (fake_flow / "CMakeLists.txt").write_text(
+        """cmake_minimum_required(VERSION 3.15...3.31)
+project(fake_flow LANGUAGES C)
+option(NMF_WITH_LIBNMO "Binding" OFF)
+option(NMF_BUILD_TESTS "Tests" ON)
+option(NMF_BUILD_CLI "CLI" ON)
+option(NMF_INSTALL "Install" ON)
+if(NOT NMF_WITH_LIBNMO OR NMF_BUILD_TESTS OR NMF_BUILD_CLI OR NMF_INSTALL)
+    message(FATAL_ERROR "Unexpected embedded NeMoFlow options")
+endif()
+add_library(nmf::libnmo INTERFACE IMPORTED GLOBAL)
+""",
+        encoding="utf-8",
+    )
+    parent_options = {"NMF_WITH_LIBNMO": "OFF", "NMF_BUILD_CLI": "ON",
+                      "NMF_BUILD_TESTS": "ON", "NMF_INSTALL": "ON"}
+
     def configure_parent(name: str, preset_on: bool, expected: str) -> None:
         psrc = p3_dir / f"{name}-src"
         pbld = p3_dir / f"{name}-bld"
@@ -526,10 +545,14 @@ add_library(ivp STATIC ivp_dummy.c)
             'set(IVP_BUILD_BENCHMARKS ON CACHE BOOL "Parent override")\n'
             if preset_on else ""
         )
+        if preset_on:
+            preset_block += "".join(f'set({key} {value} CACHE BOOL "Parent override")\n'
+                                    for key, value in parent_options.items())
         (psrc / "CMakeLists.txt").write_text(
             f"""cmake_minimum_required(VERSION 3.15...3.31)
 project({name} LANGUAGES C)
 {preset_block}set(NMO_IVP_SOURCE_DIR "{fake_ivp.as_posix()}" CACHE PATH "")
+set(NMO_NEMOFLOW_SOURCE_DIR "{fake_flow.as_posix()}" CACHE PATH "")
 set(NMO_BUILD_TESTS OFF CACHE BOOL "")
 set(NMO_BUILD_TOOLS OFF CACHE BOOL "")
 set(NMO_RENDER OFF CACHE BOOL "")
@@ -547,6 +570,10 @@ add_subdirectory("{ROOT.as_posix()}" libnmo)
         if observed != expected_text:
             raise GateError(f"{name}: expected\n{expected_text}got\n{observed}")
         cache_text = (pbld / "CMakeCache.txt").read_text(encoding="utf-8")
+        for key, value in parent_options.items():
+            entries = [line for line in cache_text.splitlines() if line.startswith(f"{key}:")]
+            if entries != ([f"{key}:BOOL={value}"] if preset_on else []):
+                raise GateError(f"{name}: embedded NeMoFlow changed {key}: {entries}")
         for var in ("IVP_BUILD_TESTS:BOOL=", "IVP_BUILD_BENCHMARKS:BOOL="):
             if f"{var}{expected}" not in cache_text:
                 raise GateError(f"{name}: CMakeCache.txt missing {var}{expected}")

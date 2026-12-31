@@ -9,11 +9,13 @@ set(_nmo_flow_sub_options ${_nmo_flow_options})
 list(FILTER _nmo_flow_sub_options EXCLUDE REGEX "^(-Wall|-Wextra|-Wpedantic|-Wshadow|-Werror|/W4|/WX)$")
 set_directory_properties(PROPERTIES COMPILE_OPTIONS "${_nmo_flow_sub_options}")
 
-set(NMF_WITH_LIBNMO ON CACHE BOOL "" FORCE)
-set(NMF_BUILD_CLI OFF CACHE BOOL "" FORCE)
-set(NMF_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(NMF_INSTALL OFF CACHE BOOL "" FORCE)
-add_subdirectory("${NMO_NEMOFLOW_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/nemoflow" EXCLUDE_FROM_ALL)
+# NeMoFlow honors normal variables (CMP0077). Keep its embedded configuration
+# local to this directory, including when libnmo itself is a subproject.
+set(NMF_WITH_LIBNMO ON)
+set(NMF_BUILD_CLI OFF)
+set(NMF_BUILD_TESTS OFF)
+set(NMF_INSTALL OFF)
+add_subdirectory("${NMO_NEMOFLOW_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/nemoflow" EXCLUDE_FROM_ALL)
 
 set_directory_properties(PROPERTIES COMPILE_OPTIONS "${_nmo_flow_options}")
 
