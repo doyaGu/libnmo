@@ -514,6 +514,7 @@ nmo_status_t eng_world_open(nmo_engine_t *engine)
     };
     nmo_status_t status = nmo_world_create(&desc, &engine->world);
     if (status == NMO_OK) {
+        engine->world->engine_owned = true;
         status = nmo_world_storage_leave_states(engine->world, graph_classes,
                                                 sizeof(graph_classes) / sizeof(graph_classes[0]));
     }

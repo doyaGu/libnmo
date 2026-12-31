@@ -20,7 +20,7 @@ bool eng_curve_get_properties(const nmo_engine_t *engine, nmo_object_id_t curve,
 bool eng_curve_set_properties(nmo_engine_t *engine, nmo_object_id_t curve, const eng_curve_properties_t *properties)
 {
     if (properties == NULL || curve_state(engine,curve) == NULL) return false;
-    nmo_curve_state_t *state = nmo_world_get_mut(engine->world, curve, NMO_CID_CURVE);
+    nmo_curve_state_t *state = eng_world_layer_mut(engine->world, curve, NMO_CID_CURVE);
     if (state == NULL) return false;
     state->opened = (uint32_t)properties->opened;
     state->step_count = (uint32_t)properties->step_count;

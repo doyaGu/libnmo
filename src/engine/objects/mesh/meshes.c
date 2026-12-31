@@ -1239,7 +1239,7 @@ nmo_object_id_t eng_entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t entity,
 bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
 {
     nmo_arena_t *arena = nmo_world_arena(engine->world, entity);
-    nmo_3dentity_state_t *state = arena != NULL ? nmo_world_get_mut(engine->world, entity, NMO_CID_3DENTITY) : NULL;
+    nmo_3dentity_state_t *state = arena != NULL ? eng_world_layer_mut(engine->world, entity, NMO_CID_3DENTITY) : NULL;
     nmo_ref_t ref;
     if (state == NULL || mesh == 0 || !nmo_world_ref_to(engine->world, entity, mesh, &ref)) {
         return false;
@@ -1265,7 +1265,7 @@ bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_objec
 
 bool eng_entity_remove_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
 {
-    nmo_3dentity_state_t *state = nmo_world_get_mut(engine->world, entity, NMO_CID_3DENTITY);
+    nmo_3dentity_state_t *state = eng_world_layer_mut(engine->world, entity, NMO_CID_3DENTITY);
     for (uint32_t i = 0; state != NULL && mesh != 0 && i < state->mesh_count; i++) {
         if (nmo_world_ref(engine->world, entity, &state->mesh_ids[i]) != mesh) {
             continue;

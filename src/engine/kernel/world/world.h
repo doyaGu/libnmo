@@ -32,6 +32,7 @@ struct nmo_world {
     /* Column map for every registered class ID < class_limit: rows[row_of[class] * class_limit + base]
        holds 0 where `class` has `base`'s state layer or NMO_WORLD_NO_COLUMN. Row 0 has no layers. */
     uint32_t class_limit;
+    bool engine_owned;
     uint32_t *row_of;
     uint16_t *rows;
 };
@@ -114,6 +115,13 @@ nmo_class_id_t nmo_world_storage_class_of(const nmo_world_t *world, nmo_object_i
 uint32_t nmo_world_storage_flags(const nmo_world_t *world, nmo_object_id_t id);
 const char *nmo_world_storage_name(const nmo_world_t *world, nmo_object_id_t id);
 void *nmo_world_storage_get(const nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
+
+/* Engine writers own the invariants of the layer and its runtime components. */
+static inline void *eng_world_layer_mut(nmo_world_t *world, nmo_object_id_t id, nmo_class_id_t layer)
+{
+    return world && id ? nmo_world_storage_get(world, id, layer) : NULL;
+}
+
 void *nmo_world_storage_get_held(const nmo_world_t *world, nmo_object_id_t id,
                                  nmo_component_id_t c);
 nmo_object_id_t nmo_world_storage_ref(const nmo_world_t *world, nmo_object_id_t holder,

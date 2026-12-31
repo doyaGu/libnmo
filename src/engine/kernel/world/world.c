@@ -7,6 +7,7 @@
 #include "world.h"
 
 #include "core/nmo_allocator_util.h"
+#include "object/nmo_class_ids.h"
 #include "type/nmo_reflection.h"
 #include "type/nmo_type_query.h"
 #include "type/nmo_type_system.h"
@@ -202,6 +203,9 @@ const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id, nmo_comp
 
 void *nmo_world_get_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c)
 {
+    /* Derived layers embed the same transform as their 3D entity base. */
+    if (world && world->engine_owned && c < world->class_limit &&
+        nmo_world_class_has(world, c, NMO_CID_3DENTITY)) return NULL;
     return world != NULL && id != 0 ? nmo_world_storage_get(world, id, c) : NULL;
 }
 
@@ -347,7 +351,7 @@ void *nmo_world_buffer_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component
         descriptor->size != sizeof(void *) || nmo_field_is_base_embedding(layer, descriptor)) {
         return NULL;
     }
-    uint8_t *state = nmo_world_get_mut(world, id, c);
+    uint8_t *state = nmo_world_storage_get(world, id, c);
     if (state == NULL) return NULL;
     void *data = NULL; /* the field holds a typed pointer: read and write it as bytes */
     memcpy(&data, state + descriptor->offset, sizeof(data));

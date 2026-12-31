@@ -42,7 +42,7 @@ nmo_object_id_t eng_light_target(const nmo_engine_t *engine, nmo_object_id_t id)
 /* The target the world stores for target light `id` */
 static void store_target(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t target)
 {
-    nmo_targetlight_state_t *light = nmo_world_get_mut(engine->world, id, NMO_CID_TARGETLIGHT);
+    nmo_targetlight_state_t *light = eng_world_layer_mut(engine->world, id, NMO_CID_TARGETLIGHT);
     if (light == NULL) return;
     nmo_ref_t ref = nmo_ref_from_id(0);
     light->has_target = target != 0 && nmo_world_ref_to(engine->world, id, target, &ref);
@@ -97,7 +97,7 @@ bool nmo_engine_light_write(nmo_engine_t *engine, nmo_object_id_t id,
     nmo_engine_light_property_t property, const void *value, size_t size)
 {
     if (engine == NULL || (size != 0 && value == NULL)) return false;
-    nmo_light_state_t *light = nmo_world_get_mut(engine->world, id, NMO_CID_LIGHT);
+    nmo_light_state_t *light = eng_world_layer_mut(engine->world, id, NMO_CID_LIGHT);
     if (light == NULL) return false;
     nmo_light_data_t *data = &light->light_data;
 
@@ -240,7 +240,7 @@ static nmo_status_t light_read(nmo_engine_t *engine, const eng_state_source_t *s
 static void light_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *data)
 {
     const light_saved_t *saved = data;
-    nmo_light_state_t *light = nmo_world_get_mut(engine->world, id, NMO_CID_LIGHT);
+    nmo_light_state_t *light = eng_world_layer_mut(engine->world, id, NMO_CID_LIGHT);
     if (light == NULL) return;
     nmo_light_data_t *out = &light->light_data;
     out->diffuse = (nmo_color_t){saved->color[0], saved->color[1], saved->color[2], saved->color[3]};

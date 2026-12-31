@@ -403,7 +403,7 @@ float nmo_engine_entity_radius(nmo_engine_t *engine, nmo_object_id_t entity)
 /* RCK3dEntity::SetCurrentMesh */
 bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
 {
-    nmo_3dentity_state_t *state = nmo_world_get_mut(engine->world, entity, NMO_CID_3DENTITY);
+    nmo_3dentity_state_t *state = eng_world_layer_mut(engine->world, entity, NMO_CID_3DENTITY);
     nmo_ref_t ref;
     if (state == NULL || !nmo_world_ref_to(engine->world, entity, mesh, &ref)) {
         return false;

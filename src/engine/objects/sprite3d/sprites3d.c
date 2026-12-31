@@ -27,7 +27,7 @@ const nmo_sprite3d_state_t *eng_sprite3d(const nmo_engine_t *engine, nmo_object_
 
 nmo_sprite3d_state_t *eng_sprite3d_mut(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    nmo_sprite3d_state_t *sprite = nmo_world_get_mut(engine->world, id, NMO_CID_SPRITE3D);
+    nmo_sprite3d_state_t *sprite = eng_world_layer_mut(engine->world, id, NMO_CID_SPRITE3D);
     if (sprite != NULL) sprite->has_data = 1; /* RCKSprite3D::Save writes it unconditionally */
     return sprite;
 }

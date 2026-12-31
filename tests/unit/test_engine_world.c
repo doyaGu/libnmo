@@ -808,9 +808,10 @@ TEST(engine_world, a_run_leaves_the_cached_document_as_it_was)
     }
     ASSERT_TRUE(entity != 0);
     ASSERT_EQ(4, found);
-    nmo_3dentity_state_t *placed = nmo_world_get_mut(f.world, entity, NMO_CID_3DENTITY);
-    ASSERT_NOT_NULL(placed);
-    placed->world_matrix[12] += 10.0f;
+    float matrix[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, entity, matrix));
+    matrix[12] += 10.0f;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, entity, matrix, false));
     ASSERT_EQ(NMO_OK, eng_set_object_name(f.engine, arrays[0], "Cached rename"));
     ASSERT_EQ(NMO_OK, nmo_world_set_flags(f.world, arrays[0],
                                           nmo_world_flags(f.world, arrays[0]) |
@@ -915,9 +916,8 @@ TEST(engine_world, writes_reach_the_same_object)
     ASSERT_TRUE(world_fixture_open(&f));
     nmo_object_id_t id = eng_create_object(f.engine, NMO_CID_3DENTITY, "world-write");
     ASSERT_NE(0u, id);
-    nmo_3dentity_state_t *state = nmo_world_get_mut(f.world, id, NMO_CID_3DENTITY);
-    ASSERT_NOT_NULL(state);
-    ASSERT_TRUE((const void *)state == nmo_world_get(f.world, id, NMO_CID_3DENTITY));
+    ASSERT_NOT_NULL(nmo_world_get(f.world, id, NMO_CID_3DENTITY));
+    ASSERT_NULL(nmo_world_get_mut(f.world, id, NMO_CID_3DENTITY));
     uint32_t flags = nmo_world_flags(f.world, id);
     ASSERT_EQ(NMO_OK, nmo_world_set_flags(f.world, id, flags | CK_OBJECT_NOTTOBELISTEDANDSAVED));
     ASSERT_EQ(flags | CK_OBJECT_NOTTOBELISTEDANDSAVED, nmo_world_flags(f.world, id));

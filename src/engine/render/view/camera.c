@@ -34,7 +34,7 @@ nmo_object_id_t eng_camera_target(nmo_engine_t *engine, nmo_object_id_t camera)
 bool eng_restore_camera_target(nmo_engine_t *engine, nmo_object_id_t camera, nmo_object_id_t target)
 {
     nmo_targetcamera_state_t *state = eng_target_camera(engine, camera) != NULL
-        ? nmo_world_get_mut(engine->world, camera, NMO_CID_TARGETCAMERA) : NULL;
+        ? eng_world_layer_mut(engine->world, camera, NMO_CID_TARGETCAMERA) : NULL;
     if (state == NULL) return false;
     nmo_ref_t ref = nmo_ref_from_id(0);
     state->has_target = target != 0 && nmo_world_ref_to(engine->world, camera, target, &ref);
@@ -106,7 +106,7 @@ static const nmo_camera_state_t *eng_camera(const nmo_engine_t *engine, nmo_obje
 static nmo_camera_state_t *camera_to_write(nmo_engine_t *engine, nmo_object_id_t id, size_t section)
 {
     nmo_camera_state_t *camera = eng_camera(engine, id) != NULL
-        ? nmo_world_get_mut(engine->world, id, NMO_CID_CAMERA) : NULL;
+        ? eng_world_layer_mut(engine->world, id, NMO_CID_CAMERA) : NULL;
     if (camera == NULL) return NULL;
     const bool legacy = camera->has_fov_chunk || camera->has_proj_chunk || camera->has_ortho_chunk ||
                         camera->has_aspect_chunk || camera->has_planes_chunk;

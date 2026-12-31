@@ -45,17 +45,22 @@ static eng_entity_slot_t entity_slot_for(nmo_engine_t *engine, nmo_object_id_t i
     };
 }
 
-static const nmo_3dentity_state_t *entity_state(nmo_engine_t *engine, int32_t index,
-                                                const eng_entity_t *entity)
+static nmo_3dentity_state_t *entity_state_held(nmo_engine_t *engine, int32_t index,
+                                               const eng_entity_t *entity)
 {
-    if (entity->hidden) return NULL;
 #ifdef NMO_HAS_CHECKPOINTS
     uint32_t offset = eng_entity_slot(engine, (size_t)index)->state_offset;
-    if (offset) return (const nmo_3dentity_state_t *)((uintptr_t)engine + offset);
+    if (offset) return (nmo_3dentity_state_t *)((uintptr_t)engine + offset);
 #else
     (void)index;
 #endif
-    return nmo_world_get(engine->world, entity->id, NMO_CID_3DENTITY);
+    return nmo_world_storage_get_held(engine->world, entity->id, NMO_CID_3DENTITY);
+}
+
+static const nmo_3dentity_state_t *entity_state(nmo_engine_t *engine, int32_t index,
+                                                const eng_entity_t *entity)
+{
+    return entity->hidden ? NULL : entity_state_held(engine, index, entity);
 }
 
 void eng_entities_sync(nmo_engine_t *engine)
@@ -127,6 +132,14 @@ int32_t eng_entity_index(const nmo_engine_t *engine, nmo_object_id_t id)
     return index >= 0 && !eng_entity_const_at(engine, index)->destroyed ? index : -1;
 }
 
+/* Keep the read-only schema view in the same rollback region as the transform.
+ * A hidden entity can become visible again without being added again. */
+static void publish_world_matrix(nmo_engine_t *engine, int32_t index, const eng_entity_t *entity)
+{
+    nmo_3dentity_state_t *state = entity_state_held(engine, index, entity);
+    if (state) memcpy(state->world_matrix, entity->world.m, sizeof(state->world_matrix));
+}
+
 static int32_t eng_entity_add(nmo_engine_t *engine, nmo_object_id_t id, const float *world,
                               uint32_t moveable_flags)
 {
@@ -178,6 +191,7 @@ static int32_t eng_entity_add(nmo_engine_t *engine, nmo_object_id_t id, const fl
         memcpy(entity->world.m, world, sizeof(entity->world.m));
     } else {
         eng_matrix_identity(&entity->world);
+        publish_world_matrix(engine, index, entity);
     }
     entity->local = entity->world;
     *render = (eng_entity_render_t){0};
@@ -204,6 +218,8 @@ void eng_entity_unlink(nmo_engine_t *engine, int32_t index)
         parent->last_child = entity->prev_sibling;
     }
     entity->parent = entity->next_sibling = entity->prev_sibling = -1;
+    nmo_3dentity_state_t *state = entity_state_held(engine, index, entity);
+    if (state) state->parent = nmo_ref_from_id(0);
 }
 
 void eng_entity_link(nmo_engine_t *engine, int32_t index, int32_t parent_index)
@@ -219,6 +235,9 @@ void eng_entity_link(nmo_engine_t *engine, int32_t index, int32_t parent_index)
         parent->first_child = index;
     }
     parent->last_child = index;
+    nmo_3dentity_state_t *state = entity_state_held(engine, index, entity);
+    if (state && nmo_ref_runtime_id(&state->parent) != parent->id)
+        state->parent = nmo_ref_from_id(parent->id);
 }
 
 /*
@@ -336,6 +355,7 @@ static bool eng_follows_parent(const eng_entity_t *child)
 /* The children after the entity's world matrix changed: in place, or moving along. */
 static void eng_entity_children_follow(nmo_engine_t *engine, int32_t index, bool keep_children)
 {
+    publish_world_matrix(engine, index, eng_entity_at(engine, index));
     if (keep_children) {
         eng_matrix_t inverse = eng_entity_inverse(engine, index);
         for (int32_t c = eng_entity_at(engine, index)->first_child; c >= 0;

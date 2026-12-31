@@ -158,7 +158,7 @@ static inline const void *engine_state(const nmo_engine_t *engine, nmo_object_id
    state stays in the document the engine borrows and never changes */
 static inline void *engine_state_mut(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    return nmo_world_get_mut(engine->world, id, nmo_world_class(engine->world, id));
+    return eng_world_layer_mut(engine->world, id, nmo_world_class(engine->world, id));
 }
 
 /* The engine ID an object ID held in `holder`'s state names (a reference's runtime ID, an ID

@@ -197,7 +197,10 @@ NMO_API bool nmo_world_is_a(const nmo_world_t *world, nmo_object_id_t id, nmo_cl
 /** The object's component `c`, NULL when it has none. */
 NMO_API const void *nmo_world_get(const nmo_world_t *world, nmo_object_id_t id,
                                   nmo_component_id_t c);
-/** The same component, to change in place (a loaded array through nmo_world_buffer_mut()). */
+/** The same component, to change in place (a loaded array through nmo_world_buffer_mut()).
+ * Engine-owned worlds return NULL for 3D entity layers and layers derived from them.
+ * Use nmo_engine_set_entity_world_matrix() to update a live transform and its children.
+ * Standalone worlds allow direct layer edits. */
 NMO_API void *nmo_world_get_mut(nmo_world_t *world, nmo_object_id_t id, nmo_component_id_t c);
 
 /**

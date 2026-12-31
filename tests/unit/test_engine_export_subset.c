@@ -614,7 +614,7 @@ TEST(engine_export_subset, dynamic_boundary_validation_and_readonly_checkpoint)
         f.engine, f.owner_id, NMO_CID_3DENTITY, "DynEntity", true);
     ASSERT_TRUE(dyn_ent != 0u);
     nmo_3dentity_state_t *dst =
-        (nmo_3dentity_state_t *)nmo_world_get_mut(f.engine->world, dyn_ent, NMO_CID_3DENTITY);
+        (nmo_3dentity_state_t *)eng_world_layer_mut(f.engine->world, dyn_ent, NMO_CID_3DENTITY);
     ASSERT_NOT_NULL(dst);
     nmo_arena_t *warena = nmo_world_arena(f.engine->world, dyn_ent);
     ASSERT_NOT_NULL(warena);

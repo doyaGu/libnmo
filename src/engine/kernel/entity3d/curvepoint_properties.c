@@ -28,7 +28,7 @@ static void set_linear(nmo_curvepoint_state_t *state, int32_t linear)
 bool eng_curvepoint_set_properties(nmo_engine_t *engine, nmo_object_id_t point, const eng_curvepoint_properties_t *properties)
 {
     if (properties == NULL || point_state(engine,point) == NULL) return false;
-    nmo_curvepoint_state_t *state = nmo_world_get_mut(engine->world, point, NMO_CID_CURVEPOINT);
+    nmo_curvepoint_state_t *state = eng_world_layer_mut(engine->world, point, NMO_CID_CURVEPOINT);
     if (state == NULL) return false;
     state->bias = properties->bias;
     state->tension = properties->tension;
@@ -49,7 +49,7 @@ bool eng_curve_set_linear_points(nmo_engine_t *engine, nmo_object_id_t curve,
     for (size_t i = 0; i < points->count; ++i) {
         nmo_object_id_t id = points->ids[i];
         if (eng_entity_index(engine, id) < 0) goto done;
-        states[i] = nmo_world_get_mut(engine->world, id, NMO_CID_CURVEPOINT);
+        states[i] = eng_world_layer_mut(engine->world, id, NMO_CID_CURVEPOINT);
         if (!states[i]) goto done;
     }
     installed = eng_curve_set_points(engine, curve, points);

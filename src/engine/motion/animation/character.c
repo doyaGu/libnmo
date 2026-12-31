@@ -73,7 +73,7 @@ static void ch_set(nmo_engine_t *engine, const eng_character_t *runtime, charact
 {
     nmo_object_id_t id = runtime->id;
     nmo_character_state_t *state = character_state(engine, id) != NULL
-        ? nmo_world_get_mut(engine->world, id, NMO_CID_CHARACTER) : NULL;
+        ? eng_world_layer_mut(engine->world, id, NMO_CID_CHARACTER) : NULL;
     if (state == NULL) return;
     nmo_ref_t ref = nmo_ref_from_id(0);
     if (target != 0 && !nmo_world_ref_to(engine->world, id, target, &ref)) ref = nmo_ref_from_id(0);
@@ -183,7 +183,7 @@ nmo_status_t eng_character_add_animation(nmo_engine_t *engine, nmo_object_id_t c
         if (!eng_animation_set_character(engine,animation,character)) return NMO_ERR_NOMEM;
         if (old != 0 && old != character && character_runtime(engine, old) != NULL) {
             /* CKCharacter::RemoveAnimation from the previous owner's list */
-            nmo_character_state_t *previous = nmo_world_get_mut(engine->world, old, NMO_CID_CHARACTER);
+            nmo_character_state_t *previous = eng_world_layer_mut(engine->world, old, NMO_CID_CHARACTER);
             for (size_t i = previous != NULL ? previous->animations.count : 0; i-- > 0;) {
                 if (nmo_world_ref(engine->world, old, &((const nmo_ref_t *)previous->animations.data)[i]) == animation) {
                     (void)nmo_array_remove(&previous->animations, i, NULL);
@@ -192,7 +192,7 @@ nmo_status_t eng_character_add_animation(nmo_engine_t *engine, nmo_object_id_t c
         }
         /* Initializing the previous owner can move the character table and the world's rows. */
         runtime = character_runtime(engine,character);
-        nmo_character_state_t *state = runtime != NULL ? nmo_world_get_mut(engine->world, character, NMO_CID_CHARACTER) : NULL;
+        nmo_character_state_t *state = runtime != NULL ? eng_world_layer_mut(engine->world, character, NMO_CID_CHARACTER) : NULL;
         nmo_ref_t ref = nmo_ref_from_id(0);
         if (state == NULL || !nmo_world_ref_to(engine->world, character, animation, &ref) ||
             nmo_array_append(&state->animations, &ref) != NMO_OK) {

@@ -65,6 +65,13 @@ static eng_matrix_t world(child_fixture_t *g, nmo_object_id_t id)
 static void position(child_fixture_t *g, nmo_object_id_t id, eng_vector_t expected)
 {
     eng_vector_t actual = eng_entity_position(g->f.engine,eng_entity_index(g->f.engine,id),-1);
+    const nmo_3dentity_state_t *state = nmo_world_get(nmo_engine_world(g->f.engine), id,
+                                                       NMO_CID_3DENTITY);
+    ASSERT_NOT_NULL(state);
+    ASSERT_EQ(nmo_engine_entity_parent(g->f.engine, id), nmo_ref_runtime_id(&state->parent));
+    ASSERT_FLOAT_EQ(actual.x, state->world_matrix[12], 1e-5f);
+    ASSERT_FLOAT_EQ(actual.y, state->world_matrix[13], 1e-5f);
+    ASSERT_FLOAT_EQ(actual.z, state->world_matrix[14], 1e-5f);
     ASSERT_TRUE(isfinite(actual.x) && isfinite(actual.y) && isfinite(actual.z));
     ASSERT_FLOAT_EQ(expected.x,actual.x,1e-4f); ASSERT_FLOAT_EQ(expected.y,actual.y,1e-4f); ASSERT_FLOAT_EQ(expected.z,actual.z,1e-4f);
 }
