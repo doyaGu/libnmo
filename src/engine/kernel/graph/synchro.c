@@ -286,19 +286,18 @@ static void synchros_reset_level(nmo_engine_t *engine, void *manager_state)
         while (nmo_world_query_next(&it)) {
             for (uint32_t j = 0; j < it.count; j++) {
                 nmo_object_id_t id = it.ids[j];
-                nmo_world_row_t row = nmo_world_iter_row(&it, j);
                 if (cls == NMO_CID_SYNCHRO) {
-                    nmo_synchro_state_t *saved = nmo_world_row_get(&row, NMO_CID_SYNCHRO);
+                    nmo_synchro_state_t *saved = nmo_world_get_mut(engine->world, id, NMO_CID_SYNCHRO);
                     if (saved != NULL) {
                         saved->arrived_ids.count = 0;
                         saved->passed_ids.count = 0;
                     }
                 } else if (cls == NMO_CID_CRITICALSECTION) {
                     nmo_criticalsection_state_t *saved =
-                        nmo_world_row_get(&row, NMO_CID_CRITICALSECTION);
+                        nmo_world_get_mut(engine->world, id, NMO_CID_CRITICALSECTION);
                     if (saved != NULL) saved->object_in_section = nmo_ref_from_id(0);
                 } else {
-                    nmo_state_state_t *saved = nmo_world_row_get(&row, NMO_CID_STATE);
+                    nmo_state_state_t *saved = nmo_world_get_mut(engine->world, id, NMO_CID_STATE);
                     if (saved != NULL) saved->event_flag = 0;
                 }
                 eng_synchro_t *cached = synchros->cid != 0

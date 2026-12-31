@@ -331,7 +331,7 @@ static inline nmo_world_row_t row_at(const ws_segment_t *segment, uint32_t row)
 {
     const ws_table_t *table = segment->table;
     return (nmo_world_row_t){
-        .columns = segment->columns,
+        .columns = (const void *const *)segment->columns,
         .strides = table->strides,
         .layer_column_of = segment->stateless ? NULL : table->layer_column_of,
         .registered_column_of = table->registered_column_of,

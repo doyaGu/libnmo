@@ -265,7 +265,7 @@ NMO_API nmo_status_t nmo_world_object_source(const nmo_world_t *world, nmo_objec
 
 /** Where one object's components are. Valid as long as pointers are (see above). */
 typedef struct nmo_world_row {
-    void *const *columns;                  /**< column bases */
+    const void *const *columns;            /**< column bases */
     const uint32_t *strides;               /**< bytes per row of each column */
     const uint16_t *layer_column_of;       /**< layer class_id -> column, NMO_WORLD_NO_COLUMN */
     const uint16_t *registered_column_of;  /**< registered index -> column, NMO_WORLD_NO_COLUMN */
@@ -279,7 +279,7 @@ typedef struct nmo_world_row {
 NMO_API bool nmo_world_resolve(const nmo_world_t *world, nmo_object_id_t id, nmo_world_row_t *out);
 
 /** The row's dense component `c` (a layer or a column), NULL when it has none. */
-static inline void *nmo_world_row_get(const nmo_world_row_t *row, nmo_component_id_t c)
+static inline const void *nmo_world_row_get(const nmo_world_row_t *row, nmo_component_id_t c)
 {
     uint16_t column = NMO_WORLD_NO_COLUMN;
     if ((c & NMO_WORLD_REGISTERED_COMPONENT_BIT) != 0u) {
@@ -289,7 +289,7 @@ static inline void *nmo_world_row_get(const nmo_world_row_t *row, nmo_component_
         column = row->layer_column_of[c];
     }
     if (column == NMO_WORLD_NO_COLUMN) return NULL;
-    return (uint8_t *)row->columns[column] + (size_t)row->row * row->strides[column];
+    return (const uint8_t *)row->columns[column] + (size_t)row->row * row->strides[column];
 }
 
 /* ---- queries ---- */

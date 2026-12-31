@@ -381,7 +381,7 @@ static nmo_patchmesh_state_t *patch_state(const nmo_engine_t *engine, nmo_object
     nmo_world_row_t row;
     return engine != NULL && mesh != 0 && nmo_world_resolve(engine->world, mesh, &row) &&
                    row.class_id == NMO_CID_PATCHMESH
-               ? nmo_world_row_get(&row, NMO_CID_PATCHMESH)
+               ? nmo_world_get_mut(engine->world, mesh, NMO_CID_PATCHMESH)
                : NULL;
 }
 

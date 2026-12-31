@@ -1870,7 +1870,7 @@ TEST(world_storage, reclaims_runtime_rows_index_pages_and_sparse_pages)
 
     nmo_world_row_t row;
     ASSERT_TRUE(nmo_world_resolve(world, 8499u, &row));
-    nmo_3dentity_state_t *state = nmo_world_row_get(&row, NMO_CID_3DENTITY);
+    nmo_3dentity_state_t *state = nmo_world_get_mut(world, 8499u, NMO_CID_3DENTITY);
     ASSERT_NOT_NULL(state);
 
     /* Page 1 can be freed immediately. Even below half occupancy the remaining
@@ -2036,9 +2036,11 @@ TEST(world_storage, widened_abi_supports_high_classes_512plus_components_and_man
     ASSERT_NOT_NULL(nmo_world_row_get(&row, 300u));
     ASSERT_NULL(nmo_world_row_get(&row, 210u));
 
-    uint64_t *d0 = nmo_world_row_get(&row, dense_cols[0]);
-    uint64_t *d19 = nmo_world_row_get(&row, dense_cols[19]);
+    uint64_t *d0 = nmo_world_get_mut(world, first + 1u, dense_cols[0]);
+    uint64_t *d19 = nmo_world_get_mut(world, first + 1u, dense_cols[19]);
     ASSERT_TRUE(d0 != NULL && d19 != NULL && d0 != d19);
+    ASSERT_TRUE(d0 == nmo_world_row_get(&row, dense_cols[0]));
+    ASSERT_TRUE(d19 == nmo_world_row_get(&row, dense_cols[19]));
     *d19 = 999u;
     ASSERT_EQ(999u, *(const uint64_t *)nmo_world_get(world, first + 1u, dense_cols[19]));
 

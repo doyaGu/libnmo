@@ -146,9 +146,11 @@ int main(void) {
     CHECK(nmo_world_row_get(&row520, 520u) != NULL, "520 has 520 layer");
     CHECK(nmo_world_row_get(&row520, 210u) == NULL, "520 lacks 210 layer");
 
-    uint64_t *c14 = nmo_world_row_get(&row520, cols[14]);
-    uint64_t *c19 = nmo_world_row_get(&row520, cols[19]);
+    uint64_t *c14 = nmo_world_get_mut(world, first + 2u, cols[14]);
+    uint64_t *c19 = nmo_world_get_mut(world, first + 2u, cols[19]);
     CHECK(c14 != NULL && c19 != NULL && c14 != c19, "columns <= 15 and > 15 distinct");
+    CHECK(c14 == nmo_world_row_get(&row520, cols[14]), "row reads column 14");
+    CHECK(c19 == nmo_world_row_get(&row520, cols[19]), "row reads column 19");
     *c14 = 1414u;
     *c19 = 1919u;
     CHECK(*(const uint64_t *)nmo_world_get(world, first + 2u, cols[14]) == 1414u, "read col 14");
