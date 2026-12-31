@@ -38,6 +38,7 @@ struct nmo_engine {
     nmo_engine_module_cache_t *module_cache;
 #endif
     nmo_context_t *context;
+    nmo_document_t *source_document; /* immutable read pin, held through world teardown */
     uintptr_t owner_thread; /* immutable during the engine's lifetime */
     nmo_array_t /* eng_module_t */ modules; /* the first is the document the engine was made for */
     nmo_type_registry_t *types;

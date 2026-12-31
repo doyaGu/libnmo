@@ -4,6 +4,7 @@
  */
 
 #include "platform/nmo_platform.h"
+#include "document/nmo_document.h"
 #include "../../engine_internal.h"
 
 #include "core/nmo_arena.h"
@@ -104,12 +105,16 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
         return NMO_ERR_INVALID_STATE;
     }
 
+    nmo_status_t status = nmo_document_acquire_read(document);
+    if (status != NMO_OK) return status;
     nmo_allocator_t *host_allocator = nmo_context_get_allocator(ctx);
     nmo_engine_t *engine = allocate_engine(region_capacity, host_allocator);
     if (engine == NULL) {
+        nmo_document_release_read(document);
         return NMO_ERR_NOMEM;
     }
     engine->context = ctx;
+    engine->source_document = document;
     eng_engine_take_thread(engine);
     engine->lifecycle = &lifecycle_services;
     engine->reset_pending = true; /* a fresh CKContext starts reset */
@@ -177,7 +182,7 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     /* CKTimeManager's constructor */
     engine->time_settings = (nmo_engine_time_settings_t){0x10u | 0x1u, 60.0f, 60.0f, 1.0f, 1.0f,
                                                          200.0f};
-    nmo_status_t status = eng_world_open(engine);
+    status = eng_world_open(engine);
     if (status == NMO_OK) status = eng_modules_register(engine);
     if (status == NMO_OK) {
         /* The host's document, borrowed as it is: the engine keeps what it changes in its
@@ -347,6 +352,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
         nmo_world_destroy(engine->world);
     }
     engine->world = NULL;
+    nmo_document_t *source = engine->source_document;
     nmo_allocator_t *host_allocator = engine->host_allocator;
 #ifdef NMO_HAS_CHECKPOINTS
     if (engine->module_cache != NULL) {
@@ -355,10 +361,12 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     }
     if (engine->runtime_region) {
         nmo_memory_region_destroy(engine->runtime_region);
-        return;
-    }
+    } else
 #endif
-    nmo_free(host_allocator, engine);
+    {
+        nmo_free(host_allocator, engine);
+    }
+    nmo_document_release_read(source);
 }
 
 const nmo_script_model_t *nmo_engine_script_model(const nmo_engine_t *engine)

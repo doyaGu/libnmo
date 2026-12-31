@@ -970,12 +970,13 @@ TEST(engine_export, modeled_material_keeps_source_tail_across_live_edits)
     nmo_save_options_t compatible = strict;
     compatible.flags &= ~(uint32_t)NMO_SAVE_STRICT_FIDELITY;
     const char *partial_path = NMO_TEST_SCRATCH_FILE("engine_fidelity_subset.nmo");
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_document_save_file(f.engine_document, partial_path, &compatible));
+    nmo_engine_destroy(f.engine);
+    f.engine = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_save_file(f.engine_document, partial_path, &compatible));
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_document_save_file(f.engine_document, partial_path, &strict));
     strict.include_ids = NULL;
     strict.include_count = 0;
-    nmo_engine_destroy(f.engine);
-    f.engine = NULL;
     /* Appending a new object leaves every original slot in place on both saves. */
     nmo_object_id_t appended;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(f.engine_document, NMO_CID_GROUP,

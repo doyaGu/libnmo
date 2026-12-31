@@ -151,9 +151,9 @@ typedef enum nmo_engine_start_mode {
 } nmo_engine_start_mode_t;
 
 /**
- * Create an engine for the document. The engine borrows the document, which
- * must outlive it and its checkpoints and must not change while it runs; the
- * engine never changes it (what a run changes is in the engine's world).
+ * Create an engine for the document. The engine holds a read reference until
+ * destruction. An active edit or save prevents creation. Editing or saving
+ * the source while any engine reads it returns NMO_ERR_INVALID_STATE.
  * Register the block packs before the engine starts.
  */
 NMO_API nmo_status_t nmo_engine_create(nmo_document_t *document,
