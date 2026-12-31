@@ -19,7 +19,9 @@ enum {
     /* Large, active IVP worlds commonly produce 100-115 KiB blocks.
      * Keep their first pass, but still cap storage for sparse outliers. */
     FAST_PHYSICS_LIMIT = 128 * 1024,
-    FAST_ENGINE_LIMIT = 256 * 1024,
+    /* Large engine deltas share each child's budget with physics and host
+     * state. Beyond this size favor the smaller payload over decode speed. */
+    FAST_ENGINE_LIMIT = 64 * 1024,
     WORD_INPUT_LIMIT = 256 * 1024,
     FAST_ENGINE_ACCELERATION = 12,
     FAST_SIZE_DIVISOR = 3
@@ -235,29 +237,23 @@ static bool store_lines(nmo_region_patch_t *patch, nmo_region_patch_encoding_t e
 
 static int compress_lines(const unsigned char *raw, int size, nmo_patch_policy_t policy,
                           unsigned char *dst, int bound) {
-#ifdef NMO_COMPACT_CHECKPOINTS
-    /* Keep the denser search while word packing can still compete.
-     * Above its input limit the entire delta goes through LZ4. */
-    if (policy == NMO_PATCH_PREFER_WORDS && size > FAST_STORAGE_ALLOWANCE) {
-        int acceleration = size > WORD_INPUT_LIMIT ? FAST_ENGINE_ACCELERATION : 5;
-        return LZ4_compress_fast((const char *)raw, (char *)dst, size, bound, acceleration);
-    }
-#endif
-    if (policy != NMO_PATCH_COMPACT) {
-        /* Allow a larger first pass only when it saves at least two thirds
-         * of the input. Retry with normal LZ4 if the block exceeds budget. */
-        int budget = policy == NMO_PATCH_PREFER_RAW ? FAST_PHYSICS_LIMIT : FAST_ENGINE_LIMIT;
-        if (budget < size / FAST_SIZE_DIVISOR)
-            budget = size / FAST_SIZE_DIVISOR;
+    int bytes = 0;
+    if (policy == NMO_PATCH_PREFER_RAW) {
+        /* Allow a larger physics block only when it saves at least two thirds. */
+        int budget = size / FAST_SIZE_DIVISOR;
+        if (budget < FAST_PHYSICS_LIMIT) budget = FAST_PHYSICS_LIMIT;
         int limit = bound < budget ? bound : budget;
-        int bytes = policy == NMO_PATCH_PREFER_RAW
-                        ? compress_physics_lines(raw, (size_t)size, dst, (size_t)limit)
-                        : LZ4_compress_fast((const char *)raw, (char *)dst, size, limit,
-                                            FAST_ENGINE_ACCELERATION);
-        if (bytes)
-            return bytes;
+        bytes = compress_physics_lines(raw, (size_t)size, dst, (size_t)limit);
+    } else if (policy == NMO_PATCH_PREFER_WORDS) {
+        int acceleration = FAST_ENGINE_ACCELERATION;
+#ifdef NMO_COMPACT_CHECKPOINTS
+        if (size > FAST_STORAGE_ALLOWANCE && size <= WORD_INPUT_LIMIT) acceleration = 5;
+#endif
+        int limit = bound < FAST_ENGINE_LIMIT ? bound : FAST_ENGINE_LIMIT;
+        bytes = LZ4_compress_fast((const char *)raw, (char *)dst, size, limit, acceleration);
     }
-    return LZ4_compress_default((const char *)raw, (char *)dst, size, bound);
+    /* Retry outliers with the full search and an unrestricted output buffer. */
+    return bytes ? bytes : LZ4_compress_default((const char *)raw, (char *)dst, size, bound);
 }
 
 static bool encode_lines(nmo_region_patch_t *patch, const unsigned char *raw,
@@ -287,14 +283,14 @@ static bool encode_lines(nmo_region_patch_t *patch, const unsigned char *raw,
         return false;
     unsigned char *compressed = scratch->data + word_size;
     int bytes = compress_lines(raw, (int)size, policy, compressed, bound);
+    size_t best = bytes > 0 && (size_t)bytes < size ? (size_t)bytes : size;
+#ifndef NMO_COMPACT_CHECKPOINTS
+    if (word_size <= FAST_ENGINE_LIMIT) best += FAST_STORAGE_ALLOWANCE;
+#endif
+    if (word_size && word_size <= best)
+        return store_lines(patch, NMO_REGION_PATCH_WORDS, scratch->data, word_size);
     if (bytes <= 0 || (size_t)bytes >= size)
         return store_lines(patch, NMO_REGION_PATCH_RAW, raw, size);
-#ifdef NMO_COMPACT_CHECKPOINTS
-    if (word_size && word_size <= (size_t)bytes)
-#else
-    if (word_size && word_size <= (size_t)bytes + FAST_STORAGE_ALLOWANCE)
-#endif
-        return store_lines(patch, NMO_REGION_PATCH_WORDS, scratch->data, word_size);
     return store_lines(patch, NMO_REGION_PATCH_LZ4, compressed, (size_t)bytes);
 }
 

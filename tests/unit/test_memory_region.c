@@ -293,6 +293,35 @@ TEST(memory_region, large_engine_patch_retries_compression_without_losing_lines)
     check_large_patch(NMO_PATCH_PREFER_WORDS, 960 * 1024, 320 * 1024);
 }
 
+TEST(memory_region, large_engine_changes_keep_the_smaller_encoding) {
+    /* One changed word per group, with recurring values. Both codecs can
+     * pack the zeros, but only LZ4 can reuse the recurring words. */
+    enum { SIZE = 240 * 1024 };
+    unsigned char *root = calloc(1, SIZE), *live = calloc(1, SIZE), *restored = malloc(SIZE);
+    ASSERT_NOT_NULL(root);
+    ASSERT_NOT_NULL(live);
+    ASSERT_NOT_NULL(restored);
+    uint32_t seed = 1;
+    for (size_t i = 0; i < SIZE; i += 16) {
+        if (i % 48 == 0) seed = seed * 1664525u + 1013904223u;
+        memcpy(live + i, &seed, sizeof(seed));
+    }
+    nmo_region_patch_t fast = {0}, compact = {0};
+    ASSERT_TRUE(nmo_region_patch_encode_fast(&fast, root, SIZE, live, SIZE, NULL, 0, 0));
+    ASSERT_TRUE(nmo_region_patch_encode(&compact, root, SIZE, live, SIZE, NULL, 0, 0));
+    ASSERT_TRUE(fast.stored_size <= compact.stored_size || fast.stored_size <= 64 * 1024);
+    nmo_checkpoint_buffer_t scratch = {0};
+    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&fast, SIZE, SIZE, &scratch));
+    nmo_region_patch_apply(&fast, &scratch, restored, SIZE);
+    ASSERT_EQ(0, memcmp(restored, live, SIZE));
+    nmo_region_patch_free(&compact);
+    nmo_region_patch_free(&fast);
+    free(scratch.data);
+    free(restored);
+    free(live);
+    free(root);
+}
+
 TEST(memory_region, word_candidate_is_bounded_by_packed_line_bytes) {
     /* One nonzero byte per line makes word coding fit the early-return
      * budget. A trailing partial line puts the packed block over 256 KiB. */
@@ -997,6 +1026,7 @@ REGISTER_TEST(memory_region, small_raw_patch_survives_scratch_reuse_and_compress
 REGISTER_TEST(memory_region, physics_word_matches_survive_partial_tails_and_window_wrap);
 REGISTER_TEST(memory_region, large_physics_patch_retries_compression_without_losing_lines);
 REGISTER_TEST(memory_region, large_engine_patch_retries_compression_without_losing_lines);
+REGISTER_TEST(memory_region, large_engine_changes_keep_the_smaller_encoding);
 REGISTER_TEST(memory_region, word_candidate_is_bounded_by_packed_line_bytes);
 REGISTER_TEST(memory_region, paged_changes_survive_sibling_reuse_and_anchor_release);
 REGISTER_TEST(memory_region, word_encoding_checks_every_control_and_literal_tail);
