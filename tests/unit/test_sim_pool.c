@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "../../src/sim_pool/sim_pool.h"
+#include "../../src/sim_pool/scheduler.h"
 
 typedef struct world {
     int value, captured;
@@ -110,7 +111,53 @@ TEST(sim_pool, capture_and_clock_failures_preserve_transaction_boundaries) {
     ASSERT_STR_EQ("invalid_request", sim_pool_execute(&lane, &ops, &w, &r));
 }
 
+TEST(sim_pool, handles_keep_ancestors_and_release_atomically)
+{
+    scheduler_t p = {0};
+    logical_t *root = sim_new_node(&p, NULL, 0);
+    ASSERT_NOT_NULL(root);
+    logical_handle_t *first = sim_publish(&p, root);
+    logical_handle_t *clone = sim_publish(&p, root);
+    ASSERT_NOT_NULL(first);
+    ASSERT_NOT_NULL(clone);
+    logical_t *child = sim_new_node(&p, root, 1);
+    ASSERT_NOT_NULL(child);
+    sim_drop(&p, root);
+    uint64_t ids[] = {first->id, first->id};
+    ASSERT_STR_EQ("invalid_request", sim_release_handles(&p, ids, 2));
+    ASSERT_EQ(2u, p.handle_count);
+    ASSERT_NULL(sim_release_handles(&p, ids, 1));
+    ASSERT_STR_EQ("stale_node", sim_release_handles(&p, ids, 1));
+    ASSERT_TRUE(*sim_find_handle(&p, clone->id) == clone);
+    ids[0] = clone->id;
+    ASSERT_NULL(sim_release_handles(&p, ids, 1));
+    ASSERT_EQ(1u, p.logical_count);
+    ASSERT_TRUE(child->parent == root && child->view.parent == &root->view);
+    sim_drop(&p, child);
+    ASSERT_EQ(0u, p.logical_count);
+}
+
+TEST(sim_pool, lane_choice_accounts_for_backlog_and_residency)
+{
+    scheduler_t p = {.count = 2};
+    p.lanes[1].index = 1;
+    logical_t root = {.root = true};
+    logical_t child = {.parent = &root, .present = 2, .frame = 10};
+    uint64_t replay = 0;
+    ASSERT_TRUE(sim_choose_lane(&p, NULL, &child, &replay) == &p.lanes[1]);
+    ASSERT_EQ(0u, replay);
+    p.lanes[1].backlog = 1000;
+    ASSERT_TRUE(sim_choose_lane(&p, NULL, &child, &replay) == &p.lanes[0]);
+    ASSERT_EQ(10u + EDGE_COST, replay);
+    p.lanes[0].retired = true;
+    ASSERT_TRUE(sim_choose_lane(&p, NULL, &child, &replay) == &p.lanes[1]);
+    uint64_t invalid = UINT64_MAX;
+    ASSERT_NULL(sim_choose_lane(&p, &invalid, &child, &replay));
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(sim_pool, handles_keep_ancestors_and_release_atomically);
+    REGISTER_TEST(sim_pool, lane_choice_accounts_for_backlog_and_residency);
     REGISTER_TEST(sim_pool, ordered_binary_probes_stop_and_rollback);
     REGISTER_TEST(sim_pool, capture_and_clock_failures_preserve_transaction_boundaries);
 TEST_MAIN_END()

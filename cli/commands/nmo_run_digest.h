@@ -4,13 +4,11 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "../../src/sim_pool/sim_pool.h"
+
 /* MurmurHash3 x64 128 over a stream of little-endian 64-bit words. Feed
  * numeric values, never struct storage (padding, pointers, native byte order).
  * Strings are length-prefixed. IEEE signed zero and NaN payloads survive. */
-typedef struct run_pool_observation {
-    uint64_t lo, hi;
-} run_pool_observation_t;
-
 typedef struct run_digest {
     uint64_t lo, hi, pending, words;
 } run_digest_t;

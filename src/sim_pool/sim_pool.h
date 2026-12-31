@@ -5,6 +5,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+typedef struct run_pool_observation {
+    uint64_t lo, hi;
+} run_pool_observation_t;
+
 /* Internal synchronous lane API. The caller pins the immutable source, inputs
  * and optional child identity through completion. All callbacks, including
  * stop and rollback, run on the owning thread. NULL denotes success. */
