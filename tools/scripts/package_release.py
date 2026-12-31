@@ -173,6 +173,7 @@ def verify_consumer(args: argparse.Namespace, package_root: Path, build_dir: Pat
     run("cmake", "--build", consumer_dir, "--config", "Release")
     run(find_consumer_exe(consumer_dir, "package_consumer"))
     run(find_consumer_exe(consumer_dir, "world_limits_consumer"))
+    run(find_consumer_exe(consumer_dir, "engine_contract"), consumer_dir / "engine-contract.nmo")
     edited_cmo = consumer_dir / "example_edited.cmo"
     run(find_consumer_exe(consumer_dir, "example_edit_plan"), edited_cmo)
     run(find_consumer_exe(consumer_dir, "example_behavior_engine"), edited_cmo)

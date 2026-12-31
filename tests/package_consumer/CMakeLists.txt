@@ -18,6 +18,11 @@ target_link_libraries(world_limits_consumer PRIVATE nmo::engine)
 target_compile_definitions(world_limits_consumer PRIVATE LIBNMO_DATA_DIR="${libnmo_DATA_DIR}")
 set_target_properties(world_limits_consumer PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 
+add_executable(engine_contract engine_contract.c)
+target_link_libraries(engine_contract PRIVATE nmo::engine)
+target_compile_definitions(engine_contract PRIVATE LIBNMO_DATA_DIR="${libnmo_DATA_DIR}")
+set_target_properties(engine_contract PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/edit_plan_example.c")
     add_executable(example_edit_plan "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/edit_plan_example.c")
     target_link_libraries(example_edit_plan PRIVATE nmo::edit)

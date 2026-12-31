@@ -449,6 +449,12 @@ nmo_add_unit_suite(test_suite_project
 # ---------------------------------------------------------------------------
 
 if(TARGET nmo_engine)
+    add_executable(test_engine_contract ../package_consumer/engine_contract.c)
+    target_link_libraries(test_engine_contract PRIVATE nmo_engine)
+    target_compile_definitions(test_engine_contract PRIVATE LIBNMO_DATA_DIR="${PROJECT_SOURCE_DIR}/data")
+    add_test(NAME test_engine_contract COMMAND test_engine_contract
+        "${CMAKE_CURRENT_BINARY_DIR}/engine-contract.nmo")
+
     # What a run's host gives the engine (shared by the CLI and the web player)
     add_executable(test_run_host test_run_host.c ../../cli/nmo_run_host.c ../../cli/nmo_run_file_branch.c)
     target_link_libraries(test_run_host PRIVATE nmo_engine nmo test_framework)
