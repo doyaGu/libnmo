@@ -77,52 +77,6 @@ add_integration_test(test_runtime_delete_scene_group_consistency)
 add_integration_test(test_extension_abi)
 add_integration_test(test_manager_lane_runtime_events)
 
-if(TARGET nmo_engine)
-    add_integration_test(test_engine_replay)
-    target_link_libraries(test_engine_replay PRIVATE nmo_bb_virtools nmo_bb_physics
-                          nmo_bb_terratools nmo_engine nmo_edit)
-endif()
-
-if(TARGET nmo_engine AND NOT NMO_BUILD_SHARED)
-    add_executable(test_player_render_size test_player_render_size.c)
-    target_include_directories(test_player_render_size PRIVATE "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(test_player_render_size PRIVATE nmo_engine)
-    set(player_size_graph "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/player-render-size.nmo")
-    add_test(NAME test_player_render_size COMMAND test_player_render_size "${player_size_graph}")
-    if(TARGET nmo_view AND NOT CMAKE_CROSSCOMPILING)
-        target_link_libraries(test_player_render_size PRIVATE nmo_view)
-        add_test(NAME test_player_render_size_window COMMAND test_player_render_size "${player_size_graph}" --window)
-        set_tests_properties(test_player_render_size_window PROPERTIES
-            ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
-    endif()
-endif()
-
-# Observe copies in param.c before the next destination is published. The
-# static link lets the probe supply its instrumented copy of this one object.
-if(TARGET nmo_engine AND TARGET nmo_bb_virtools AND Python3_Interpreter_FOUND AND
-   NOT NMO_BUILD_SHARED AND NOT CMAKE_CROSSCOMPILING)
-    add_executable(behavior_kernel_libnmo_probe
-        "${PROJECT_SOURCE_DIR}/tools/probes/behavior_kernel_libnmo_probe.c"
-        "${PROJECT_SOURCE_DIR}/src/engine/kernel/object/param.c")
-    target_compile_definitions(behavior_kernel_libnmo_probe PRIVATE NMO_KERNEL_PROBE_COPIES)
-    target_include_directories(behavior_kernel_libnmo_probe PRIVATE "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(behavior_kernel_libnmo_probe PRIVATE nmo_bb_virtools nmo_engine)
-    if(NMO_ENABLE_X87_EMULATION)
-        set(scalar_arithmetic emulated)
-    else()
-        set(scalar_arithmetic native)
-    endif()
-    add_test(NAME test_missing_scalar_sources
-        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/test_missing_scalar_sources.py"
-                "$<TARGET_FILE:behavior_kernel_libnmo_probe>")
-    foreach(group IN ITEMS division mixed random sampling subtraction unary)
-        add_test(NAME test_scalar_reads_${group}
-            COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/test_scalar_reads.py"
-                    --probe "$<TARGET_FILE:behavior_kernel_libnmo_probe>"
-                    --arithmetic ${scalar_arithmetic} --group ${group})
-    endforeach()
-endif()
-
 # CLI tests
 if(TARGET nmo_cli)
     # Paths beyond ASCII. On Windows the test runs with the UTF-8 code page as
@@ -133,32 +87,6 @@ if(TARGET nmo_cli)
     target_compile_definitions(test_cli_utf8_paths PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
     nmo_use_utf8_code_page(test_cli_utf8_paths)
     add_test(NAME test_cli_utf8_paths COMMAND test_cli_utf8_paths)
-
-    if(TARGET nmo_engine)
-        add_executable(test_cli_behavior_run test_cli_behavior_run.c)
-        target_link_libraries(test_cli_behavior_run PRIVATE nmo_bb_virtools nmo_bb_physics
-                              nmo_bb_terratools nmo_engine nmo_edit test_framework yyjson)
-        if(NMO_ENABLE_CHECKPOINTS AND TARGET nmo_physics_ivp)
-            target_sources(test_cli_behavior_run PRIVATE cli_behavior_checkpoints.c)
-            target_compile_definitions(test_cli_behavior_run PRIVATE NMO_HAS_CHECKPOINT_PROBE=1)
-            if(NMO_COW_ENABLED AND NMO_IVP_HANDLE_WORLD)
-                target_compile_definitions(test_cli_behavior_run PRIVATE NMO_TEST_WORLD_TRANSFER=1)
-            endif()
-        endif()
-        add_dependencies(test_cli_behavior_run nmo_cli)
-        target_compile_definitions(test_cli_behavior_run PRIVATE
-            NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>"
-            NMO_STEER_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/mesh-optimize/normal-exact.nmo"
-            NMO_MATERIAL_SLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/mesh-material-slots.nmo")
-        add_test(NAME test_cli_behavior_run COMMAND test_cli_behavior_run)
-
-        add_integration_test(test_cli_mesh_optimize)
-        target_link_libraries(test_cli_mesh_optimize PRIVATE nmo_engine nmo_bb_virtools nmo_edit)
-        add_dependencies(test_cli_mesh_optimize nmo_cli)
-        target_compile_definitions(test_cli_mesh_optimize PRIVATE
-            NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>"
-            NMO_MESH_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/mesh-optimize")
-    endif()
 
     add_executable(test_cli_behavior_graph test_cli_behavior_graph.c write_semantic_probe.c)
     target_link_libraries(test_cli_behavior_graph PRIVATE nmo test_framework yyjson)
@@ -279,84 +207,11 @@ if(TARGET nmo_cli)
         ENVIRONMENT "NMO_DATA_DIR=${PROJECT_SOURCE_DIR}/data"
     )
 
-    set(REPL_COMMAND_MIRROR_SOURCES
-        ${PROJECT_SOURCE_DIR}/cli/nmo_repl_commands.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_repl_session.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_repl_util.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_repl_input.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_command_registry.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_cmd_ctx.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_cmd_core.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_opt.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_cli_common.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_cli_json.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_cli_record.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_edit_report_json.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_patch_anchor.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_cli_output.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_cli_sort.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_cli_write.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_tool_owner.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_tool_common.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_tool_session.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_file.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_chunk.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_object.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_object_refs.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_object_write.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_debug.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_type.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_validate.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_resource.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_show.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_flow.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_graph.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_rewrite.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_search.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_interface.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_interface_comment.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_interface_layout.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_interface_link.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_interface_show.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_link.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_patch.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_parameter.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script_analyze.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script_edit.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script_graph.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script_param.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script_run.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script_view.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_convert.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_diff.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_extension.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_texture.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_data.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_scene.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_entity.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_group.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_material.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_mesh.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_animation.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_completion.c
-    )
-
-    # Compile the mirrored CLI/REPL sources once and share across both REPL tests.
-    add_library(nmo_cli_repl_lib STATIC ${REPL_COMMAND_MIRROR_SOURCES})
-    # nmo_cli generates the analyses nmo_cmd_script_analyze.c includes.
-    add_dependencies(nmo_cli_repl_lib nmo_cli)
-    target_include_directories(nmo_cli_repl_lib PUBLIC ${PROJECT_SOURCE_DIR}/cli
-                               ${PROJECT_BINARY_DIR}/cli)
-    target_link_libraries(nmo_cli_repl_lib PUBLIC nmo_project nmo_lua nmo yyjson
-                          PRIVATE nmo_cli_behavior_run)
-
     add_executable(test_repl_write_commands
         test_repl_write_commands.c
         write_semantic_probe.c
     )
-    target_link_libraries(test_repl_write_commands PRIVATE nmo_cli_repl_lib test_framework)
+    target_link_libraries(test_repl_write_commands PRIVATE nmo_cli_core test_framework)
     add_test(NAME test_repl_write_commands COMMAND test_repl_write_commands)
     set_tests_properties(test_repl_write_commands PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(test_repl_write_commands PROPERTIES
@@ -369,7 +224,7 @@ if(TARGET nmo_cli)
     target_compile_definitions(test_repl_read_commands PRIVATE
         NMO_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     )
-    target_link_libraries(test_repl_read_commands PRIVATE nmo_cli_repl_lib test_framework)
+    target_link_libraries(test_repl_read_commands PRIVATE nmo_cli_core test_framework)
     add_test(NAME test_repl_read_commands COMMAND test_repl_read_commands)
     set_tests_properties(test_repl_read_commands PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(test_repl_read_commands PROPERTIES

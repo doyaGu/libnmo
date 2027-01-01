@@ -1,8 +1,8 @@
 /* Audit acceptance probes: currently fail on the documented BB differences.
  * This is a manual probe, deliberately excluded from the passing CI suite.
- * Build out of tree with the same libraries as tests/unit/test_engine.
+ * Build out of tree with the same libraries as tests/bb/unit/test_bb.
  */
-#include "../../tests/unit/engine_fixture.h"
+#include "bb_fixture.h"
 #include "engine/nmo_engine_block.h"
 #include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "type/nmo_operations.h"

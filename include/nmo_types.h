@@ -161,6 +161,15 @@ typedef enum nmo_public_header_kind {
 #define NMO_DATA_API NMO_API
 #endif
 
+/* The same for data the engine library (nmo_engine) defines; it imports the core's */
+#if defined(_WIN32) && defined(nmo_engine_EXPORTS)
+#define NMO_ENGINE_DATA_API __declspec(dllexport)
+#elif defined(_WIN32) && defined(NMO_IMPORT_DATA)
+#define NMO_ENGINE_DATA_API __declspec(dllimport)
+#else
+#define NMO_ENGINE_DATA_API NMO_API
+#endif
+
 #ifdef __cplusplus
 }
 #endif

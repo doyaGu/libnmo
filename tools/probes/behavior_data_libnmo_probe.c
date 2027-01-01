@@ -1,5 +1,5 @@
 /* Manual NeMo2 data/host acceptance cases, including one agreement guard. */
-#include "engine_fixture.h"
+#include "bb_fixture.h"
 #include "engine/engine_internal.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
 #include "object/builtin/nmo_parameteroperation_schemas.h"

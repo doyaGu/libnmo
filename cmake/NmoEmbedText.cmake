@@ -10,8 +10,8 @@ function(nmo_embed_text input output)
     add_custom_command(
         OUTPUT "${output}"
         COMMAND "${CMAKE_COMMAND}" "-DINPUT=${input}" "-DOUTPUT=${output}"
-                -P "${PROJECT_SOURCE_DIR}/cmake/nmo_embed_text.cmake"
-        DEPENDS "${input}" "${PROJECT_SOURCE_DIR}/cmake/nmo_embed_text.cmake"
+                -P "${NMO_CORE_SOURCE_DIR}/cmake/nmo_embed_text.cmake"
+        DEPENDS "${input}" "${NMO_CORE_SOURCE_DIR}/cmake/nmo_embed_text.cmake"
         COMMENT "Embedding ${input}"
         VERBATIM
     )

@@ -4,43 +4,12 @@ if(NOT YYJSON_FOUND)
     message(FATAL_ERROR "nmo requires yyjson. Ensure deps/yyjson is synced or provide a system installation.")
 endif()
 
-# The CLI and REPL test executables use the same behavior run implementation.
-add_library(nmo_cli_behavior_run INTERFACE)
-if(TARGET nmo_engine)
-    target_sources(nmo_cli_behavior_run INTERFACE
-        "${CMAKE_CURRENT_SOURCE_DIR}/nmo_run_host.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/nmo_run_file_branch.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_report.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_checkpoint.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_pool.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_lua.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_save.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_uses.c"
-    )
-    if(NMO_ENABLE_CHECKPOINTS AND TARGET nmo_physics_ivp)
-        target_sources(nmo_cli_behavior_run INTERFACE
-            "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_observation.c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_pool_local.c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_scheduler.c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_scheduler_cost.c"
-        )
-        target_link_libraries(nmo_cli_behavior_run INTERFACE Threads::Threads nmo_sim_pool)
-    endif()
-    target_link_libraries(nmo_cli_behavior_run INTERFACE
-        nmo_bb_virtools nmo_bb_physics nmo_bb_terratools nmo_engine
-    )
-    target_compile_definitions(nmo_cli_behavior_run INTERFACE NMO_CLI_HAS_ENGINE)
-else()
-    target_sources(nmo_cli_behavior_run INTERFACE
-        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_disabled.c"
-    )
-endif()
-
-# CLI - group/action architecture
-add_executable(nmo_cli
+# The CLI as a library (group/action architecture). It works on files and links
+# no engine: a program adds `behavior run` through nmo_behavior_run.h.
+add_library(nmo_cli_core STATIC
     # Entry point
     nmo_cli_main.c
+    nmo_behavior_run.c
     nmo_command_registry.c
     nmo_cli_dispatch.c
     nmo_cli_common.c
@@ -114,64 +83,19 @@ add_executable(nmo_cli
     commands/nmo_cmd_animation.c
     commands/nmo_cmd_completion.c
 )
-set_target_properties(nmo_cli PROPERTIES OUTPUT_NAME nmo)
-nmo_use_utf8_code_page(nmo_cli)
-target_link_libraries(nmo_cli PRIVATE nmo_project nmo_lua nmo_edit nmo_cli_behavior_run nmo yyjson)
-# The tools reach the system through libnmo's platform layer. A static libnmo
-# brings it; a shared one does not export it, so the tools build their own.
-if(NMO_BUILD_SHARED)
-    target_sources(nmo_cli PRIVATE "${PROJECT_SOURCE_DIR}/${NMO_PLATFORM_SOURCES}")
-    if(NOT DEFINED CMAKE_INSTALL_RPATH AND (APPLE OR CMAKE_EXECUTABLE_FORMAT STREQUAL "ELF"))
-        if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
-            # An absolute library destination stays fixed when --prefix moves the CLI.
-            set(_nmo_cli_install_rpath "${CMAKE_INSTALL_LIBDIR}")
-        else()
-            file(RELATIVE_PATH _nmo_cli_libdir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
-            if(APPLE)
-                set(_nmo_cli_origin "@loader_path")
-            else()
-                set(_nmo_cli_origin "$ORIGIN")
-            endif()
-            set(_nmo_cli_install_rpath "${_nmo_cli_origin}/${_nmo_cli_libdir}")
-        endif()
-        set_target_properties(nmo_cli PROPERTIES INSTALL_RPATH "${_nmo_cli_install_rpath}")
-    endif()
-endif()
-if(NMO_ENABLE_CHECKPOINTS AND TARGET nmo_physics_ivp)
-    target_compile_definitions(nmo_cli PRIVATE NMO_HAS_CHECKPOINT_PROBE=1)
-endif()
-if(TARGET nmo_physics_ivp)
-    target_link_libraries(nmo_cli PRIVATE nmo_physics_ivp)
-    if(EXISTS "${NMO_IVP_SOURCE_DIR}/include/ivp/base/ivp_message.h")
-        target_link_libraries(nmo_cli PRIVATE ivp)
-        target_compile_definitions(nmo_cli PRIVATE NMO_CLI_IVP_MESSAGES=1)
-    endif()
-endif()
-if(TARGET nmo_view)
-    target_link_libraries(nmo_cli PRIVATE nmo_view)
-endif()
-if(TARGET nmo_render_soft)
-    target_link_libraries(nmo_cli PRIVATE nmo_render_soft)
-endif()
-if(TARGET nmo_render_gpu)
-    target_link_libraries(nmo_cli PRIVATE nmo_render_gpu)
-endif()
+target_include_directories(nmo_cli_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/commands")
+target_link_libraries(nmo_cli_core PUBLIC nmo_project nmo_lua nmo_edit nmo yyjson
+                                   PRIVATE nmo_tool_platform)
 
 # The analyses `nmo script analyze` bundles, compiled into nmo_cmd_script_analyze.c.
 foreach(_nmo_analysis IN ITEMS summary messages arrays interactions diff unresolved lint gate)
     set(_nmo_analysis_inc "${CMAKE_CURRENT_BINARY_DIR}/analyze/${_nmo_analysis}.lua.inc")
     nmo_embed_text("${CMAKE_CURRENT_SOURCE_DIR}/lua/analyze/${_nmo_analysis}.lua"
                    "${_nmo_analysis_inc}")
-    target_sources(nmo_cli PRIVATE "${_nmo_analysis_inc}")
+    target_sources(nmo_cli_core PRIVATE "${_nmo_analysis_inc}")
 endforeach()
-target_include_directories(nmo_cli PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-
-if(MINGW AND NMO_MINGW_STATIC_RUNTIME)
-    target_link_options(nmo_cli PRIVATE -static)
-endif()
-
-# Include commands subdirectory
-target_include_directories(nmo_cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(nmo_cli_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
 # isocline (REPL line editing). Resolution order:
 #   1. deps/isocline/CMakeLists.txt   locally checked-out copy
@@ -184,8 +108,8 @@ if(NMO_USE_ISOCLINE)
     # Only the sources are used. isocline's own CMake project adds -Werror,
     # a shared variant, and install rules that would put isocline into the
     # libnmo install tree, so the static library is built here instead.
-    if(EXISTS "${CMAKE_SOURCE_DIR}/deps/isocline/src/isocline.c")
-        set(NMO_ISOCLINE_DIR "${CMAKE_SOURCE_DIR}/deps/isocline")
+    if(EXISTS "${PROJECT_SOURCE_DIR}/deps/isocline/src/isocline.c")
+        set(NMO_ISOCLINE_DIR "${PROJECT_SOURCE_DIR}/deps/isocline")
         message(STATUS "isocline enabled for REPL line editing (deps/isocline)")
     else()
         include(FetchContent)
@@ -219,20 +143,49 @@ if(NMO_USE_ISOCLINE)
     else()
         target_compile_options(isocline PRIVATE -w)
     endif()
-    target_link_libraries(nmo_cli PRIVATE isocline)
+    target_link_libraries(nmo_cli_core PRIVATE isocline)
     install(FILES "${NMO_ISOCLINE_DIR}/LICENSE"
         DESTINATION ${NMO_THIRD_PARTY_DOCDIR}
         RENAME isocline-LICENSE
     )
-    target_compile_definitions(nmo_cli PRIVATE NMO_HAVE_ISOCLINE)
+    target_compile_definitions(nmo_cli_core PRIVATE NMO_HAVE_ISOCLINE)
 else()
     message(STATUS "isocline disabled, REPL will use basic fgets input")
 endif()
 
+# nmo_add_cli(<source>...): the program nmo (target nmo_cli), from the source of
+# its main function. One directory of a build makes it: run/ when there is an
+# engine, this one otherwise.
+function(nmo_add_cli)
+    add_executable(nmo_cli ${ARGN})
+    set_target_properties(nmo_cli PROPERTIES OUTPUT_NAME nmo
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/cli")
+    nmo_use_utf8_code_page(nmo_cli)
+    target_link_libraries(nmo_cli PRIVATE nmo_cli_core)
+    if(MINGW AND NMO_MINGW_STATIC_RUNTIME)
+        target_link_options(nmo_cli PRIVATE -static)
+    endif()
+    if(NMO_BUILD_SHARED AND NOT DEFINED CMAKE_INSTALL_RPATH AND (APPLE OR CMAKE_EXECUTABLE_FORMAT STREQUAL "ELF"))
+        if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
+            # An absolute library destination stays fixed when --prefix moves the CLI.
+            set(rpath "${CMAKE_INSTALL_LIBDIR}")
+        else()
+            file(RELATIVE_PATH libdir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
+            if(APPLE)
+                set(rpath "@loader_path/${libdir}")
+            else()
+                set(rpath "$ORIGIN/${libdir}")
+            endif()
+        endif()
+        set_target_properties(nmo_cli PROPERTIES INSTALL_RPATH "${rpath}")
+    endif()
+    install(TARGETS nmo_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endfunction()
+if(NMO_IS_TOP_LEVEL AND NOT TARGET nmo_engine)
+    nmo_add_cli(main.c)
+endif()
+
 # Installation
-install(TARGETS nmo_cli
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/completions/"
     DESTINATION ${CMAKE_INSTALL_DATADIR}/completions

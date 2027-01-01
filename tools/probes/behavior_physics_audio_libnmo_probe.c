@@ -1,5 +1,5 @@
 // NeMo2 logical audio and Behavior IO acceptance probes.
-#include "engine_fixture.h"
+#include "bb_fixture.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/io/audio/audio_internal.h"
 #include "object/builtin/nmo_sound_schemas.h"

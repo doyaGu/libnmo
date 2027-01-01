@@ -26,10 +26,15 @@ if(NOT NMO_PUBLIC_VERSION STREQUAL PROJECT_VERSION)
         "project() VERSION (${PROJECT_VERSION}).")
 endif()
 
-# Set C standard to C17
-set(CMAKE_C_STANDARD 17)
-set(CMAKE_C_STANDARD_REQUIRED ON)
-set(CMAKE_C_EXTENSIONS OFF)
+# libnmo inside another project gives it the libraries, the CLI as a library and
+# the test framework, and leaves its own programs and tests out.
+set(NMO_IS_TOP_LEVEL OFF)
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    set(NMO_IS_TOP_LEVEL ON)
+endif()
+set(NMO_CORE_SOURCE_DIR "${PROJECT_SOURCE_DIR}" CACHE INTERNAL "libnmo's source tree")
+
+include(cmake/NmoBuildSettings.cmake)
 
 # Build options
 # Re-enable tests to verify identifier implementation
@@ -47,201 +52,7 @@ if(NMO_ENABLE_CHECKPOINTS AND NOT NMO_BUILD_ENGINE)
 endif()
 option(NMO_ENABLE_X87_EMULATION "Match historical CK2 parameter floating-point results" OFF)
 option(NMO_ENABLE_SIMD "Enable SIMD optimizations" OFF)
-option(NMO_VM_GRAPH_SSA "Enable experimental VM graph exit scalar forwarding" OFF)
-option(NMO_PARTICLE_SOA "Enable experimental tiled integration for particle cohorts" OFF)
-if(NMO_VM_GRAPH_SSA)
-    add_compile_definitions(NMO_VM_GRAPH_SSA=1)
-endif()
-if(NMO_PARTICLE_SOA)
-    add_compile_definitions(NMO_PARTICLE_SOA=1)
-endif()
 option(NMO_USE_SYSTEM_ZLIB "Use system zlib when available (falls back to bundled miniz)" ON)
-option(NMO_BUILD_SHARED "Build shared library" OFF)
-option(NMO_USE_CCACHE "Use ccache as compiler launcher when available" ON)
-option(NMO_MINGW_STATIC_RUNTIME "Link MinGW CLI executables with the static runtime" OFF)
-
-# Sanitizers are great for catching memory issues, but aren't available on all
-# toolchains (notably some MinGW distributions on Windows). Keep them opt-in on
-# Windows and on by default on non-Windows GCC/Clang Debug builds.
-set(_nmo_enable_sanitizers_default OFF)
-if(NOT MSVC AND NOT WIN32 AND NOT EMSCRIPTEN)
-    set(_nmo_enable_sanitizers_default ON)
-endif()
-option(NMO_ENABLE_SANITIZERS "Enable ASan/UBSan in Debug builds when supported" ${_nmo_enable_sanitizers_default})
-
-# Set default build type to Release
-if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
-endif()
-
-include(cmake/NmoProfile.cmake)
-
-# WebAssembly (Emscripten): every program grows its memory as it needs
-# (Ballance's files take a few hundred megabytes) and gets a stack as large as
-# a desktop main thread's instead of Emscripten's 64 KiB.
-if(EMSCRIPTEN)
-    add_link_options(-sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB)
-endif()
-
-set(NMO_SANITIZERS_ACTIVE OFF)
-
-# Compiler flags
-if(MSVC)
-    # MSVC diagnoses standard C flexible array members as zero-sized arrays.
-    add_compile_options(/W4 /WX /utf-8 $<$<COMPILE_LANGUAGE:C>:/wd4200>)
-    # Replace conflicting flags on bundled dependencies instead of passing
-    # both to cl.exe, which reports D9025 for each translation unit.
-    function(nmo_msvc_dependency_warnings target level)
-        get_property(options TARGET ${target} PROPERTY COMPILE_OPTIONS)
-        if(level STREQUAL "/w")
-            list(REMOVE_ITEM options /W4)
-        else()
-            list(REMOVE_ITEM options /WX)
-        endif()
-        set_property(TARGET ${target} PROPERTY COMPILE_OPTIONS ${options} ${level})
-    endfunction()
-    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
-    if(CMAKE_BUILD_TYPE STREQUAL "Release")
-        add_compile_options(/O2)
-    endif()
-else()
-    add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Werror)
-    # A fused multiply-add rounds once where VxMath rounds twice. Clang fuses
-    # by default on ARM64, so transforms would differ from every other target.
-    add_compile_options(-ffp-contract=off)
-    if(CMAKE_BUILD_TYPE STREQUAL "Release")
-        add_compile_options(-O3)
-    endif()
-    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-        add_compile_options(-g -O0)
-
-        if(NMO_ENABLE_SANITIZERS)
-            include(CheckCSourceCompiles)
-
-            set(CMAKE_REQUIRED_FLAGS "-fsanitize=address -fsanitize=undefined")
-            set(CMAKE_REQUIRED_LINK_OPTIONS -fsanitize=address -fsanitize=undefined)
-            check_c_source_compiles("int main(void) { return 0; }" NMO_SANITIZERS_AVAILABLE)
-            unset(CMAKE_REQUIRED_FLAGS)
-            unset(CMAKE_REQUIRED_LINK_OPTIONS)
-
-            if(NMO_SANITIZERS_AVAILABLE)
-                set(NMO_SANITIZERS_ACTIVE ON)
-                add_compile_options(-fsanitize=address -fsanitize=undefined)
-                add_link_options(-fsanitize=address -fsanitize=undefined)
-            else()
-                message(WARNING "NMO_ENABLE_SANITIZERS is ON, but ASan/UBSan are not available; disabling.")
-            endif()
-        endif()
-    endif()
-endif()
-
-# The optional components are static libraries that depend on the core, so a
-# link line names libnmo.a more than once to satisfy the order. Apple's linker
-# warns about that; the warning carries no information here.
-if(APPLE)
-    include(CheckCSourceCompiles)
-    set(CMAKE_REQUIRED_LINK_OPTIONS -Wl,-no_warn_duplicate_libraries)
-    check_c_source_compiles("int main(void) { return 0; }" NMO_LINKER_HAS_NO_WARN_DUPLICATE_LIBRARIES)
-    unset(CMAKE_REQUIRED_LINK_OPTIONS)
-    if(NMO_LINKER_HAS_NO_WARN_DUPLICATE_LIBRARIES)
-        add_link_options(-Wl,-no_warn_duplicate_libraries)
-    endif()
-endif()
-
-# libFuzzer builds of the harnesses in tests/fuzz. Everything is compiled with
-# coverage instrumentation, ASan and UBSan, and undefined behavior aborts so the
-# fuzzer counts it as a crash. Needs a Clang that ships libFuzzer (Apple's does
-# not; Homebrew's llvm does).
-option(NMO_BUILD_FUZZERS "Build the libFuzzer harnesses in tests/fuzz (Clang with libFuzzer)" OFF)
-if(NMO_BUILD_FUZZERS)
-    include(CheckCSourceCompiles)
-    set(CMAKE_REQUIRED_FLAGS "-fsanitize=fuzzer")
-    set(CMAKE_REQUIRED_LINK_OPTIONS -fsanitize=fuzzer)
-    check_c_source_compiles(
-        "#include <stddef.h>
-        #include <stdint.h>
-        int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) { (void)data; (void)size; return 0; }"
-        NMO_LIBFUZZER_AVAILABLE)
-    unset(CMAKE_REQUIRED_FLAGS)
-    unset(CMAKE_REQUIRED_LINK_OPTIONS)
-    if(NOT NMO_LIBFUZZER_AVAILABLE)
-        message(FATAL_ERROR "NMO_BUILD_FUZZERS is ON, but ${CMAKE_C_COMPILER} cannot link with -fsanitize=fuzzer")
-    endif()
-    set(NMO_SANITIZERS_ACTIVE ON)
-    add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined -g)
-    add_link_options(-fsanitize=address,undefined)
-endif()
-
-# Automatically enable ccache when installed, unless the caller already set a
-# compiler launcher or opted out with -DNMO_USE_CCACHE=OFF. In sandboxes where
-# ccache's default cache directory is not writable, fall back to a shared temp
-# cache directory so builds stay cached without failing on permissions.
-if(NMO_USE_CCACHE AND NOT EMSCRIPTEN
-        AND NOT CMAKE_C_COMPILER_LAUNCHER AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
-    find_program(NMO_CCACHE_PROGRAM ccache)
-    if(NMO_CCACHE_PROGRAM)
-        set(_nmo_ccache_launcher "")
-        string(MD5 _nmo_ccache_probe_id "${CMAKE_BINARY_DIR}")
-        execute_process(
-            COMMAND "${NMO_CCACHE_PROGRAM}" --get-config cache_dir
-            OUTPUT_VARIABLE _nmo_ccache_dir
-            OUTPUT_STRIP_TRAILING_WHITESPACE
-            ERROR_QUIET
-            RESULT_VARIABLE _nmo_ccache_cfg_rc
-        )
-        if(_nmo_ccache_cfg_rc EQUAL 0 AND _nmo_ccache_dir)
-            execute_process(
-                COMMAND "${CMAKE_COMMAND}" -E make_directory "${_nmo_ccache_dir}"
-                RESULT_VARIABLE _nmo_ccache_mkdir_rc
-                ERROR_QUIET
-            )
-            if(_nmo_ccache_mkdir_rc EQUAL 0)
-                set(_nmo_ccache_probe "${_nmo_ccache_dir}/.nmo_ccache_probe_${_nmo_ccache_probe_id}")
-                execute_process(
-                    COMMAND "${CMAKE_COMMAND}" -E touch "${_nmo_ccache_probe}"
-                    RESULT_VARIABLE _nmo_ccache_touch_rc
-                    ERROR_QUIET
-                )
-                if(_nmo_ccache_touch_rc EQUAL 0)
-                    file(REMOVE "${_nmo_ccache_probe}")
-                    set(_nmo_ccache_launcher "${NMO_CCACHE_PROGRAM}")
-                endif()
-            endif()
-        endif()
-        if(NOT _nmo_ccache_launcher AND UNIX)
-            set(_nmo_ccache_fallback "/tmp/libnmo-ccache")
-            execute_process(
-                COMMAND "${CMAKE_COMMAND}" -E make_directory "${_nmo_ccache_fallback}"
-                RESULT_VARIABLE _nmo_ccache_fb_mkdir_rc
-                ERROR_QUIET
-            )
-            if(_nmo_ccache_fb_mkdir_rc EQUAL 0)
-                set(_nmo_ccache_fb_probe "${_nmo_ccache_fallback}/.nmo_ccache_probe_${_nmo_ccache_probe_id}")
-                execute_process(
-                    COMMAND "${CMAKE_COMMAND}" -E touch "${_nmo_ccache_fb_probe}"
-                    RESULT_VARIABLE _nmo_ccache_fb_touch_rc
-                    ERROR_QUIET
-                )
-                if(_nmo_ccache_fb_touch_rc EQUAL 0)
-                    file(REMOVE "${_nmo_ccache_fb_probe}")
-                    find_program(_nmo_env_program env)
-                    if(_nmo_env_program)
-                        set(_nmo_ccache_launcher "${_nmo_env_program};CCACHE_DIR=${_nmo_ccache_fallback};${NMO_CCACHE_PROGRAM}")
-                    else()
-                        set(_nmo_ccache_launcher "${CMAKE_COMMAND};-E;env;CCACHE_DIR=${_nmo_ccache_fallback};${NMO_CCACHE_PROGRAM}")
-                    endif()
-                endif()
-            endif()
-        endif()
-        if(_nmo_ccache_launcher)
-            set(CMAKE_C_COMPILER_LAUNCHER "${_nmo_ccache_launcher}")
-            set(CMAKE_CXX_COMPILER_LAUNCHER "${_nmo_ccache_launcher}")
-            message(STATUS "Using ccache compiler launcher: ${_nmo_ccache_launcher}")
-        else()
-            message(STATUS "ccache found at ${NMO_CCACHE_PROGRAM}, but cache directory is not writable; skipping")
-        endif()
-    endif()
-endif()
 
 # Find bundled third-party dependencies through one shared entrypoint.
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/deps" "${CMAKE_CURRENT_BINARY_DIR}/deps" EXCLUDE_FROM_ALL)
@@ -272,9 +83,9 @@ endif()
 
 # Platform layer: what the library takes from the operating system
 if(WIN32)
-    set(NMO_PLATFORM_SOURCES src/platform/platform_windows.c)
+    set(NMO_PLATFORM_SOURCES "${PROJECT_SOURCE_DIR}/src/platform/platform_windows.c")
 else()
-    set(NMO_PLATFORM_SOURCES src/platform/platform_posix.c)
+    set(NMO_PLATFORM_SOURCES "${PROJECT_SOURCE_DIR}/src/platform/platform_posix.c")
 endif()
 
 # Core library sources
@@ -593,15 +404,10 @@ set(NMO_SOURCES
 # Create the core library. The Lua runtime (src/lua, target nmo_lua) and the
 # project authoring layer (src/project, target nmo_project) are separate
 # components declared below; the core does not depend on either of them.
+include(cmake/NmoSharedLibrary.cmake)
 if(NMO_BUILD_SHARED)
     add_library(nmo SHARED ${NMO_SOURCES})
-    # A DLL exports what a shared object does on other systems: every
-    # function that is not static, NMO_API or not.
-    set_target_properties(nmo PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
-    if(MINGW)
-        # Explicit data exports disable MinGW's implicit function exports.
-        target_link_options(nmo PRIVATE "LINKER:--export-all-symbols")
-    endif()
+    nmo_shared_library(nmo)
     if(WIN32)
         # Data imports require dllimport even with automatic function exports.
         target_compile_definitions(nmo INTERFACE NMO_IMPORT_DATA)
@@ -639,6 +445,8 @@ else()
 endif()
 
 target_include_directories(nmo
+    PUBLIC
+        "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
     PRIVATE
         ${PROJECT_SOURCE_DIR}/deps
         ${NMO_YYJSON_DIR}/src
@@ -658,8 +466,6 @@ endif()
 
 # Set library properties
 set_target_properties(nmo PROPERTIES
-    VERSION ${PROJECT_VERSION}
-    SOVERSION 3
     PUBLIC_HEADER "include/nmo.h"
 )
 
@@ -693,9 +499,21 @@ install(DIRECTORY include/
     ${_nmo_engine_header_exclusions}
 )
 
-# Optional components built on the core library. Each one installs its own
-# library, and in a shared build compiles into the shared nmo library. The Lua
-# and project components build on the edit component.
+# The platform layer for the programs of this project. A static libnmo brings it;
+# a shared one does not export it, so they get a copy of their own.
+if(NMO_BUILD_SHARED)
+    add_library(nmo_tool_platform STATIC ${NMO_PLATFORM_SOURCES})
+    target_link_libraries(nmo_tool_platform PUBLIC nmo)
+else()
+    add_library(nmo_tool_platform INTERFACE)
+    target_link_libraries(nmo_tool_platform INTERFACE nmo)
+endif()
+target_include_directories(nmo_tool_platform INTERFACE "${PROJECT_SOURCE_DIR}/src")
+
+# Optional components built on the core library, each with its own library. In a
+# shared build edit, Lua and project compile into nmo, and the engine and the
+# block packs are libraries of their own (nmo_engine, nmo_bb). The Lua and
+# project components build on the edit component.
 set(NMO_THIRD_PARTY_DOCDIR "${CMAKE_INSTALL_DOCDIR}/third-party")
 include(cmake/NmoEmbedText.cmake)
 include(cmake/NmoUtf8CodePage.cmake)
@@ -719,6 +537,7 @@ option(NMO_VIEWER "Build the SDL3 view of the engine (nmo_view, nmo behavior run
 option(NMO_PLAYER "Build nmo's player (apps/web: the web player under Emscripten; a window or headless elsewhere)" ${_nmo_web_default})
 
 if(NMO_BUILD_ENGINE)
+    set(NMO_ENGINE_SOURCE_DIR "${PROJECT_SOURCE_DIR}" CACHE INTERNAL "The engine's source tree")
     add_subdirectory(src/engine)
     add_subdirectory(src/bb)
     if(NMO_ENABLE_CHECKPOINTS)
@@ -735,9 +554,6 @@ if(NMO_BUILD_ENGINE)
     endif()
     if(NMO_VIEWER)
         add_subdirectory(src/view)
-    endif()
-    if(NMO_PLAYER)
-        add_subdirectory(apps/web)
     endif()
 endif()
 add_subdirectory(src/edit)
@@ -812,12 +628,12 @@ set(NMO_RUNTIME_DATA_FILES
 # Keep the build-tree CLI relocatable in the same way as an installed CLI.
 # nmo resolves runtime metadata relative to its executable, so stage the data
 # directory beside the build outputs instead of relying on the caller's CWD.
-file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/data")
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/data")
 foreach(_nmo_data_file IN LISTS NMO_RUNTIME_DATA_FILES)
     get_filename_component(_nmo_data_name "${_nmo_data_file}" NAME)
     configure_file(
         "${CMAKE_CURRENT_SOURCE_DIR}/${_nmo_data_file}"
-        "${CMAKE_CURRENT_BINARY_DIR}/data/${_nmo_data_name}"
+        "${CMAKE_BINARY_DIR}/data/${_nmo_data_name}"
         COPYONLY
     )
 endforeach()
@@ -845,6 +661,12 @@ endforeach()
 if(NMO_BUILD_TOOLS)
     add_subdirectory(cli)
 endif()
+if(NMO_BUILD_ENGINE)
+    add_subdirectory(run)
+    if(NMO_PLAYER)
+        add_subdirectory(apps/web)
+    endif()
+endif()
 
 # Tests and examples define their own main and may recompile CLI sources
 # with different feature flags. Link the profiled library without applying
@@ -856,11 +678,15 @@ endif()
 # Build tests
 if(NMO_BUILD_TESTS)
     enable_testing()
-    add_subdirectory(tests)
+    if(NMO_IS_TOP_LEVEL)
+        add_subdirectory(tests)
+    else()
+        add_subdirectory(tests/support)
+    endif()
 endif()
 
 # Build examples
-if(NMO_BUILD_EXAMPLES)
+if(NMO_BUILD_EXAMPLES AND NMO_IS_TOP_LEVEL)
     add_subdirectory(examples)
 endif()
 

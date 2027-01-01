@@ -1,6 +1,6 @@
 /* Manual NeMo2 compatibility acceptance probes; known failures are not default CI.
  * See docs/behavior-render-resource-semantics.md. Build only outside the repository. */
-#include "engine_fixture.h"
+#include "bb_fixture.h"
 #include "engine/nmo_engine_render.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"

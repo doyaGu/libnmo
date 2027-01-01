@@ -259,7 +259,7 @@ class Authoring(unittest.TestCase):
                 changes = doc.compare(original)
                 self.assertFalse(changes["identical"])
                 self.assertEqual(changes["differences"][0]["id"], node)
-                if hasattr(_native.lib, "nmo_engine_create"):
+                if _native.find_function("nmo_engine_create") is not None:
                     saved = path.with_name("runtime.cmo")
                     with doc.engine(start="all") as engine:
                         self.assertEqual(0, engine.frame)

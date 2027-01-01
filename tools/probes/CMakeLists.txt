@@ -296,7 +296,8 @@ if(LIBNMO_AUDIT_BUILD_DIR)
         target_compile_features(behavior_${probe}_libnmo_probe PRIVATE c_std_17)
         target_include_directories(behavior_${probe}_libnmo_probe PRIVATE
             "${audit_repo}/include" "${audit_repo}/src" "${audit_repo}/tests"
-            "${audit_repo}/tests/unit" "${audit_repo}/deps/miniz"
+            "${audit_repo}/tests/support" "${audit_repo}/tests/engine/support"
+            "${audit_repo}/tests/bb/support" "${audit_repo}/deps/miniz"
             "${LIBNMO_AUDIT_BUILD_DIR}/deps/miniz")
         target_compile_definitions(behavior_${probe}_libnmo_probe PRIVATE
             NMO_TEST_DATA_DIR="${audit_repo}/data"

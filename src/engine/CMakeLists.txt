@@ -212,6 +212,15 @@ set(NMO_ENGINE_DEFINITIONS "")
 if(NMO_ENGINE_GUARD_DOCUMENTS)
     list(APPEND NMO_ENGINE_DEFINITIONS NMO_ENGINE_GUARD_DOCUMENTS=1)
 endif()
+option(NMO_VM_GRAPH_SSA "Enable experimental VM graph exit scalar forwarding" OFF)
+option(NMO_PARTICLE_SOA "Enable experimental tiled integration for particle cohorts" OFF)
+if(NMO_VM_GRAPH_SSA)
+    add_compile_definitions(NMO_VM_GRAPH_SSA=1)
+endif()
+if(NMO_PARTICLE_SOA)
+    add_compile_definitions(NMO_PARTICLE_SOA=1)
+endif()
+
 # src/region: the fixed-address storage the engine's world lives in and the
 # checkpoint images of it, which the IVP adapter's images reuse the patches of.
 # src/platform/checkpoint_pages.c is the platform code only the region uses.
@@ -235,26 +244,22 @@ if(NMO_ENABLE_CHECKPOINTS)
 endif()
 
 if(NMO_BUILD_SHARED)
-    # A shared build is a single library: the component compiles into nmo, and
-    # nmo_engine is an interface target so consumers link it the same way.
-    target_sources(nmo PRIVATE ${NMO_ENGINE_SOURCES})
-    add_library(nmo_engine INTERFACE)
-    target_link_libraries(nmo_engine INTERFACE nmo)
-    target_compile_definitions(nmo PRIVATE ${NMO_ENGINE_DEFINITIONS})
-    target_compile_definitions(nmo_engine INTERFACE ${NMO_ENGINE_DEFINITIONS})
-    set(NMO_ENGINE_PC_LIBS "")
+    add_library(nmo_engine SHARED ${NMO_ENGINE_SOURCES})
+    nmo_shared_library(nmo_engine)
 else()
     add_library(nmo_engine STATIC ${NMO_ENGINE_SOURCES})
-    target_include_directories(nmo_engine PRIVATE ${PROJECT_SOURCE_DIR}/deps)
-    target_link_libraries(nmo_engine PUBLIC nmo)
-    target_compile_definitions(nmo_engine PUBLIC ${NMO_ENGINE_DEFINITIONS})
-    set(NMO_ENGINE_PC_LIBS "-lnmo_engine")
 endif()
+target_include_directories(nmo_engine
+    PUBLIC "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
+    PRIVATE "${PROJECT_SOURCE_DIR}/deps" "${NMO_CORE_SOURCE_DIR}/deps")
+target_link_libraries(nmo_engine PUBLIC nmo)
+target_compile_definitions(nmo_engine PUBLIC ${NMO_ENGINE_DEFINITIONS})
+set(NMO_ENGINE_PC_LIBS "-lnmo_engine")
 if(NMO_ENABLE_CHECKPOINTS AND NMO_COMPACT_CHECKPOINTS)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/region/region_patch.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/kernel/lifecycle/checkpoint.c"
         "${PROJECT_SOURCE_DIR}/src/region/memory_region.c"
-        TARGET_DIRECTORY nmo nmo_engine APPEND PROPERTY COMPILE_DEFINITIONS NMO_COMPACT_CHECKPOINTS=1)
+        APPEND PROPERTY COMPILE_DEFINITIONS NMO_COMPACT_CHECKPOINTS=1)
 endif()
 
 # Curve and pose results are exposed directly to scripts. Keep the same
@@ -268,23 +273,22 @@ foreach(source IN LISTS NMO_ENGINE_EXACT_MATH_SOURCES)
     endif()
 endforeach()
 set_source_files_properties(${NMO_ENGINE_EXACT_MATH_SOURCES}
-    TARGET_DIRECTORY nmo nmo_engine
     PROPERTIES COMPILE_OPTIONS "$<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
-# A shared build compiles the source in the directory that defined nmo.
-# Set the source properties in both target directories, as for exact math.
 option(NMO_VM_FORCE_SWITCH "Use portable C17 bytecode dispatch" OFF)
 if(NMO_ENABLE_X87_EMULATION)
-    set_property(SOURCE kernel/graph/vm_exec.c TARGET_DIRECTORY nmo nmo_engine
+    set_property(SOURCE kernel/graph/vm_exec.c
         APPEND PROPERTY COMPILE_DEFINITIONS NMO_ENABLE_X87_EMULATION=1)
 endif()
 if(NMO_VM_FORCE_SWITCH OR MSVC OR EMSCRIPTEN)
-    set_property(SOURCE kernel/graph/vm_exec.c TARGET_DIRECTORY nmo nmo_engine
+    set_property(SOURCE kernel/graph/vm_exec.c
         APPEND PROPERTY COMPILE_DEFINITIONS NMO_VM_FORCE_SWITCH=1)
 endif()
 add_library(nmo::engine ALIAS nmo_engine)
 set_target_properties(nmo_engine PROPERTIES EXPORT_NAME engine)
 
 install(TARGETS nmo_engine EXPORT libnmoTargets
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
 

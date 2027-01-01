@@ -1,7 +1,7 @@
 /* Known-red acceptance against the pinned NeMo2 CPU BB/Grid contracts.
  * Direct registered BB function calls isolate formulas from graph scheduling.
  * No rasterizer, physics engine or audio device is tested. Build outside repo. */
-#include "engine_fixture.h"
+#include "bb_fixture.h"
 #include "../../src/engine/engine_internal.h"
 #include "object/builtin/nmo_grid_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"

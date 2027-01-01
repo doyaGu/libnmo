@@ -5,14 +5,9 @@
 # and starts it. Elsewhere it opens a window (with NMO_VIEWER) or runs
 # headless.
 
-add_executable(nmo_player player.c "${PROJECT_SOURCE_DIR}/cli/nmo_run_host.c"
-                          "${PROJECT_SOURCE_DIR}/cli/nmo_run_file_branch.c")
-target_include_directories(nmo_player PRIVATE "${PROJECT_SOURCE_DIR}/cli")
-target_link_libraries(nmo_player PRIVATE nmo_bb_virtools nmo_bb_physics nmo_bb_terratools
+add_executable(nmo_player player.c)
+target_link_libraries(nmo_player PRIVATE nmo_run_host nmo_tool_platform nmo_bb_virtools nmo_bb_physics nmo_bb_terratools
                       nmo_render_soft nmo_engine nmo)
-if(NMO_BUILD_SHARED)
-    target_sources(nmo_player PRIVATE "${PROJECT_SOURCE_DIR}/${NMO_PLATFORM_SOURCES}")
-endif()
 foreach(_nmo_player_part IN ITEMS nmo_view nmo_physics_ivp)
     if(TARGET ${_nmo_player_part})
         target_link_libraries(nmo_player PRIVATE ${_nmo_player_part})
@@ -27,7 +22,7 @@ set(NMO_PLAYER_PAGE_FILES index.html player.css player.mjs run_node.mjs dom.mjs
 if(EMSCRIPTEN)
     set_target_properties(nmo_player PROPERTIES OUTPUT_NAME nmo-player SUFFIX ".mjs")
     # libnmo's data files, at the path player.c gives the context
-    file(GLOB _nmo_player_data CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/data/virtools_*.json")
+    file(GLOB _nmo_player_data CONFIGURE_DEPENDS "${NMO_CORE_SOURCE_DIR}/data/virtools_*.json")
     set(_nmo_player_preload)
     foreach(_nmo_player_file IN LISTS _nmo_player_data)
         get_filename_component(_nmo_player_name "${_nmo_player_file}" NAME)
@@ -54,5 +49,5 @@ if(EMSCRIPTEN)
     endforeach()
 else()
     set_target_properties(nmo_player PROPERTIES OUTPUT_NAME nmo-player)
-    target_compile_definitions(nmo_player PRIVATE PLAYER_DATA_DIR="${PROJECT_SOURCE_DIR}/data")
+    target_compile_definitions(nmo_player PRIVATE PLAYER_DATA_DIR="${NMO_CORE_SOURCE_DIR}/data")
 endif()

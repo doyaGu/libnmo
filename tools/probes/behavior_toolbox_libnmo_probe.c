@@ -1,6 +1,6 @@
 /* NeMo2 Toolbox CPU acceptances.
  * Compile with absolute NMO_TEST_DATA_DIR, out of tree. */
-#include "engine_fixture.h"
+#include "bb_fixture.h"
 #include "../../src/engine/engine_internal.h"
 #include <math.h>
 #define WRITE_BACK NMO_GUID(0x78b31127,0x0a875030)

@@ -106,9 +106,8 @@ if(NMO_ENABLE_CHECKPOINTS)
     endif()
 endif()
 target_compile_options(nmo_physics_ivp PRIVATE ${_nmo_ivp_options})
-# The adapter uses Engine directly. Keep the pack on the consumer link
-# interface for callers that register the physics blocks through this target.
-target_link_libraries(nmo_physics_ivp PUBLIC nmo_engine PRIVATE ivp INTERFACE nmo_bb_physics)
+# The adapter uses the engine alone; a program that registers the physics blocks links their pack.
+target_link_libraries(nmo_physics_ivp PUBLIC nmo_engine PRIVATE ivp)
 target_compile_definitions(nmo_physics_ivp PUBLIC NMO_HAS_PHYSICS_IVP=1)
 if(NMO_IVP_HAS_OPTIONAL_COUNTER)
     target_compile_definitions(nmo_physics_ivp PRIVATE NMO_IVP_HAS_OPTIONAL_COUNTER=1)

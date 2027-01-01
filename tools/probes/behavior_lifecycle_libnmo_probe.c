@@ -3,7 +3,7 @@
 // pinned NeMo2 behavior. This is excluded from default CI until the related
 // LIFE-D fixes land. Internal hooks select the scene-launch stage; fixtures
 // otherwise build real document graphs. See the lifecycle semantics document.
-#include "engine_fixture.h"
+#include "bb_fixture.h"
 
 #include "engine/nmo_engine_render.h"
 #include "document/nmo_document_load.h"

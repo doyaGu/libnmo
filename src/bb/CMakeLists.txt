@@ -134,8 +134,6 @@ set(NMO_BB_TERRATOOLS_SOURCES
     terratools/toolbox/time.c
 )
 
-set(NMO_BB_PC_LIBS "")
-
 # These Toolbox blocks were historically available from the Virtools pack.
 # Include the same implementations in both standalone archives and once in the shared library.
 set(NMO_BB_TOOLBOX_COMPAT_SOURCES
@@ -146,31 +144,47 @@ set(NMO_BB_TOOLBOX_COMPAT_SOURCES
     terratools/toolbox/render_resources.c
 )
 list(APPEND NMO_BB_TERRATOOLS_SOURCES ${NMO_BB_TOOLBOX_COMPAT_SOURCES})
-if(NOT NMO_BUILD_SHARED)
+
+if(NMO_BUILD_SHARED)
+    # One shared library holds every pack; nmo_bb_<pack> is an interface target,
+    # so consumers link a pack the same way as in a static build.
+    add_library(nmo_bb SHARED ${NMO_BB_VIRTOOLS_SOURCES} ${NMO_BB_PHYSICS_SOURCES}
+                              ${NMO_BB_TERRATOOLS_SOURCES})
+    nmo_shared_library(nmo_bb)
+    target_link_libraries(nmo_bb PUBLIC nmo_engine)
+    target_include_directories(nmo_bb PUBLIC "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>")
+    add_library(nmo::bb ALIAS nmo_bb)
+    set_target_properties(nmo_bb PROPERTIES EXPORT_NAME bb)
+    set(NMO_BB_PC_LIBS "-lnmo_bb")
+else()
     list(APPEND NMO_BB_VIRTOOLS_SOURCES ${NMO_BB_TOOLBOX_COMPAT_SOURCES})
+    set(NMO_BB_PC_LIBS "")
 endif()
+set(_nmo_bb_targets "")
 foreach(_pack virtools physics terratools)
     string(TOUPPER "${_pack}" _PACK)
-    set(_sources ${NMO_BB_${_PACK}_SOURCES})
-    list(TRANSFORM _sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
     if(NMO_BUILD_SHARED)
-        # A shared build is a single library: the pack compiles into nmo, and
-        # nmo_bb_<pack> is an interface target so consumers link it the same way.
-        target_sources(nmo PRIVATE ${_sources})
         add_library(nmo_bb_${_pack} INTERFACE)
-        target_link_libraries(nmo_bb_${_pack} INTERFACE nmo_engine)
+        target_link_libraries(nmo_bb_${_pack} INTERFACE nmo_bb)
     else()
-        add_library(nmo_bb_${_pack} STATIC ${_sources})
+        add_library(nmo_bb_${_pack} STATIC ${NMO_BB_${_PACK}_SOURCES})
         target_link_libraries(nmo_bb_${_pack} PUBLIC nmo_engine)
+        target_include_directories(nmo_bb_${_pack} PUBLIC "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>")
         string(APPEND NMO_BB_PC_LIBS " -lnmo_bb_${_pack}")
     endif()
     add_library(nmo::bb_${_pack} ALIAS nmo_bb_${_pack})
     set_target_properties(nmo_bb_${_pack} PROPERTIES EXPORT_NAME bb_${_pack})
-    install(TARGETS nmo_bb_${_pack} EXPORT libnmoTargets
-        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    )
+    list(APPEND _nmo_bb_targets nmo_bb_${_pack})
 endforeach()
+if(NMO_BUILD_SHARED)
+    list(APPEND _nmo_bb_targets nmo_bb)
+endif()
 string(STRIP "${NMO_BB_PC_LIBS}" NMO_BB_PC_LIBS)
+install(TARGETS ${_nmo_bb_targets} EXPORT libnmoTargets
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+)
 
 # pkg-config: libnmo-bb (the three packs) requires libnmo-engine.
 configure_file("${PROJECT_SOURCE_DIR}/cmake/libnmo-bb.pc.in"

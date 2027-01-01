@@ -5,7 +5,8 @@ import math
 import os
 import threading
 
-from . import _check, _object_id, _text, lib
+from . import _check, _object_id, _text
+from ._native import find_function
 
 P, U, S, Z = C.c_void_p, C.c_uint32, C.c_char_p, C.c_size_t
 
@@ -27,10 +28,9 @@ class Comparison(C.Structure):
 
 def _bind(name, *args, result=C.c_int):
     # A shared build without the engine still supports document operations.
-    try:
-        func = getattr(lib, "nmo_" + name)
-    except AttributeError as exc:
-        raise NotImplementedError(f"This build lacks nmo_{name}") from exc
+    func = find_function("nmo_" + name)
+    if func is None:
+        raise NotImplementedError(f"This build lacks nmo_{name}")
     func.argtypes = args
     func.restype = result
     return func
@@ -176,7 +176,7 @@ class Engine(_Scope):
         try:
             for pack in ("virtools", "physics", "terratools"):
                 name = "bb_" + pack + "_register"
-                if hasattr(lib, "nmo_" + name):
+                if find_function("nmo_" + name) is not None:
                     _check(_bind(name, P)(self._live()), name)
             _check(_bind("engine_start", P, C.c_int)(self._live(), self._mode), "engine_start")
         except BaseException:

@@ -2,7 +2,8 @@
 
 The library is the shared build of libnmo (configure with -DNMO_BUILD_SHARED=ON).
 It is found, in order, at $NMO_LIBRARY, next to this package, or by the system
-loader under the name "nmo".
+loader under the name "nmo". The engine and the block packs are libraries of
+their own (nmo_engine, nmo_bb), looked for beside it.
 """
 
 import ctypes
@@ -161,11 +162,42 @@ def _load():
             function.restype = restype
             function.argtypes = argtypes
         _validate_abi_version(lib.nmo_version_int(), candidate)
-        return lib
+        return lib, candidate
     detail = "; ".join(errors) if errors else "no candidate found"
     raise ImportError(
         "libnmo shared library not found (" + detail + "). Build libnmo with "
         "-DNMO_BUILD_SHARED=ON and set NMO_LIBRARY to the library's path.")
 
 
-lib = _load()
+lib, _lib_path = _load()
+_components = None
+
+
+def _load_components():
+    """The engine and block pack libraries beside libnmo; a build may have neither."""
+    path = Path(_lib_path)
+    found = []
+    for component in ("nmo_engine", "nmo_bb"):
+        sibling = path.with_name(path.name.replace("nmo", component, 1))
+        # A name without a directory came from the system loader
+        if path.parent != Path(".") and not sibling.exists():
+            continue
+        try:
+            found.append(ctypes.CDLL(str(sibling)))
+        except OSError:
+            continue
+    return found
+
+
+def find_function(name):
+    """The C function `name` of libnmo, the engine or the block packs; None when the build lacks it."""
+    global _components
+    function = getattr(lib, name, None)
+    if function is None:
+        if _components is None:
+            _components = _load_components()
+        for component in _components:
+            function = getattr(component, name, None)
+            if function is not None:
+                break
+    return function

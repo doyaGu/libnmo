@@ -19,7 +19,7 @@ list(TRANSFORM NMO_RENDER_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 
 add_library(nmo_render STATIC ${NMO_RENDER_SOURCES})
 target_link_libraries(nmo_render PUBLIC nmo_engine)
-target_include_directories(nmo_render PRIVATE "${PROJECT_SOURCE_DIR}/deps")
+target_include_directories(nmo_render PRIVATE "${NMO_CORE_SOURCE_DIR}/deps")
 if(UNIX)
     target_link_libraries(nmo_render PUBLIC m)
 endif()

@@ -8,7 +8,7 @@
 #include "type/nmo_operations.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
-#include "unit/engine_fixture.h"
+#include "bb_fixture.h"
 #include <math.h>
 #include <stdint.h>
 static eng_param_t parameter(nmo_engine_t *e, nmo_guid_t g, const void *v, size_t n)

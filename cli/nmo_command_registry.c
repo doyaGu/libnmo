@@ -4,6 +4,7 @@
  */
 
 #include "nmo_command_registry.h"
+#include "nmo_behavior_run.h"
 #include "nmo_cli_common.h"
 #include "nmo_cmd_ctx.h"
 #include "nmo_tool_common.h"
@@ -685,9 +686,10 @@ static void behavior_trace_usage(FILE *out) {
 
 static void behavior_run_usage(FILE *out) {
     fprintf(out, "Usage: nmo behavior run [options] <file>\n\n");
-#ifndef NMO_CLI_HAS_ENGINE
-    fprintf(out, "This command requires Engine. Rebuild with -DNMO_BUILD_ENGINE=ON.\n");
-#else
+    if (!nmo_cli_has_behavior_run()) {
+        fprintf(out, "This command requires Engine. Rebuild with -DNMO_BUILD_ENGINE=ON.\n");
+        return;
+    }
     fprintf(out, "Run the behavior graphs of the file frame by frame, as the Virtools behavior\n");
     fprintf(out, "manager does, and report what executes. The file is not changed. Building\n");
     fprintf(out, "blocks the engine has no function for are listed at the end.\n\n");
@@ -716,7 +718,6 @@ static void behavior_run_usage(FILE *out) {
     fprintf(out, "  --save-no-hooks           Bypass save lifecycle hooks (snapshot mode)\n");
     fprintf(out, "  --save-skip-unmodeled     Skip unmodeled objects without source chunks\n");
     fprintf(out, "  --save-allow-opaque-shift  Allow shifted opaque raw chunks in saved file\n");
-#endif
 }
 
 static void behavior_interface_usage(FILE *out) {

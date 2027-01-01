@@ -10,12 +10,7 @@ if(NMO_BUILD_SHARED)
     set(CMAKE_LINK_DEPENDS_NO_SHARED ON)
 endif()
 
-# Test framework
-add_library(test_framework STATIC test_framework.c)
-target_include_directories(test_framework PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(test_framework PUBLIC
-    NMO_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/data"
-    NMO_TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}/scratch")
+add_subdirectory(support)
 
 option(NMO_TEST_SOURCE_CHECKS "Register checks that only inspect the source tree" ON)
 if(NMO_TEST_SOURCE_CHECKS)
@@ -114,8 +109,17 @@ if(Python3_Interpreter_FOUND)
     endif()
 endif()
 
-# Unit tests
+# Unit tests of the core, edit, Lua and project libraries
 add_subdirectory(unit)
+
+# The engine's tests, which link no block pack, and the block packs' tests
+set(_nmo_engine_test_dirs "")
+if(TARGET nmo_engine)
+    add_subdirectory(engine/unit)
+    add_subdirectory(bb/unit)
+    add_subdirectory(run)
+    set(_nmo_engine_test_dirs engine/unit bb/unit run)
+endif()
 
 # Integration tests
 add_subdirectory(integration)
@@ -134,7 +138,7 @@ add_subdirectory(stress)
 # caller's working directory (the source tree, say). Reading another
 # directory's test properties needs CMake 3.28; older ones keep the caller's.
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
-    foreach(test_dir unit integration round_trip performance stress)
+    foreach(test_dir unit ${_nmo_engine_test_dirs} integration round_trip performance stress)
         get_property(dir_tests DIRECTORY ${test_dir} PROPERTY TESTS)
         get_property(dir_binary DIRECTORY ${test_dir} PROPERTY BINARY_DIR)
         foreach(test_name IN LISTS dir_tests)

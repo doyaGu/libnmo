@@ -127,6 +127,7 @@ file(GLOB_RECURSE sdk_consumer_candidates
     "${SOURCE_DIR}/include/*.h"
     "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h" "${SOURCE_DIR}/src/*.cpp" "${SOURCE_DIR}/src/*.m"
     "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
+    "${SOURCE_DIR}/run/*.c" "${SOURCE_DIR}/run/*.h"
     "${SOURCE_DIR}/apps/*.c" "${SOURCE_DIR}/apps/*.h")
 set(sdk_boundary_violations "")
 foreach(candidate IN LISTS sdk_consumer_candidates)
@@ -231,10 +232,10 @@ endif()
 set(engine_component region engine bb physics_ivp sim_pool render view ck2_bridge flow)
 # Platform code that compiles into nmo_engine
 set(engine_platform_files src/platform/checkpoint_pages.c src/platform/checkpoint_pages.h)
-# The parts of the CLI that build only with the engine, which nmo's player
-# (apps/web) shares. As the rest of the CLI, they reach the operating system
-# through src/platform/platform.h.
-set(engine_host_regex "^(apps/|cli/nmo_run_|cli/commands/nmo_(run_|cmd_behavior_run))")
+# The programs that run documents in the engine: run/ (`nmo behavior run`) and
+# nmo's player (apps/web). As the CLI, they reach the operating system through
+# src/platform/platform.h.
+set(engine_host_regex "^(apps/|run/)")
 
 string(REPLACE ";" "|" engine_component_regex "${engine_component}")
 set(engine_header_regex "^include/((region|engine|bb|render)/|nmo_engine[.]h$)")
@@ -249,7 +250,7 @@ foreach(source_subdir IN LISTS source_dirs)
 endforeach()
 
 set(component_sources "")
-foreach(tree IN ITEMS src include cli apps)
+foreach(tree IN ITEMS src include cli run apps)
     foreach(extension IN ITEMS c h cpp m)
         list(APPEND component_globs "${SOURCE_DIR}/${tree}/*.${extension}")
     endforeach()
@@ -478,6 +479,7 @@ endif()
 # The CLI and optional IVP adapter consume the engine and block packs through
 # their supported interfaces. Check relative paths of any depth.
 file(GLOB_RECURSE consumers "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
+    "${SOURCE_DIR}/run/*.c" "${SOURCE_DIR}/run/*.h"
                             "${SOURCE_DIR}/src/physics_ivp/*.c" "${SOURCE_DIR}/src/physics_ivp/*.h")
 foreach(consumer IN LISTS consumers)
     file(STRINGS "${consumer}" private_includes
@@ -528,6 +530,7 @@ endif()
 set(os_violations "")
 file(GLOB_RECURSE os_files "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h"
                            "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
+    "${SOURCE_DIR}/run/*.c" "${SOURCE_DIR}/run/*.h"
                            "${SOURCE_DIR}/tools/*.c" "${SOURCE_DIR}/tools/*.h")
 foreach(os_file IN LISTS os_files)
     file(RELATIVE_PATH relative_path "${SOURCE_DIR}" "${os_file}")

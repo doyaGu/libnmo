@@ -4,7 +4,7 @@
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "type/nmo_operations.h"
-#include "unit/engine_fixture.h"
+#include "bb_fixture.h"
 #include <math.h>
 static nmo_guid_t guid(const uint32_t g[2]) { return NMO_GUID(g[0], g[1]); }
 static void dump(const char *name, int status, const void *data, unsigned size)

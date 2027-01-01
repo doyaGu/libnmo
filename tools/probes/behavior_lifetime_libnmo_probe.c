@@ -1,7 +1,7 @@
 /* NeMo2 compatibility acceptance probes. Intentionally fail on the audited baseline.
  * Kept outside default CI until the corresponding OBJ-D defects are fixed.
  * See docs/behavior-lifetime-semantics.md for expected states and provenance. */
-#include "engine_fixture.h"
+#include "bb_fixture.h"
 #include "engine/nmo_engine_block.h"
 #include "format/nmo_interface_chunk.h"
 #include "object/builtin/nmo_parameterout_schemas.h"
