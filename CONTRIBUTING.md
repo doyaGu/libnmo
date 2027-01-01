@@ -108,34 +108,13 @@ void *nmo_arena_alloc(nmo_arena_t *arena, size_t size, size_t align) {
 }
 ```
 
-### Ballance checkpoint harness
-
-`apps/ballance` holds the Python harness for the engine's checkpoint and
-simulation-pool checks; the Ballance map toolchain and editor are maintained
-in the separate [BallanceToolkit](https://github.com/doyaGu/BallanceToolkit) repository. The harness has a `ruff.toml` and
-a pinned `requirements-dev.txt`. Use four-space indentation, a 100-character
-line limit and single-quoted strings. CLI and test entry points may adjust
-`sys.path` before importing the package.
-
-```sh
-python3 -m pip install -r apps/ballance/requirements-dev.txt
-make -C apps/ballance check-style
-make -C apps/ballance test
-```
-
-`test_architecture_boundaries.py` keeps the package to the checkpoint slice,
-layered core < game < runtime < autoplay < verify. Native cases need
-`NMO_TEST_CLI` (a checkpoint-enabled build for the pool tests) and
-`BALLANCE_GAME_DIR`; without them they skip. The validation scripts and their
-budgets are listed under [checkpoint validation](AGENTS.md#checkpoint-validation).
-
 ### Architecture Rules
 
 The layer stack, lowest to highest:
 
 ```
 platform -> core -> io -> format -> type -> extension -> object -> export -> document -> chunk
-         -> behavior -> region -> engine -> bb -> physics_ivp -> render -> view -> edit -> lua -> project
+         -> behavior -> edit -> lua -> project
 ```
 
 A source file may include headers from its own layer and from layers below it, never from a
@@ -147,10 +126,12 @@ interface the higher one fills in (as `nmo_chunk_file_context_t.ref_tokens` and
 `nmo_document_t`'s `behavior_index_destroy` hook do). The audit also fails when an allowlist entry is no
 longer needed.
 
-The engine component is optional (`NMO_BUILD_ENGINE`), so no code outside it may include its headers,
-call its functions or test its build macros, and it uses only what libnmo declares in `include/`.
-When the engine needs something private, publish it in a public header or move it into the engine.
-A new directory in `src/` goes in `layers` or `engine_component` in `tests/layering_audit.cmake`.
+The behavior engine and the block packs are projects built on libnmo
+([libnmo-engine](https://github.com/doyaGu/libnmo-engine),
+[libnmo-bb](https://github.com/doyaGu/libnmo-bb)), so nothing here may include their headers, call
+their functions or test their build macros, and they use only what libnmo declares in `include/`.
+When they need something private, publish it in a public header here or move it into the engine.
+A new directory in `src/` goes in `layers` in `tests/layering_audit.cmake`.
 
 1. No circular dependencies: always depend downward in the layer hierarchy
 2. Both `serialize` AND `deserialize` vtable methods are required for every new object type
@@ -163,11 +144,9 @@ A new directory in `src/` goes in `layers` or `engine_component` in `tests/layer
     or `tools/`, includes a system header (`<windows.h>`, `<unistd.h>`, `<sys/...>`), defines a
     feature macro (`_POSIX_C_SOURCE`) or branches on `_WIN32`, `__APPLE__` or `__linux__`; add
     what is missing to `platform.h` and implement it in `platform_posix.c` and
-    `platform_windows.c` (`checkpoint_pages.h` and `.c` hold the part only the engine's checkpoints
-    use). Paths are UTF-8: the library opens, removes and renames files only with
+    `platform_windows.c`. Paths are UTF-8: the library opens, removes and renames files only with
     `nmo_platform_fopen()`, `nmo_platform_remove()` and `nmo_platform_replace()`, and gives yyjson
-    and Lua open files or bytes, not paths. Graphics API headers belong in `src/render/<backend>/`,
-    and SDL only in `src/render/gpu/` and `src/view/`. `test_layering_audit` checks all of this.
+    and Lua open files or bytes, not paths. `test_layering_audit` checks all of this.
 
 ### Directory Reference
 
@@ -187,23 +166,34 @@ with a lower rank.
 | 9    | `src/document/`  | Document    |
 | 10   | `src/chunk/`     | Chunk       |
 | 11   | `src/behavior/`  | Behavior    |
-| 12   | `src/region/`    | Region      |
-| 13   | `src/engine/`    | Engine      |
-| 14   | `src/bb/`        | Block packs |
-| 15   | `src/physics_ivp/` | IVP adapter |
-| 16   | `src/render/`    | Render      |
-| 17   | `src/view/`      | View        |
-| 18   | `src/edit/`      | Edit        |
-| 19   | `src/lua/`       | Lua         |
-| 20   | `src/project/`   | Project     |
+| 12   | `src/edit/`      | Edit        |
+| 13   | `src/lua/`       | Lua         |
+| 14   | `src/project/`   | Project     |
 
 The Edit, Lua and Project layers build into their own libraries (`nmo_edit`, `nmo_lua`,
-`nmo_project`) on top of the core library `nmo`, and Lua and Project build on Edit. The Engine
-and block pack layers are libraries too (`nmo_engine`, `nmo_bb_*`), and so are the Render and
-View layers (`nmo_render`, its backends, `nmo_view`), which are built for the CLI and not
-installed. The core must
+`nmo_project`) on top of the core library `nmo`, and Lua and Project build on Edit. The core must
 not depend on them: no core source or public header includes an `edit/`, `lua/` or `project/`
 header (the audit checks both), and core tests link only `nmo`.
+
+### Changes That Reach the Engine or the Block Packs
+
+libnmo-engine reads libnmo's object states directly, and libnmo-bb's programs use libnmo's CLI
+library, `src/platform/platform.h` and test framework. After changing a public header, one of those
+or the CMake package, build and test both against your checkout. With the three repositories side by
+side they use it without further options:
+
+```sh
+cmake -S ../libnmo-engine -B ../libnmo-engine-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S ../libnmo-bb -B ../libnmo-bb-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+```
+
+Commit here first. Then libnmo-engine names the new commit in `LIBNMO_REVISION`, and libnmo-bb the
+engine's in `LIBNMO_ENGINE_REVISION`, each together with the change that needs it. Their CI checks
+out exactly those revisions.
+
+`nmo behavior run` is implemented in libnmo-bb (`run/`), but its options are listed in libnmo's
+command table (`cli/nmo_command_registry.c`), from which the help and the shell completions are made.
+A new option is added here first.
 
 ### Chunk API Notes
 
@@ -304,7 +294,8 @@ significant internal change.
 test suite, installs into `dist/`, checks the CLI, its completions and data
 lookup, builds `tests/package_consumer` against the package, and writes the
 archive. Pass `--sample <file>` to also check that every plugin dependency of
-a Virtools file resolves from the packaged data.
+a Virtools file resolves from the packaged data. libnmo-bb makes its packages with
+the same script (`--source-dir`, `--name`).
 
 ## Commit Messages
 

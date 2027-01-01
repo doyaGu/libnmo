@@ -7,6 +7,11 @@ operations. It loads files of versions 2 to 9 as the Virtools 2.x engine (CK2) l
 them. Every Virtools sample it is tested on is of version 8; versions 2 to 7 and 9 are
 checked against CK2's code and against files the tests build.
 
+Running a document is the work of two projects built on libnmo:
+[libnmo-engine](https://github.com/doyaGu/libnmo-engine), the behavior engine, and
+[libnmo-bb](https://github.com/doyaGu/libnmo-bb), the Virtools building blocks. See
+[Related Projects](#related-projects).
+
 ---
 
 ## Table of Contents
@@ -18,6 +23,8 @@ checked against CK2's code and against files the tests build.
   - [Python](#python-quick-start)
 - [Architecture](#architecture)
   - [Layer Stack](#layer-stack)
+  - [Libraries](#libraries)
+  - [Related Projects](#related-projects)
   - [Key Design Decisions](#key-design-decisions)
 - [Building](#building)
   - [Prerequisites](#prerequisites)
@@ -109,16 +116,6 @@ Library `nmo_lua` (`nmo_lua.h`).
   operating system: aligned memory, clocks, UTF-8 paths, file mapping, atomic file replacement,
   directories, terminals and shared libraries, implemented once for POSIX and once for Windows
 
-### Rendering
-
-- `nmo_render` draws the frames of the behavior engine (`nmo_engine_render_frame()`) as CK2's
-  Direct3D 7 rasterizer does, through a backend interface with four backends: a software
-  rasterizer (built by default, no GPU or window needed), OpenGL 2.1, OpenGL 3.3 / GLES 3.0 /
-  WebGL 2, and SDL_GPU (Metal, Vulkan or Direct3D 12)
-- `nmo_view` shows the frames in an SDL3 window with OpenGL (`gl` / `gl3`) or SDL_GPU (`gpu`)
-  and plays the engine's sounds (`nmo behavior run --window`); `--headless` draws shot frames in
-  memory instead
-
 ### CLI and Tooling
 
 - `nmo` command-line tool with a group/action interface and 24 groups: file,
@@ -137,14 +134,12 @@ Library `nmo_lua` (`nmo_lua.h`).
 ### Cross-Platform
 
 - Windows (MSVC and MinGW), Linux and macOS. The operating system is reached only through
-  `src/platform/`; a port to another system implements `src/platform/platform.h` and, for the
-  engine's checkpoints (`NMO_ENABLE_CHECKPOINTS`), `src/platform/checkpoint_pages.h`
+  `src/platform/`; a port to another system implements `src/platform/platform.h`
 - Paths are UTF-8 everywhere. On Windows the library opens every file through the
   wide-character API, and `nmo.exe` runs with the UTF-8 code page (Windows 10 1903 and later), so
   its command line and the `io.open` of Lua scripts take UTF-8 too
-- CI builds and tests every release platform, runs ASan/UBSan, MemorySanitizer and
-  pattern-initialized builds, and builds the OpenGL and SDL_GPU backends and the viewer on all
-  four platforms
+- CI builds and tests every release platform, and runs ASan/UBSan, MemorySanitizer and
+  pattern-initialized builds
 
 ---
 
@@ -195,6 +190,10 @@ nmo validate references composition.nmo
 nmo debug load-phases composition.nmo
 nmo repl start composition.nmo
 ```
+
+`nmo behavior run` runs a document's graphs frame by frame. It needs the engine and the block
+packs, so it works in the `nmo` that [libnmo-bb](https://github.com/doyaGu/libnmo-bb) builds, which
+has every command above too; libnmo's own `nmo` reports that the command requires the engine.
 
 Inside the REPL, CLI-shaped grouped commands read the loaded in-memory session
 instead of reopening the original file. Save explicitly with `save <path>`:
@@ -308,7 +307,7 @@ and from layers below it. From lowest to highest:
 
 ```
 platform -> core -> io -> format -> type -> extension -> object -> export -> document -> chunk
-         -> behavior -> region -> engine -> bb -> physics_ivp -> render -> view -> edit -> lua -> project
+         -> behavior -> edit -> lua -> project
 ```
 
 `tests/layering_audit.cmake` (run as `test_layering_audit`) enforces this order, for direct
@@ -316,37 +315,16 @@ includes and for relative includes of another layer's private headers
 (`"../document/document_internal.h"`). No source file includes a header of a higher layer:
 `tests/layering_allowlist.txt`, where such an include would be listed as debt, is empty. A new
 upward include fails the test, and so does an allowlist entry that is no longer needed.
-The same test keeps the block packs apart: the engine's headers include no `bb/` header, a
-pack (`src/bb/<pack>/`) includes neither another pack's files nor its public header, neither
-`src/engine/` nor `src/bb/` may include another layer's private `src/` headers, and
-`include/engine/sdk/` is restricted to `src/engine/`, `src/bb/`, and `src/ck2_bridge/`.
-The engine component (the directories in `engine_component`, `src/platform/checkpoint_pages.*`,
-the player and the files of `nmo behavior run`) is optional and uses libnmo as any other
-program does. The same test checks its includes, and `tests/layering_calls_audit.py` the
-functions called in `src/`:
-- nothing outside the component includes its headers, calls its functions or, in `src/` and
-  `include/`, names its build macros;
-- the component uses only what `include/` declares; the player and the CLI's run files may also
-  use `src/platform/platform.h`;
-- every directory in `src/` is in `layers` or `engine_component`.
-
-Inside the engine, `tests/layering_audit.cmake` also confines `block_util.h` to
-`src/engine/kernel/graph/` and forbids raw C heap calls (`malloc`/`calloc`/`realloc`/`free`)
-as well as duplicate `ENG_VEC`/`NMO_VEC` container macros.
+Nothing in `src/`, `include/` or `cli/` includes a header of the engine or of a block pack, and the
+core's public headers include none of `edit/`, `lua/` or `project/`.
 `tests/layering_calls_audit.py` (`test_layering_calls_audit`) checks the same order on the
 functions a file calls, which an include check cannot see when a header pulls in another layer.
-Inside the engine it checks the order of its modules (`engine_modules` in the CMake audit: a
-module calls no module after it) and that each engine-wide header declares one part's functions:
-`src/engine/<group>/<module>/<module>.h` and `<module>_<x>.h` only those of `src/engine/<group>/<module>/`,
-the others only the kernel's (`src/engine/kernel/`).
-It also keeps the system and the graphics APIs at the edges:
+The include audit also keeps the operating system at the edge:
 - no source outside `src/platform/`, in `src/`, `cli/`, or `tools/`, includes an operating system's
   headers, asks for its extensions (`_POSIX_C_SOURCE` and the like) or branches on which system
   it is built for;
 - nothing in `src/` opens, removes or renames a file by path but through the platform layer
-  (`nmo_platform_fopen()` and the like), since the C library takes the ANSI code page on Windows;
-- graphics API headers appear only in `src/render/<backend>/`, and SDL only in
-  `src/render/gpu/` and `src/view/`.
+  (`nmo_platform_fopen()` and the like), since the C library takes the ANSI code page on Windows.
 
 | Layer     | Source           | Headers               | Responsibility                                                                   |
 |-----------|------------------|-----------------------|----------------------------------------------------------------------------------|
@@ -361,30 +339,19 @@ It also keeps the system and the graphics APIs at the edges:
 | Document  | `src/document/`  | `include/document/`   | The document, the one handle on a loaded file: its state (formerly internal session/runtime layers), load and save pipelines, deserializer, serializer, ID sanitizer, reference resolver, runtime kernel, delete, edit transactions, clones, object queries, hierarchy, imports and reference graphs, summaries, stats, comparison, object diff |
 | Chunk     | `src/chunk/`     | `include/chunk/`      | Chunk index and chunk inspection utilities                                       |
 | Behavior  | `src/behavior/`  | `include/behavior/`   | Behavior graph traversal, behavior acceleration and interface views, parameter chains, script walker, script edit graph |
-| Region    | `src/region/`    | `include/region/`     | Fixed-address storage the engine's world lives in and its checkpoint images: patches, word encoding (`NMO_ENABLE_CHECKPOINTS`, compiled into `nmo_engine`) |
-| Engine    | `src/engine/`    | `include/engine/`     | Behavior engine: the CK2 runtime the graphs run in (behavior, message, render context, scenes, attributes, arrays), the `nmo_world` runtime store, and the `include/engine/sdk/` hooks block packs register through; it registers no blocks (library `nmo_engine`) |
-| Block packs | `src/bb/`      | `include/bb/`         | Building block ports, a pack per set of DLLs with the managers they keep: `virtools` (the stock DLLs, font manager), `physics` (physics_RT, the physics manager and the provider API), `terratools` (the TT_* DLLs); each reaches the engine only through the public `include/engine/` and `include/engine/sdk/` headers (libraries `nmo_bb_virtools`, `nmo_bb_physics`, `nmo_bb_terratools`) |
-| IVP adapter | `src/physics_ivp/` | `include/engine/nmo_physics_ivp.h` | Implements the physics provider and manages IVP checkpoint images and per-world decode buffers. |
-| Render    | `src/render/`    | `include/render/`     | The engine's frames drawn as Direct3D 7 draws them: the front end, the backend interface (`src/render/render_backend.h`) and the software, OpenGL 2.1, OpenGL 3.3 / GLES 3.0 / WebGL 2, and SDL_GPU backends (libraries `nmo_render`, `nmo_render_soft`, `nmo_render_gl`, `nmo_render_gl3`, `nmo_render_gpu`) |
-| View      | `src/view/`      | `include/engine/nmo_view.h` | An SDL3 window showing the frames with OpenGL or SDL_GPU, its input and the engine's sounds (library `nmo_view`, `NMO_VIEWER`) |
 | Edit      | `src/edit/`      | `include/edit/`       | Edit plans and their JSON form, script edits, behavior rewrites (replace, fold), semantic validator, probe analyzer, behavior execute (library `nmo_edit`) |
 | Lua       | `src/lua/`       | `include/lua/`        | Lua 5.5 runtime, module system, bindings for all layers, fold-map parser (library `nmo_lua`) |
 | Project   | `src/project/`   | `include/project/`    | Project plan, asset/scene/script authoring, executor, manifest, validator (library `nmo_project`) |
 
 ### Libraries
 
-The Engine, Block pack, Edit, Lua and Project layers are separate libraries built on top of the
-core; the core library does not depend on any of them and contains no engine, edit or Lua code.
-The block packs build on the Engine library, which knows none of them: a host creates an engine
-and registers the packs it wants (`nmo_bb_virtools_register()`, `nmo_bb_physics_register()`,
-`nmo_bb_terratools_register()`), as a player loads building block DLLs. Lua and Project build on
-the Edit library.
+The Edit, Lua and Project layers are separate libraries built on top of the core; the core library
+does not depend on any of them and contains no edit or Lua code. Lua and Project build on the Edit
+library.
 
 | Library       | CMake target   | pkg-config       | Umbrella header | Contents                                  |
 |---------------|----------------|------------------|-----------------|-------------------------------------------|
 | `libnmo`      | `nmo::nmo`     | `libnmo`         | `nmo.h`         | Reading, writing, inspecting, and document edits: everything below the Edit layer |
-| `libnmo_engine` | `nmo::engine` | `libnmo-engine` | `nmo_engine.h`  | Behavior engine, `nmo_world` (`engine/nmo_world.h`), host/checkpoint/diagnostics APIs (`engine/nmo_engine_host.h`, `engine/nmo_engine_checkpoint.h`, `engine/nmo_engine_diagnostics.h`), pack/manager SDK (`engine/sdk/nmo_engine_block.h`, `engine/sdk/nmo_engine_manager_sdk.h`), render frames (`engine/nmo_engine_render.h`), and the checkpoint region (`region/nmo_memory_region.h`, with `NMO_ENABLE_CHECKPOINTS`) |
-| `libnmo_bb_virtools`, `libnmo_bb_physics`, `libnmo_bb_terratools` | `nmo::bb_virtools`, `nmo::bb_physics`, `nmo::bb_terratools` | `libnmo-bb` | `bb/nmo_bb_<pack>.h` | The block packs, each with its register function |
 | `libnmo_edit` | `nmo::edit`    | `libnmo-edit`    | `nmo_edit.h`    | Edit plans, script edits, behavior rewrites, semantic validator, probe analyzer, behavior execute |
 | `libnmo_lua`  | `nmo::lua`     | `libnmo-lua`     | `nmo_lua.h`     | Lua runtime, bindings, `nmo_behavior_execution_lua_runtime()` |
 | `libnmo_project` | `nmo::project` | `libnmo-project` | `nmo_project.h` | Project plans, authoring, executor, manifest reader |
@@ -392,56 +359,31 @@ the Edit library.
 `nmo.h` does not include the Edit, Lua or Project headers; include `nmo_edit.h`, `nmo_lua.h` or
 `nmo_project.h` (or the individual `edit/*.h`, `lua/*.h`, `project/*.h` headers) and link the
 matching library. Static builds produce one archive per library; with `NMO_BUILD_SHARED=ON`
-all of them are compiled into the single shared `nmo` library and `nmo::engine`, the
-`nmo::bb_*` packs, `nmo::edit`, `nmo::lua` and `nmo::project` are interface targets on it.
+all of them are compiled into the single shared `nmo` library, and `nmo::edit`, `nmo::lua` and
+`nmo::project` are interface targets on it.
 
-Optional hosts build on the engine and the packs: `nmo_physics_ivp` (with
-`NMO_IVP_SOURCE_DIR` set to a libivp source tree) simulates the physics pack's objects, the
-renderer draws the engine's frames, and `nmo_view` (with `NMO_VIEWER=ON`) shows them in an SDL3
-window (`nmo behavior run --window`). The renderer's libraries are built in the tree for the CLI
-and the viewer and are not installed:
+### Related Projects
 
-| Library          | Option           | Needs        | What it is                                                       |
-|------------------|------------------|--------------|------------------------------------------------------------------|
-| `nmo_render`     | `NMO_RENDER`     | -            | The front end: the engine's frames turned into a backend's draws |
-| `nmo_render_soft`| `NMO_RENDER`     | -            | A software rasterizer drawing into memory (`nmo_render_soft_pixels()`) |
-| `nmo_render_gl`  | `NMO_RENDER_GL`  | OpenGL       | The OpenGL 2.1 backend, in the context current in the host; the functions past 1.1 come from the host's loader (`nmo_render_create_gl(engine, loader, &render)`, where SDL's is `SDL_GL_GetProcAddress`) |
-| `nmo_render_gl3` | `NMO_RENDER_GL3` | SDL3         | The OpenGL 3.3 core / OpenGL ES 3.0 / WebGL 2 backend (`nmo_render_create_gl3()`) |
-| `nmo_render_gpu` | `NMO_RENDER_GPU` | SDL3         | The SDL_GPU backend: a device on Metal, Vulkan or Direct3D 12, in a window or offscreen |
-| `nmo_view`       | `NMO_VIEWER`     | SDL3, OpenGL | The SDL3 window, drawing with OpenGL (`gl` / `gl3`) or SDL_GPU (`gpu`) |
+The engine and the block packs build on libnmo, and BallanceToolkit uses the result:
 
-The native checkpoint prototype changed before release. Rebuild clients of its region API.
-The region is part of the engine library: include `nmo_engine.h` (or `region/nmo_memory_region.h`)
-and link `nmo::engine`; `nmo.h` no longer declares it.
-Use `nmo_memory_region_get_allocator()` for a borrowed allocator, `nmo_region_image_create()`
-for an owned capture and `nmo_memory_region_prepare()` for validation and scratch preparation.
-Region prepare and restore return `nmo_status_t`. Test success with `status == NMO_OK`.
-[Region API and ownership](include/region/nmo_memory_region.h)
+| Repository | Holds | Builds on |
+|------------|-------|-----------|
+| libnmo (this one) | Files, documents, edits, Lua, projects, the CLI's commands | - |
+| [libnmo-engine](https://github.com/doyaGu/libnmo-engine) | The behavior engine and its world, checkpoints, renderers, viewer, IVP physics, simulation pool | libnmo |
+| [libnmo-bb](https://github.com/doyaGu/libnmo-bb) | The building block packs, `nmo behavior run`, the player, the Ballance checkpoint harness | libnmo-engine |
+| [BallanceToolkit](https://github.com/doyaGu/BallanceToolkit) | Tools for building, checking, playing and solving Ballance levels | The `nmo` CLI, the shared library and `data/` |
 
-The IVP provider uses libivp's build options directly. A fresh build with a
-current libivp defaults to reference-compatible internal state:
+The engine reads libnmo's object states directly, so each revision of it names the revision of
+libnmo it builds with (`LIBNMO_REVISION`), as libnmo-bb names the engine's
+(`LIBNMO_ENGINE_REVISION`). Check the three out side by side and each finds the one it needs.
 
-```bash
-cmake -S . -B ../libnmo-build/checkpoints -DNMO_ENABLE_CHECKPOINTS=ON -DNMO_IVP_SOURCE_DIR=/path/to/libivp
-cmake --build ../libnmo-build/checkpoints
+Installed in one prefix, they are found through libnmo's package, which loads `libnmo-engine` and
+`libnmo-bb` when one of their components is asked for:
+
+```cmake
+find_package(libnmo 0.3 CONFIG REQUIRED COMPONENTS edit engine bb_virtools)
+target_link_libraries(app PRIVATE nmo::engine nmo::bb_virtools)
 ```
-
-To make physics independent of incidental container and allocator history,
-configure with `-DIVP_STABLE_INTERNAL_STATE=ON`. This changes some trajectories
-from the reference. `IVP_EDIT_LOCALITY=ON` also requires that option.
-
-CMake preserves options in existing build directories. When libivp migrates a
-cache containing the old `IVP_REFERENCE_INTERNAL_STATE` option, it preserves
-the old behavior by setting the inverse value of `IVP_STABLE_INTERNAL_STATE`.
-To switch an existing build to the new reference-compatible default, reconfigure
-it with `-DIVP_STABLE_INTERNAL_STATE=OFF`. The configuration output reports
-the selected stable-internal-state value.
-
-The tools for building, checking, playing and solving Ballance levels, and
-the browser level editor, live in a separate repository, [BallanceToolkit](https://github.com/doyaGu/BallanceToolkit),
-which reaches libnmo through the `nmo` CLI, the shared library and `data/`.
-`apps/ballance/` keeps only the checkpoint and simulation-pool harness that
-libnmo's engine checks run (see [Runtime checkpoints](AGENTS.md#runtime-checkpoints-and-simulation-pool)).
 
 ### Key Design Decisions
 
@@ -462,11 +404,10 @@ libnmo's engine checks run (see [Runtime checkpoints](AGENTS.md#runtime-checkpoi
   file. It is reference-counted (`nmo_document_retain()`/`nmo_document_release()`)
   in its own allocator, and it changes in one way: journaled edit transactions
   (`document/nmo_document_edit.h`), which commit together or roll back,
-  including the file info and included files. The engine only reads the
-  documents it runs: it borrows the host's document as it is and keeps what a
-  run changes, and the objects it makes or copies, in its world
-  (`engine/nmo_world.h`). The former session and runtime layers are folded into the
-  document and have no separate public headers.
+  including the file info and included files. An engine only reads the
+  documents it runs and keeps what a run changes in its own world. The former
+  session and runtime layers are folded into the document and have no separate
+  public headers.
 - **Downward dependencies**: lower layers do not include headers from higher
   layers. `test_layering_audit` blocks new violations; the allowlist for
   existing ones (`tests/layering_allowlist.txt`) is empty.
@@ -487,8 +428,6 @@ libnmo's engine checks run (see [Runtime checkpoints](AGENTS.md#runtime-checkpoi
 | isocline              | -               | Optional REPL line editing (`NMO_USE_ISOCLINE`, default ON). Uses `deps/isocline/` if present, otherwise a pinned upstream archive is fetched at configure time |
 | stb                   | -               | Bundled; image decode                      |
 | Threads               | POSIX or Win32  | For atomic reference counting              |
-| SDL3                  | -               | Optional: the SDL_GPU backend and the viewer (`NMO_RENDER_GPU`, `NMO_VIEWER`); tested with 3.4.18 |
-| OpenGL                | 2.1             | Optional: the OpenGL backend and the viewer (`NMO_RENDER_GL`, `NMO_VIEWER`) |
 
 Lua is downloaded and SHA-256 verified by CMake `FetchContent` during the
 first configure. For offline builds, unpack the official tarball and either
@@ -516,7 +455,9 @@ Each GitHub release has prebuilt packages for Linux (x64), macOS (universal),
 Windows MSVC and Windows MinGW. A package holds the `nmo` CLI, the static
 library with its headers, CMake and pkg-config files, runtime data, and shell
 completions. It has no shared library, which the Python binding needs (see
-[Python Quick Start](#python-quick-start)). To build one locally:
+[Python Quick Start](#python-quick-start)), and its `nmo` cannot run documents;
+libnmo-bb's packages add the engine, the packs and an `nmo` that can. To build
+one locally:
 
 ```sh
 python tools/scripts/package_release.py --platform linux-x64
@@ -544,8 +485,6 @@ every Windows, whatever the program's code page.
 | `NMO_BUILD_TESTS`             | ON      | Build the test suite (enables ctest)         |
 | `NMO_BUILD_TOOLS`             | ON      | Build the `nmo` CLI tool                     |
 | `NMO_BUILD_EXAMPLES`          | OFF     | Build example programs                       |
-| `NMO_BUILD_ENGINE`            | ON      | Build the Behavior engine and dependent modules |
-| `NMO_ENGINE_GUARD_DOCUMENTS`  | OFF     | Abort in `nmo_engine_destroy` if a borrowed document changed (test builds) |
 | `NMO_BUILD_SHARED`            | OFF     | Build as shared library (SOVERSION 3)        |
 | `NMO_USE_CCACHE`              | ON      | Use `ccache` as compiler launcher when available |
 | `NMO_USE_ISOCLINE`            | ON      | Line editing in the REPL (see isocline above)|
@@ -554,14 +493,6 @@ every Windows, whatever the program's code page.
 | `NMO_ENABLE_X87_EMULATION`    | OFF     | Match historical CK2 parameter floating-point results |
 | `NMO_ENABLE_SANITIZERS`       | auto    | ASan/UBSan in Debug (non-Windows by default) |
 | `NMO_BUILD_FUZZERS`           | OFF     | Build the libFuzzer harnesses in `tests/fuzz` |
-| `NMO_RENDER`                  | ON      | The renderer and its software backend        |
-| `NMO_RENDER_GL`               | OFF     | The OpenGL backend (needs OpenGL)            |
-| `NMO_RENDER_GL3`              | OFF     | The GL3 backend (OpenGL 3.3 / ES 3.0 / WebGL 2) |
-| `NMO_RENDER_GPU`              | OFF     | The SDL_GPU backend (needs SDL3)             |
-| `NMO_VIEWER`                  | OFF     | The SDL3 viewer; implies GL3 (and GL/GPU on native) |
-| `NMO_PLAYER`                  | OFF     | Build the player (ON by default under Emscripten) |
-| `NMO_ENABLE_CHECKPOINTS`      | OFF     | Enable native runtime regions and same-world checkpoints. The IVP adapter requires libivp with checked region image APIs. |
-| `NMO_IVP_SOURCE_DIR`          | (empty) | A libivp source tree: builds the physics provider `nmo_physics_ivp` |
 
 ### API Reference
 
@@ -641,9 +572,9 @@ cc app.c $(pkg-config --cflags libnmo-lua libnmo-project) $(pkg-config --static 
 ## Testing
 
 Tests are organized under `tests/` into `unit`, `integration`, `round_trip`,
-`performance`, `fuzz`, `stress`, and `package_consumer` subdirectories, plus
-three CMake source audits (`source_encoding_audit`, `schema_io_result_audit`,
-`layering_audit`). Run the full suite with `ctest` (see
+`performance`, `fuzz`, `stress`, and `package_consumer` subdirectories, with
+the framework's library in `support`, plus three CMake source audits
+(`source_encoding_audit`, `schema_io_result_audit`, `layering_audit`). Run the full suite with `ctest` (see
 [Running Tests](#running-tests) above).
 
 Many tests read real Virtools files from `data/`. That corpus is not in the
@@ -681,25 +612,25 @@ skipped (exit code 77) when a required file is missing.
 The GitHub Actions CI (`.github/workflows/ci.yml`) runs on every push to `main`,
 on every pull request, and on `v*` tags:
 
-- **`checkpoints`**: native runtime regions, `libivp` checked image contracts, and
-  simulation pool tests on Linux, macOS, and Windows
 - **`sanitizers`**: Ubuntu, clang, Debug build with ASan/UBSan, then `ctest`
   without the `performance` label (those tests assert on wall-clock ratios and
   are not meaningful on shared runners)
 - **`auto-var-init`** and **`memory-sanitizer`**: the same tests built with every automatic
   variable filled with a pattern, and under MemorySanitizer, for reads of memory never written
-- **`render-backends`**: a build with `NMO_VIEWER` (the OpenGL and SDL_GPU backends and the
-  viewer) against SDL3 on Linux, macOS, Windows MSVC and Windows MinGW, then the render, viewer
-  and layering tests; the SDL_GPU tests draw with Metal on macOS and with Direct3D 12 on Windows,
-  and skip on Linux, whose runner has no GPU
-- **`shared-library`**: libnmo built with `NMO_BUILD_SHARED=ON` on the same four systems, then
-  `test_python_binding`, which reads a sample kept in `bindings/python/tests/data`
+- **`shared-library`**: libnmo built with `NMO_BUILD_SHARED=ON` on Linux, macOS, Windows MSVC and
+  Windows MinGW, then `test_python_binding`, which reads a sample kept in
+  `bindings/python/tests/data`
+- **`packaging-gates`**: an installed package finds its own components, reports the engine and the
+  packs as absent, and refuses unknown ones
 - **`package`**: one Release build per platform (Linux x64 on Ubuntu 22.04,
   macOS universal, Windows MSVC, Windows MinGW). `tools/scripts/package_release.py`
   runs the tests, installs the package, checks the install from the outside, and
   archives it; the archives are kept as workflow artifacts
 - **`publish-release`**: on a `vX.Y.Z` tag, publishes the packages as a GitHub
   release
+
+libnmo-engine and libnmo-bb have workflows of their own, which build the revision of libnmo they
+name: checkpoints, renderers, the viewer and the web player are tested there.
 
 ---
 

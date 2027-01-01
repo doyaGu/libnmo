@@ -9,6 +9,44 @@ never tagged; the numbering restarted at 0.2.0.
 
 ## [Unreleased]
 
+### Changed - The engine and the block packs are projects of their own
+
+The behavior engine is now [libnmo-engine](https://github.com/doyaGu/libnmo-engine), built on
+libnmo, and the building block packs are [libnmo-bb](https://github.com/doyaGu/libnmo-bb), built
+on the engine. Both keep the history of their files. Headers, CMake targets, CMake components and
+pkg-config modules keep their names. libnmo holds files, documents, edits, Lua, projects and the
+CLI's commands.
+
+- **Where things went.** To libnmo-engine: `src/engine`, `region`, `render`, `view`,
+  `physics_ivp`, `sim_pool`, `ck2_bridge` and `flow`, with their headers and tests. To libnmo-bb:
+  `src/bb`, `nmo behavior run` (`run/`), the player (`apps/web`), the Ballance checkpoint harness
+  (`apps/ballance`), `tools/probes` and `tools/frida`.
+- **`nmo behavior run` needs libnmo-bb's `nmo`**, which has every other command too and is used
+  the same way. libnmo's own `nmo`, and the one in its release packages, lists the command but
+  fails with "behavior run requires Engine". libnmo-bb's packages hold libnmo, the engine, the
+  packs and the full `nmo`.
+- **Building all of it:** check the three repositories out side by side and build libnmo-bb;
+  installing that build installs libnmo and the engine with it. Each revision of the engine names
+  the revision of libnmo it builds with (`LIBNMO_REVISION`), and libnmo-bb the engine's
+  (`LIBNMO_ENGINE_REVISION`).
+- **CMake package.** `find_package(libnmo COMPONENTS engine bb_virtools)` still works when the
+  three are installed in one prefix: libnmo's package loads `libnmo-engine` and `libnmo-bb` for
+  their components. Without components it loads neither, so a project that used `nmo::engine` or
+  `nmo::bb_<pack>` after a plain `find_package(libnmo)` has to ask for them.
+- **CMake options.** `NMO_BUILD_ENGINE` is gone. `NMO_ENGINE_GUARD_DOCUMENTS`,
+  `NMO_ENABLE_CHECKPOINTS`, `NMO_IVP_SOURCE_DIR`, `NMO_CK2_SOURCE_DIR`, `NMO_CK2_LIBRARY_DIR`,
+  `NMO_NEMOFLOW_SOURCE_DIR`, `NMO_RENDER`, `NMO_RENDER_GL`, `NMO_RENDER_GL3`, `NMO_RENDER_GPU`
+  and `NMO_VIEWER` are libnmo-engine's, and `NMO_PLAYER` is libnmo-bb's. libnmo-bb's build takes
+  them all.
+- **Shared builds make three libraries.** With `NMO_BUILD_SHARED=ON` the engine is `nmo_engine`
+  and the packs are `nmo_bb`; both were compiled into `nmo`. A program that loads `nmo` at run
+  time finds engine and pack functions in those. The Python binding looks for them beside
+  `libnmo`. Edit, Lua and project are still in `nmo`.
+- **`nmo_physics_ivp` no longer links the physics pack.** A program that registers the physics
+  blocks links `nmo::bb_physics` itself.
+- `tools/scripts/package_release.py` packages another project with `--source-dir` and `--name`,
+  takes the version from its `project()`, and runs the tests of its `tests/package_consumer`.
+
 ### Changed - One document handle
 
 The data API has one handle, the reference-counted `nmo_document_t`; workspaces are gone
@@ -354,8 +392,8 @@ The objects an engine runs live in a world, an entity-component store whose publ
 
 - The checkpoint region (`NMO_ENABLE_CHECKPOINTS`) is part of the engine library: its header is
   `region/nmo_memory_region.h`, formerly `core/nmo_memory_region.h`, which `nmo_engine.h`
-  includes and `nmo.h` no longer does; link `nmo::engine`. Checkpoints require
-  `NMO_BUILD_ENGINE`.
+  includes and `nmo.h` no longer does; link `nmo::engine`. The region's API changed as well, so
+  rebuild code that uses it.
 - `NMO_HAS_CHECKPOINTS`, `NMO_COW_ENABLED` and `NMO_ENGINE_GUARD_DOCUMENTS` reach consumers
   through `nmo::engine`, no longer through `nmo::nmo`; with pkg-config, `NMO_HAS_CHECKPOINTS`
   comes from `libnmo-engine.pc`, no longer from `libnmo.pc`.
