@@ -127,8 +127,8 @@ interface the higher one fills in (as `nmo_chunk_file_context_t.ref_tokens` and
 longer needed.
 
 The behavior engine and the block packs are projects built on libnmo
-([libnmo-engine](https://github.com/doyaGu/libnmo-engine),
-[libnmo-bb](https://github.com/doyaGu/libnmo-bb)), so nothing here may include their headers, call
+([nmo-engine](https://github.com/doyaGu/nmo-engine),
+[nmo-bb](https://github.com/doyaGu/nmo-bb)), so nothing here may include their headers, call
 their functions or test their build macros, and they use only what libnmo declares in `include/`.
 When they need something private, publish it in a public header here or move it into the engine.
 A new directory in `src/` goes in `layers` in `tests/layering_audit.cmake`.
@@ -140,8 +140,8 @@ A new directory in `src/` goes in `layers` in `tests/layering_audit.cmake`.
     `nmo_last_error_*()` for detailed diagnostics when the API documents it
 5. Memory safety: bounds-check all array and buffer accesses
 6. Platform independence: use portable types (`uint32_t`, not `unsigned int`), and reach the
-    operating system only through `src/platform/platform.h`. No other source, in `src/`, `cli/`,
-    or `tools/`, includes a system header (`<windows.h>`, `<unistd.h>`, `<sys/...>`), defines a
+    operating system only through `src/platform/platform.h`. No other source, in `src/` or
+    `tools/`, includes a system header (`<windows.h>`, `<unistd.h>`, `<sys/...>`), defines a
     feature macro (`_POSIX_C_SOURCE`) or branches on `_WIN32`, `__APPLE__` or `__linux__`; add
     what is missing to `platform.h` and implement it in `platform_posix.c` and
     `platform_windows.c`. Paths are UTF-8: the library opens, removes and renames files only with
@@ -175,25 +175,24 @@ The Edit, Lua and Project layers build into their own libraries (`nmo_edit`, `nm
 not depend on them: no core source or public header includes an `edit/`, `lua/` or `project/`
 header (the audit checks both), and core tests link only `nmo`.
 
-### Changes That Reach the Engine or the Block Packs
+### Changes That Reach Other Projects
 
-libnmo-engine reads libnmo's object states directly, and libnmo-bb's programs use libnmo's CLI
-library, `src/platform/platform.h` and test framework. After changing a public header, one of those
-or the CMake package, build and test both against your checkout. With the three repositories side by
-side they use it without further options:
+nmo-engine reads libnmo's object states directly, and it, nmo-bb, nmo-cli and nmo-player use
+`src/platform/platform.h` or the test framework. After changing a public header, one of those or the
+CMake package, build and test them against your checkout. nmo-cli builds all the libraries and
+tests the commands; the engine's and the packs' own tests are in their projects. With the
+repositories side by side they use your checkout without further options:
 
 ```sh
-cmake -S ../libnmo-engine -B ../libnmo-engine-build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake -S ../libnmo-bb -B ../libnmo-bb-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S ../nmo-engine -B ../nmo-engine-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S ../nmo-bb -B ../nmo-bb-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S ../nmo-cli -B ../nmo-cli-build -G Ninja -DCMAKE_BUILD_TYPE=Release
 ```
 
-Commit here first. Then libnmo-engine names the new commit in `LIBNMO_REVISION`, and libnmo-bb the
-engine's in `LIBNMO_ENGINE_REVISION`, each together with the change that needs it. Their CI checks
-out exactly those revisions.
-
-`nmo behavior run` is implemented in libnmo-bb (`run/`), but its options are listed in libnmo's
-command table (`cli/nmo_command_registry.c`), from which the help and the shell completions are made.
-A new option is added here first.
+Commit here first. Then each project that needs the change names the new commit in its
+`LIBNMO_REVISION`, together with the change that needs it. nmo-cli and nmo-player name libnmo, the
+engine and the packs themselves, so a change to libnmo and a command of `nmo` touches neither
+the engine nor the packs. CI checks out exactly those revisions.
 
 ### Chunk API Notes
 
@@ -230,8 +229,6 @@ TEST(arena, basic_allocation) {
 - Test complete workflows
 - Test with real files from `data/` (use the `NMO_TEST_DATA_DIR` macro to locate them)
 - All 23 core CK classes and 2 manager schemas must survive a round-trip test
-- CLI write commands must save to a temporary copy, reload the saved file, and
-  run `nmo validate all` before the test passes.
 
 ### Fuzz Tests
 
@@ -264,7 +261,6 @@ significant internal change.
 
 1. Before submitting:
    - All tests must pass (`ctest --output-on-failure`)
-   - Shell completions must be current (`python tools/scripts/gen_completions.py --check`)
    - Virtools exported JSON must be current when `data/virtools_*.json` changes
    - Run static analysis: cppcheck, clang-tidy
    - Run sanitizer builds (`-DNMO_ENABLE_SANITIZERS=ON` for ASan/UBSan in Debug builds where supported)
@@ -291,11 +287,10 @@ significant internal change.
    them, a `SHA256SUMS` file, and the `CHANGELOG.md` section as notes.
 
 `tools/scripts/package_release.py` builds one package locally. It runs the
-test suite, installs into `dist/`, checks the CLI, its completions and data
-lookup, builds `tests/package_consumer` against the package, and writes the
-archive. Pass `--sample <file>` to also check that every plugin dependency of
-a Virtools file resolves from the packaged data. libnmo-bb makes its packages with
-the same script (`--source-dir`, `--name`).
+test suite, installs into `dist/`, builds `tests/package_consumer` against the
+package, and writes the archive. nmo-cli makes its packages with the same script
+(`--source-dir`, `--name`, and `--cli` to check `nmo`, its completions and its
+data lookup).
 
 ## Commit Messages
 

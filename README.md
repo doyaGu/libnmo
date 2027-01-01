@@ -7,9 +7,9 @@ operations. It loads files of versions 2 to 9 as the Virtools 2.x engine (CK2) l
 them. Every Virtools sample it is tested on is of version 8; versions 2 to 7 and 9 are
 checked against CK2's code and against files the tests build.
 
-Running a document is the work of two projects built on libnmo:
-[libnmo-engine](https://github.com/doyaGu/libnmo-engine), the behavior engine, and
-[libnmo-bb](https://github.com/doyaGu/libnmo-bb), the Virtools building blocks. See
+The command line tool `nmo` is [nmo-cli](https://github.com/doyaGu/nmo-cli), and running a
+document is the work of [nmo-engine](https://github.com/doyaGu/nmo-engine) and
+[nmo-bb](https://github.com/doyaGu/nmo-bb), the Virtools building blocks. See
 [Related Projects](#related-projects).
 
 ---
@@ -18,7 +18,6 @@ Running a document is the work of two projects built on libnmo:
 
 - [Features](#features)
 - [Quick Start](#quick-start)
-  - [CLI](#cli-quick-start)
   - [C API](#c-api-quick-start)
   - [Python](#python-quick-start)
 - [Architecture](#architecture)
@@ -112,22 +111,14 @@ Library `nmo_lua` (`nmo_lua.h`).
 - Thread-safe context with atomic reference counting
 - Ownership tagging with debug-mode assertions
 - Custom logging subsystem with severity levels
-- A platform layer (`src/platform/platform.h`) through which the library and the CLI reach the
+- A platform layer (`src/platform/platform.h`) through which the library and its programs reach the
   operating system: aligned memory, clocks, UTF-8 paths, file mapping, atomic file replacement,
   directories, terminals and shared libraries, implemented once for POSIX and once for Windows
 
-### CLI and Tooling
+### Exports and Comparison
 
-- `nmo` command-line tool with a group/action interface and 24 groups: file,
-  chunk, object, behavior, patch, parameter, script, resource, texture, data,
-  group, scene, entity, material, mesh, animation, type, validate, convert, diff,
-  extension, completion, debug, and repl
-- Interactive REPL with tab completion and session persistence
-- JSON output with stable envelope (`schema_version`, `tool`, `command`)
-- Shell completions for Bash, Fish, Zsh, and PowerShell
-- DOT graph export for object hierarchies and behavior graphs
-- glTF 2.0 export of a file's 3D scene (`nmo scene export`, `nmo_export_gltf()`):
-  entities, meshes, materials and embedded textures
+- glTF 2.0 export of a file's 3D scene (`nmo_export_gltf()`): entities, meshes, materials and
+  embedded textures
 - Semantic object diff and comparison
 - Performance statistics and benchmarking
 
@@ -136,76 +127,13 @@ Library `nmo_lua` (`nmo_lua.h`).
 - Windows (MSVC and MinGW), Linux and macOS. The operating system is reached only through
   `src/platform/`; a port to another system implements `src/platform/platform.h`
 - Paths are UTF-8 everywhere. On Windows the library opens every file through the
-  wide-character API, and `nmo.exe` runs with the UTF-8 code page (Windows 10 1903 and later), so
-  its command line and the `io.open` of Lua scripts take UTF-8 too
+  wide-character API, whatever the program's code page
 - CI builds and tests every release platform, and runs ASan/UBSan, MemorySanitizer and
   pattern-initialized builds
 
 ---
 
 ## Quick Start
-
-### CLI Quick Start
-
-```sh
-# File inspection
-nmo file info composition.nmo
-nmo file header composition.nmo
-
-# Object discovery
-nmo object list --class CK3dEntity composition.nmo
-nmo object show 42 composition.nmo
-nmo object find --name "Player*" composition.nmo
-
-# Importable object snapshots
-nmo -f json object export --id 42 composition.nmo > object-42.json
-nmo object import -f json object-42.json composition.nmo -o edited.nmo
-
-# Chunk inspection
-nmo chunk list composition.nmo
-nmo chunk show 7 composition.nmo
-
-# Behavior analysis
-nmo behavior graph 10 composition.nmo
-nmo behavior show 10 composition.nmo
-nmo behavior find --op-type "SetPosition" composition.nmo
-nmo behavior interface show 10 composition.nmo
-
-# Script editing
-nmo script graph 10 composition.nmo
-nmo script run automation.lua composition.nmo -o edited.nmo --emit-patch edit.json
-nmo patch diff edit.json
-nmo script node add --parent 10 --bb-guid <guid> composition.nmo -o edited.nmo
-nmo script io add --behavior 10 --kind input --name In composition.nmo -o edited.nmo
-
-# Type system
-nmo type list
-nmo type show CK3dEntity
-
-# Validation
-nmo validate all composition.nmo
-nmo validate references composition.nmo
-
-# Debug
-nmo debug load-phases composition.nmo
-nmo repl start composition.nmo
-```
-
-`nmo behavior run` runs a document's graphs frame by frame. It needs the engine and the block
-packs, so it works in the `nmo` that [libnmo-bb](https://github.com/doyaGu/libnmo-bb) builds, which
-has every command above too; libnmo's own `nmo` reports that the command requires the engine.
-
-Inside the REPL, CLI-shaped grouped commands read the loaded in-memory session
-instead of reopening the original file. Save explicitly with `save <path>`:
-
-```text
-object list --class CK3dEntity
-object show 42
-behavior interface --name "Main Script"
-cli -f json object list --top 5
-object rename 42 PlayerStart
-save edited.nmo
-```
 
 ### C API Quick Start
 
@@ -315,12 +243,12 @@ includes and for relative includes of another layer's private headers
 (`"../document/document_internal.h"`). No source file includes a header of a higher layer:
 `tests/layering_allowlist.txt`, where such an include would be listed as debt, is empty. A new
 upward include fails the test, and so does an allowlist entry that is no longer needed.
-Nothing in `src/`, `include/` or `cli/` includes a header of the engine or of a block pack, and the
+Nothing in `src/` or `include/` includes a header of the engine or of a block pack, and the
 core's public headers include none of `edit/`, `lua/` or `project/`.
 `tests/layering_calls_audit.py` (`test_layering_calls_audit`) checks the same order on the
 functions a file calls, which an include check cannot see when a header pulls in another layer.
 The include audit also keeps the operating system at the edge:
-- no source outside `src/platform/`, in `src/`, `cli/`, or `tools/`, includes an operating system's
+- no source outside `src/platform/`, in `src/` or `tools/`, includes an operating system's
   headers, asks for its extensions (`_POSIX_C_SOURCE` and the like) or branches on which system
   it is built for;
 - nothing in `src/` opens, removes or renames a file by path but through the platform layer
@@ -364,21 +292,23 @@ all of them are compiled into the single shared `nmo` library, and `nmo::edit`, 
 
 ### Related Projects
 
-The engine and the block packs build on libnmo, and BallanceToolkit uses the result:
+Everything that runs or presents a document builds on libnmo, in one direction:
 
 | Repository | Holds | Builds on |
 |------------|-------|-----------|
-| libnmo (this one) | Files, documents, edits, Lua, projects, the CLI's commands | - |
-| [libnmo-engine](https://github.com/doyaGu/libnmo-engine) | The behavior engine and its world, checkpoints, renderers, viewer, IVP physics, simulation pool | libnmo |
-| [libnmo-bb](https://github.com/doyaGu/libnmo-bb) | The building block packs, `nmo behavior run`, the player, the Ballance checkpoint harness | libnmo-engine |
-| [BallanceToolkit](https://github.com/doyaGu/BallanceToolkit) | Tools for building, checking, playing and solving Ballance levels | The `nmo` CLI, the shared library and `data/` |
+| libnmo (this one) | Files, documents, edits, Lua, projects, the Python binding | - |
+| [nmo-engine](https://github.com/doyaGu/nmo-engine) | The behavior engine and its world, checkpoints, renderers, viewer, IVP physics, simulation pool | libnmo |
+| [nmo-bb](https://github.com/doyaGu/nmo-bb) | The building block packs | nmo-engine |
+| [nmo-cli](https://github.com/doyaGu/nmo-cli) | The program `nmo`: inspects, edits and runs documents | nmo-bb |
+| [nmo-player](https://github.com/doyaGu/nmo-player) | The player, in a browser or a window | nmo-bb |
+| [BallanceToolkit](https://github.com/doyaGu/BallanceToolkit) | Tools for building, checking, playing and solving Ballance levels | `nmo`, the shared library and `data/` |
 
 The engine reads libnmo's object states directly, so each revision of it names the revision of
-libnmo it builds with (`LIBNMO_REVISION`), as libnmo-bb names the engine's
-(`LIBNMO_ENGINE_REVISION`). Check the three out side by side and each finds the one it needs.
+libnmo it builds with (`LIBNMO_REVISION`), nmo-bb names the engine's (`NMO_ENGINE_REVISION`), and
+the two programs name all three. Check them out side by side and each finds the ones it needs.
 
-Installed in one prefix, they are found through libnmo's package, which loads `libnmo-engine` and
-`libnmo-bb` when one of their components is asked for:
+Installed in one prefix, they are found through libnmo's package, which loads `nmo-engine` and
+`nmo-bb` when one of their components is asked for:
 
 ```cmake
 find_package(libnmo 0.3 CONFIG REQUIRED COMPONENTS edit engine bb_virtools)
@@ -425,7 +355,6 @@ target_link_libraries(app PRIVATE nmo::engine nmo::bb_virtools)
 | miniz or zlib         | -               | Bundled miniz included as git submodule    |
 | yyjson                | -               | Bundled; required for JSON export          |
 | Lua                   | 5.5.1           | Fetched from lua.org at configure time; see below |
-| isocline              | -               | Optional REPL line editing (`NMO_USE_ISOCLINE`, default ON). Uses `deps/isocline/` if present, otherwise a pinned upstream archive is fetched at configure time |
 | stb                   | -               | Bundled; image decode                      |
 | Threads               | POSIX or Win32  | For atomic reference counting              |
 
@@ -452,12 +381,11 @@ cmake --build ../libnmo-build/release
 ### Release Packages
 
 Each GitHub release has prebuilt packages for Linux (x64), macOS (universal),
-Windows MSVC and Windows MinGW. A package holds the `nmo` CLI, the static
-library with its headers, CMake and pkg-config files, runtime data, and shell
-completions. It has no shared library, which the Python binding needs (see
-[Python Quick Start](#python-quick-start)), and its `nmo` cannot run documents;
-libnmo-bb's packages add the engine, the packs and an `nmo` that can. To build
-one locally:
+Windows MSVC and Windows MinGW. A package holds the static library with its
+headers, CMake and pkg-config files, and runtime data. It has no shared
+library, which the Python binding needs (see
+[Python Quick Start](#python-quick-start)). nmo-cli's packages add the program
+`nmo`, the engine and the block packs. To build one locally:
 
 ```sh
 python tools/scripts/package_release.py --platform linux-x64
@@ -473,22 +401,17 @@ cmake -S . -B ../libnmo-build-msvc -DCMAKE_BUILD_TYPE=Release
 cmake --build ../libnmo-build-msvc --config Release
 ```
 
-`nmo.exe` embeds a manifest that runs it with the UTF-8 code page (`cmake/nmo_utf8.manifest`,
-through `nmo_use_utf8_code_page()`), so paths beyond ASCII work on its command line on Windows 10
-1903 and later; older Windows keep the ANSI code page. The library itself takes UTF-8 paths on
-every Windows, whatever the program's code page.
+The library takes UTF-8 paths on every Windows, whatever the program's code page.
 
 ### Build Options
 
 | Option                        | Default | Description                                  |
 |-------------------------------|---------|----------------------------------------------|
 | `NMO_BUILD_TESTS`             | ON      | Build the test suite (enables ctest)         |
-| `NMO_BUILD_TOOLS`             | ON      | Build the `nmo` CLI tool                     |
 | `NMO_BUILD_EXAMPLES`          | OFF     | Build example programs                       |
 | `NMO_BUILD_SHARED`            | OFF     | Build as shared library (SOVERSION 3)        |
 | `NMO_USE_CCACHE`              | ON      | Use `ccache` as compiler launcher when available |
-| `NMO_USE_ISOCLINE`            | ON      | Line editing in the REPL (see isocline above)|
-| `NMO_MINGW_STATIC_RUNTIME`    | OFF     | Link MinGW CLI executables with `-static`    |
+| `NMO_MINGW_STATIC_RUNTIME`    | OFF     | Link MinGW executables with `-static`        |
 | `NMO_ENABLE_SIMD`             | OFF     | Enable SIMD optimizations                    |
 | `NMO_ENABLE_X87_EMULATION`    | OFF     | Match historical CK2 parameter floating-point results |
 | `NMO_ENABLE_SANITIZERS`       | auto    | ASan/UBSan in Debug (non-Windows by default) |
@@ -524,8 +447,7 @@ ctest --test-dir ../libnmo-build/debug -R "^test_load_save_mmap_baseline$" --out
 cmake --install ../libnmo-build/release --prefix <install-prefix>
 ```
 
-This installs the `nmo` CLI, the static library and public headers, runtime
-data, and shell completions. Consumers can use either CMake or pkg-config:
+This installs the static library, public headers and runtime data. Consumers can use either CMake or pkg-config:
 
 ```cmake
 find_package(libnmo CONFIG REQUIRED)
@@ -554,8 +476,8 @@ cc app.c $(pkg-config --cflags libnmo-lua libnmo-project) $(pkg-config --static 
 - [File Format](docs/file-format.md): the layout of `.nmo`/`.cmo`/`.vmo` files,
   from the header to chunk encoding, and
   [how each class stores its state](docs/file-format-classes.md).
-- [CLI Reference](docs/cli-reference.md): every `nmo` command group, the
-  REPL, and shell completions.
+- [CLI Reference](docs/cli-reference.md): every command group of nmo-cli's `nmo`,
+  the REPL, and shell completions.
 - [API Documentation](docs/api.md): C entry points by area.
 - [Analyzing Behavior Scripts with Lua](docs/lua-script-analysis.md): the
   script model of a file's behaviors, its queries, and the bundled analyses.
@@ -629,8 +551,9 @@ on every pull request, and on `v*` tags:
 - **`publish-release`**: on a `vX.Y.Z` tag, publishes the packages as a GitHub
   release
 
-libnmo-engine and libnmo-bb have workflows of their own, which build the revision of libnmo they
-name: checkpoints, renderers, the viewer and the web player are tested there.
+The projects built on libnmo have workflows of their own, which build the revisions they name:
+checkpoints, renderers and the viewer are tested in nmo-engine, the blocks in nmo-bb, `nmo` in nmo-cli
+and the web player in nmo-player.
 
 ---
 
