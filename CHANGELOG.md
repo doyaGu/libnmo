@@ -19,9 +19,9 @@ libnmo is now a library alone. The behavior engine is
 libraries, CMake targets and CMake components keep their names. libnmo holds files, documents,
 edits, Lua, projects and the Python binding.
 
-- **Where things went.** To nmo-engine: `src/engine`, `region`, `render`, `view`,
-  `physics_ivp`, `sim_pool`, `ck2_bridge` and `flow`, with their headers and tests, and the run
-  host that programs share (`src/run_host`, from `cli/`). To nmo-bb: `src/bb`, `tools/probes` and
+- **Where things went.** To nmo-engine: `src/engine`, `region`, `render`, `view`, `sim_pool`,
+  `ck2_bridge` and `flow`, with their headers and tests, and the run host that programs share
+  (`src/run_host`, from `cli/`). To nmo-bb: `src/bb`, `physics_ivp`, `tools/probes` and
   `tools/frida`. To nmo-cli: `cli/`, `nmo behavior run` (`run/`), the CLI's tests and
   `gen_completions.py`. To nmo-player: `apps/web`. The Ballance checkpoint harness
   (`apps/ballance`) is BallanceToolkit's `tools/checkpoint`.
@@ -38,15 +38,19 @@ edits, Lua, projects and the Python binding.
   as their projects are called. There are no aliases.
 - **CMake options.** `NMO_BUILD_ENGINE`, `NMO_BUILD_TOOLS` and `NMO_PLAYER` are gone.
   `NMO_USE_ISOCLINE` is nmo-cli's. `NMO_ENGINE_GUARD_DOCUMENTS`, `NMO_ENABLE_CHECKPOINTS`,
-  `NMO_IVP_SOURCE_DIR`, `NMO_CK2_SOURCE_DIR`, `NMO_CK2_LIBRARY_DIR`, `NMO_NEMOFLOW_SOURCE_DIR`,
-  `NMO_RENDER`, `NMO_RENDER_GL`, `NMO_RENDER_GL3`, `NMO_RENDER_GPU` and `NMO_VIEWER` are
-  nmo-engine's, and the builds on top of it take them too.
+  `NMO_CK2_SOURCE_DIR`, `NMO_CK2_LIBRARY_DIR`, `NMO_NEMOFLOW_SOURCE_DIR`, `NMO_RENDER`,
+  `NMO_RENDER_GL`, `NMO_RENDER_GL3`, `NMO_RENDER_GPU` and `NMO_VIEWER` are nmo-engine's and
+  `NMO_IVP_SOURCE_DIR` is nmo-bb's, and the builds on top of them take them too.
 - **Shared builds make three libraries.** With `NMO_BUILD_SHARED=ON` the engine is `nmo_engine`
   and the packs are `nmo_bb`; both were compiled into `nmo`. A program that loads `nmo` at run
   time finds engine and pack functions in those. The Python binding looks for them beside
   `libnmo`. Edit, Lua and project are still in `nmo`.
-- **`nmo_physics_ivp` no longer links the physics pack.** A program that registers the physics
-  blocks links `nmo::bb_physics` itself.
+- **Physics headers.** `engine/nmo_engine_physics.h` and `engine/nmo_physics_ivp.h` are nmo-bb's
+  `bb/nmo_physics.h` and `bb/nmo_physics_ivp.h`; functions and types keep their names. The
+  functions of `nmo_physics.h` are in `nmo_bb_physics`.
+- **Pack managers** can have a slot for lookup, diagnostics and checkpoint bindings
+  (`engine/sdk/nmo_engine_manager_sdk.h`), and use stored data, pose observation and callback
+  scopes (`engine/sdk/nmo_engine_runtime.h`).
 - `tools/scripts/package_release.py` can package another project: that project's script calls its
   `main()` with a source directory, a name and checks of its own. `--sample` and `--forbid-import`,
   which check `nmo`, are options of nmo-cli's script.

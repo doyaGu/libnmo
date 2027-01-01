@@ -297,7 +297,7 @@ Everything that runs or presents a document builds on libnmo, in one direction:
 | Repository | Holds | Builds on |
 |------------|-------|-----------|
 | libnmo (this one) | Files, documents, edits, Lua, projects, the Python binding | - |
-| [nmo-engine](https://github.com/doyaGu/nmo-engine) | The behavior engine and its world, checkpoints, renderers, viewer, IVP physics, simulation pool | libnmo |
+| [nmo-engine](https://github.com/doyaGu/nmo-engine) | The behavior engine and its world, checkpoints, renderers, viewer, simulation pool | libnmo |
 | [nmo-bb](https://github.com/doyaGu/nmo-bb) | The building block packs | nmo-engine |
 | [nmo-cli](https://github.com/doyaGu/nmo-cli) | The program `nmo`: inspects, edits and runs documents | nmo-bb |
 | [nmo-player](https://github.com/doyaGu/nmo-player) | The player, in a browser or a window | nmo-bb |
