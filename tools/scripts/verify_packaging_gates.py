@@ -3,7 +3,7 @@
 
 libnmo installs nothing of the engine or the block packs. Its package finds
 edit, lua and project, reports the engine and the packs as absent while
-libnmo-engine and libnmo-bb are not installed, and refuses unknown components.
+nmo-engine and nmo-bb are not installed, and refuses unknown components.
 """
 
 from __future__ import annotations
@@ -67,9 +67,7 @@ def run_components(work_dir: Path, prefix: Path | None, generator: str,
         run("cmake", "-S", ROOT, "-B", build_dir, "-G", generator,
             "-DCMAKE_BUILD_TYPE=Release",
             "-DNMO_BUILD_TESTS=OFF",
-            "-DNMO_BUILD_TOOLS=OFF",
             "-DNMO_BUILD_EXAMPLES=OFF",
-            "-DNMO_USE_ISOCLINE=OFF",
             f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}",
             *lib_args)
         run("cmake", "--build", build_dir, "--config", "Release")
@@ -79,7 +77,7 @@ def run_components(work_dir: Path, prefix: Path | None, generator: str,
     engine_files = ["include/nmo_engine.h", "include/engine", "include/bb", "include/render",
                     "include/region"]
     residue = [name for name in engine_files if (prefix / name).exists()]
-    for pattern in ("libnmo-engine.pc", "libnmo-bb.pc", "*nmo_engine.*", "*nmo_bb_*"):
+    for pattern in ("nmo-engine.pc", "nmo-bb.pc", "*nmo_engine.*", "*nmo_bb_*"):
         residue += [path.relative_to(prefix).as_posix() for path in sorted(prefix.rglob(pattern))]
     if residue:
         raise GateError(f"libnmo installed engine files: {', '.join(residue)}")
@@ -139,7 +137,7 @@ int main(void) {
     exe = ok_bld / exe_name if (ok_bld / exe_name).is_file() else ok_bld / "Release" / exe_name
     run(exe)
 
-    # 2. REQUIRED engine must fail without libnmo-engine
+    # 2. REQUIRED engine must fail without nmo-engine
     eng_fail_src = p1_dir / "consumer_req_engine_src"
     eng_fail_bld = p1_dir / "consumer_req_engine_bld"
     eng_fail_src.mkdir(parents=True, exist_ok=True)

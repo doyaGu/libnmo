@@ -106,11 +106,10 @@ if(component_violations)
 endif()
 
 # libnmo knows neither the engine nor the block packs, which are projects built
-# on it (libnmo-engine, libnmo-bb): nothing here includes their headers.
+# on it (nmo-engine, nmo-bb): nothing here includes their headers.
 set(engine_dependents "")
 file(GLOB_RECURSE engine_candidates
-    "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h" "${SOURCE_DIR}/include/*.h"
-    "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h")
+    "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h" "${SOURCE_DIR}/include/*.h")
 foreach(candidate IN LISTS engine_candidates)
     file(STRINGS "${candidate}" include_lines
         REGEX "^[ \t]*#[ \t]*include[ \t]*[\"<]((region|engine|bb|render)/|nmo_engine[.]h)")
@@ -155,13 +154,12 @@ if(platform_violations)
 endif()
 
 # The operating system stays behind the platform layer: no source outside
-# src/platform, the library's or the command line tools', includes an
+# src/platform includes an
 # operating system's headers (POSIX's, Windows'), asks for its extensions,
 # or branches on which system it is built for. A renderer backend may pick
 # where its graphics API's headers are, and nothing else.
 set(os_violations "")
 file(GLOB_RECURSE os_files "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h"
-                           "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
                            "${SOURCE_DIR}/tools/*.c" "${SOURCE_DIR}/tools/*.h")
 foreach(os_file IN LISTS os_files)
     file(RELATIVE_PATH relative_path "${SOURCE_DIR}" "${os_file}")

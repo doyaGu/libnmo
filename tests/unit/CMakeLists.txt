@@ -32,33 +32,6 @@ target_include_directories(test_type_registry_exe PRIVATE
 add_executable(python_abi_observer python_abi_observer.c)
 target_include_directories(python_abi_observer PRIVATE "${PROJECT_SOURCE_DIR}/include")
 
-# Batch rename helpers (wildcard capture + template substitution)
-# Compiles tool common sources directly; needs CLI support files for linkage.
-add_executable(test_batch_rename test_batch_rename.c
-    ../../cli/nmo_tool_common.c
-    ../../cli/nmo_cli_common.c
-    ../../cli/nmo_opt.c
-    ../../cli/nmo_cli_output.c
-    ../../cli/nmo_cli_json.c
-    ../../cli/nmo_cli_record.c
-)
-target_link_libraries(test_batch_rename PRIVATE nmo test_framework yyjson)
-target_include_directories(test_batch_rename PRIVATE ../../cli)
-add_test(NAME test_batch_rename COMMAND test_batch_rename)
-
-# CLI output records (nested objects, JSON splices, bare arrays)
-add_executable(test_cli_record test_cli_record.c
-    ../../cli/nmo_tool_common.c
-    ../../cli/nmo_cli_common.c
-    ../../cli/nmo_opt.c
-    ../../cli/nmo_cli_output.c
-    ../../cli/nmo_cli_json.c
-    ../../cli/nmo_cli_record.c
-)
-target_link_libraries(test_cli_record PRIVATE nmo test_framework yyjson)
-target_include_directories(test_cli_record PRIVATE ../../cli)
-add_test(NAME test_cli_record COMMAND test_cli_record)
-
 # ---------------------------------------------------------------------------
 # Layer suites (keep tests of optional components in their own suite so core
 # suites stay decoupled from edit, Lua, project, and engine libraries).

@@ -39,15 +39,6 @@ if(Python3_Interpreter_FOUND AND NMO_TEST_SOURCE_CHECKS)
                 ${PROJECT_SOURCE_DIR}
     )
     add_test(
-        NAME test_completions_manifest
-        COMMAND ${Python3_EXECUTABLE}
-                ${PROJECT_SOURCE_DIR}/tools/scripts/gen_completions.py
-                --check
-    )
-    set_tests_properties(test_completions_manifest PROPERTIES
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-    )
-    add_test(
         NAME test_object_enums_generated
         COMMAND ${Python3_EXECUTABLE}
                 ${PROJECT_SOURCE_DIR}/tools/scripts/gen_object_enums.py

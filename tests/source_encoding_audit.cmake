@@ -1,7 +1,7 @@
 # Source encoding audit
 #
-# Fails when a C source or header under src/, include/, cli/, tools/, tests/,
-# or examples/ starts with a UTF-8 byte order mark or contains byte sequences
+# Fails when a C source or header under src/, include/, tools/, tests/ or
+# examples/, or under cli/ of a tree composed with nmo-cli, starts with a UTF-8 byte order mark or contains byte sequences
 # that are the signature of text decoded as GBK and re-encoded as UTF-8 (the
 # "mojibake" that has repeatedly corrupted dashes, arrows, and box-drawing
 # characters in this repository). Legitimate non-ASCII text is allowed.

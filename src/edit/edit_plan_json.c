@@ -584,7 +584,7 @@ nmo_status_t nmo_edit_plan_manifest_json_read(
         "version", "input", "output", "operations",
         "probe_selector_analysis",
         /* where the objects the operations name sit in the input; the CLI
-           checks them before applying (cli/nmo_patch_anchor.c) */
+           checks them before applying (nmo-cli's cli/nmo_patch_anchor.c) */
         "anchors",
     };
     nmo_status_t st = edit_op_json_reject_unknown_fields(

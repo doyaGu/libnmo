@@ -77,165 +77,13 @@ add_integration_test(test_runtime_delete_scene_group_consistency)
 add_integration_test(test_extension_abi)
 add_integration_test(test_manager_lane_runtime_events)
 
-# CLI tests
-if(TARGET nmo_cli)
-    # Paths beyond ASCII. On Windows the test runs with the UTF-8 code page as
-    # nmo does, so the command lines it hands nmo are UTF-8.
-    add_executable(test_cli_utf8_paths test_cli_utf8_paths.c)
-    target_link_libraries(test_cli_utf8_paths PRIVATE nmo test_framework)
-    add_dependencies(test_cli_utf8_paths nmo_cli)
-    target_compile_definitions(test_cli_utf8_paths PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    nmo_use_utf8_code_page(test_cli_utf8_paths)
-    add_test(NAME test_cli_utf8_paths COMMAND test_cli_utf8_paths)
-
-    add_executable(test_cli_behavior_graph test_cli_behavior_graph.c write_semantic_probe.c)
-    target_link_libraries(test_cli_behavior_graph PRIVATE nmo test_framework yyjson)
-    add_dependencies(test_cli_behavior_graph nmo_cli)
-    target_compile_definitions(test_cli_behavior_graph PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    add_test(NAME test_cli_behavior_graph COMMAND test_cli_behavior_graph)
-    set_tests_properties(test_cli_behavior_graph PROPERTIES SKIP_RETURN_CODE 77)
-
-    add_executable(test_cli_behavior_rewrite test_cli_behavior_rewrite.c)
-    target_link_libraries(test_cli_behavior_rewrite PRIVATE nmo test_framework yyjson)
-    add_dependencies(test_cli_behavior_rewrite nmo_cli)
-    target_compile_definitions(test_cli_behavior_rewrite PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    add_test(NAME test_cli_behavior_rewrite COMMAND test_cli_behavior_rewrite)
-    set_tests_properties(test_cli_behavior_rewrite PROPERTIES SKIP_RETURN_CODE 77)
-
-    add_executable(test_cli_script_edit test_cli_script_edit.c)
-    target_link_libraries(test_cli_script_edit PRIVATE nmo test_framework yyjson)
-    add_dependencies(test_cli_script_edit nmo_cli)
-    target_compile_definitions(test_cli_script_edit PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    add_test(NAME test_cli_script_edit COMMAND test_cli_script_edit)
-    set_tests_properties(test_cli_script_edit PROPERTIES SKIP_RETURN_CODE 77)
-
-    add_executable(test_cli_script_run test_cli_script_run.c)
-    target_link_libraries(test_cli_script_run PRIVATE nmo test_framework yyjson)
-    add_dependencies(test_cli_script_run nmo_cli)
-    target_compile_definitions(test_cli_script_run PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    # libnmo-bb builds this test too, where nmo can run what the scripts wrote
-    target_compile_definitions(test_cli_script_run PRIVATE NMO_TEST_ENGINE_DISABLED)
-    add_test(NAME test_cli_script_run COMMAND test_cli_script_run)
-    set_tests_properties(test_cli_script_run PROPERTIES SKIP_RETURN_CODE 77)
-
-    add_executable(test_lua_public_workflow test_lua_public_workflow.c)
-    target_link_libraries(test_lua_public_workflow PRIVATE nmo test_framework yyjson)
-    add_dependencies(test_lua_public_workflow nmo_cli)
-    target_compile_definitions(test_lua_public_workflow PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    add_test(NAME test_lua_public_workflow COMMAND test_lua_public_workflow)
-    set_tests_properties(test_lua_public_workflow PROPERTIES SKIP_RETURN_CODE 77)
-
-    add_executable(test_cli_patch_apply test_cli_patch_apply.c)
-    target_link_libraries(test_cli_patch_apply PRIVATE nmo test_framework yyjson)
-    add_dependencies(test_cli_patch_apply nmo_cli)
-    target_compile_definitions(test_cli_patch_apply PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    add_test(NAME test_cli_patch_apply COMMAND test_cli_patch_apply)
-    set_tests_properties(test_cli_patch_apply PROPERTIES SKIP_RETURN_CODE 77)
-
-    add_executable(test_generated_project_manifest test_generated_project_manifest.c)
-    target_link_libraries(test_generated_project_manifest PRIVATE nmo test_framework yyjson)
-    add_dependencies(test_generated_project_manifest nmo_cli)
-    target_compile_definitions(test_generated_project_manifest PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    add_test(NAME test_generated_project_manifest COMMAND test_generated_project_manifest)
-    set_tests_properties(test_generated_project_manifest PROPERTIES SKIP_RETURN_CODE 77)
-
-    add_executable(test_generated_project_acceptance test_generated_project_acceptance.c)
-    target_link_libraries(test_generated_project_acceptance PRIVATE nmo test_framework)
-    add_dependencies(test_generated_project_acceptance nmo_cli)
-    target_compile_definitions(test_generated_project_acceptance PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    add_test(NAME test_generated_project_acceptance COMMAND test_generated_project_acceptance)
-    set_tests_properties(test_generated_project_acceptance PROPERTIES SKIP_RETURN_CODE 77)
-    set_tests_properties(test_generated_project_acceptance PROPERTIES
-        ENVIRONMENT "NMO_DATA_DIR=${PROJECT_SOURCE_DIR}/data"
-    )
-
-    add_executable(test_generated_ref_array_export test_generated_ref_array_export.c)
-    target_link_libraries(test_generated_ref_array_export PRIVATE nmo test_framework yyjson)
-    add_dependencies(test_generated_ref_array_export nmo_cli)
-    target_compile_definitions(test_generated_ref_array_export PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    add_test(NAME test_generated_ref_array_export COMMAND test_generated_ref_array_export)
-    set_tests_properties(test_generated_ref_array_export PROPERTIES SKIP_RETURN_CODE 77)
-
-    add_executable(test_generated_advanced_subsystem_probes test_generated_advanced_subsystem_probes.c)
-    target_link_libraries(test_generated_advanced_subsystem_probes PRIVATE nmo test_framework)
-    add_dependencies(test_generated_advanced_subsystem_probes nmo_cli)
-    target_compile_definitions(test_generated_advanced_subsystem_probes PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    add_test(NAME test_generated_advanced_subsystem_probes COMMAND test_generated_advanced_subsystem_probes)
-    set_tests_properties(test_generated_advanced_subsystem_probes PROPERTIES SKIP_RETURN_CODE 77)
-
-    add_executable(test_ballance_script_edit_acceptance test_ballance_script_edit_acceptance.c)
-    target_link_libraries(test_ballance_script_edit_acceptance PRIVATE nmo test_framework yyjson)
-    add_dependencies(test_ballance_script_edit_acceptance nmo_cli)
-    target_compile_definitions(test_ballance_script_edit_acceptance PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    add_test(NAME test_ballance_script_edit_acceptance COMMAND test_ballance_script_edit_acceptance)
-    set_tests_properties(test_ballance_script_edit_acceptance PROPERTIES SKIP_RETURN_CODE 77)
-
-    add_executable(test_cli_commands test_cli_commands.c)
-    target_link_libraries(test_cli_commands PRIVATE nmo test_framework yyjson)
-    add_dependencies(test_cli_commands nmo_cli)
-    target_compile_definitions(test_cli_commands PRIVATE
-        NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>"
-        NMO_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
-    )
-    add_test(NAME test_cli_commands COMMAND test_cli_commands)
-    set_tests_properties(test_cli_commands PROPERTIES SKIP_RETURN_CODE 77)
-    set_tests_properties(test_cli_commands PROPERTIES
-        ENVIRONMENT "NMO_DATA_DIR=${PROJECT_SOURCE_DIR}/data"
-    )
-
-    add_executable(test_cli_diff_objects test_cli_diff_objects.c)
-    target_link_libraries(test_cli_diff_objects PRIVATE nmo test_framework yyjson)
-    add_dependencies(test_cli_diff_objects nmo_cli)
-    target_compile_definitions(test_cli_diff_objects PRIVATE
-        NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>"
-        NMO_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
-    )
-    add_test(NAME test_cli_diff_objects COMMAND test_cli_diff_objects)
-    set_tests_properties(test_cli_diff_objects PROPERTIES SKIP_RETURN_CODE 77)
-
-    add_executable(test_cli_write_commands test_cli_write_commands.c write_semantic_probe.c)
-    target_link_libraries(test_cli_write_commands PRIVATE nmo test_framework)
-    add_dependencies(test_cli_write_commands nmo_cli)
-    target_compile_definitions(test_cli_write_commands PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    add_test(NAME test_cli_write_commands COMMAND test_cli_write_commands)
-    set_tests_properties(test_cli_write_commands PROPERTIES SKIP_RETURN_CODE 77)
-    set_tests_properties(test_cli_write_commands PROPERTIES
-        ENVIRONMENT "NMO_DATA_DIR=${PROJECT_SOURCE_DIR}/data"
-    )
-
-    add_executable(test_repl_write_commands
-        test_repl_write_commands.c
-        write_semantic_probe.c
-    )
-    target_link_libraries(test_repl_write_commands PRIVATE nmo_cli_core test_framework)
-    add_test(NAME test_repl_write_commands COMMAND test_repl_write_commands)
-    set_tests_properties(test_repl_write_commands PROPERTIES SKIP_RETURN_CODE 77)
-    set_tests_properties(test_repl_write_commands PROPERTIES
-        ENVIRONMENT "NMO_DATA_DIR=${PROJECT_SOURCE_DIR}/data"
-    )
-
-    add_executable(test_repl_read_commands
-        test_repl_read_commands.c
-    )
-    target_compile_definitions(test_repl_read_commands PRIVATE
-        NMO_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
-    )
-    target_link_libraries(test_repl_read_commands PRIVATE nmo_cli_core test_framework)
-    add_test(NAME test_repl_read_commands COMMAND test_repl_read_commands)
-    set_tests_properties(test_repl_read_commands PROPERTIES SKIP_RETURN_CODE 77)
-    set_tests_properties(test_repl_read_commands PROPERTIES
-        ENVIRONMENT "NMO_DATA_DIR=${PROJECT_SOURCE_DIR}/data"
-    )
-endif()
-
 # Tests of the optional components link them explicitly. Every other test links
 # only the core library, which keeps the core free of edit, Lua and project
 # code. The Lua and project components bring nmo_edit with them.
 foreach(_nmo_test IN ITEMS
         test_project_skeleton_acceptance test_generated_scene_roundtrip
         test_generated_visible_scene test_generated_script_lifecycle
-        test_generated_project_rollback test_generated_project_acceptance
-        test_generated_advanced_subsystem_probes test_generated_chunk_roundtrip)
+        test_generated_project_rollback test_generated_chunk_roundtrip)
     if(TARGET ${_nmo_test})
         target_link_libraries(${_nmo_test} PRIVATE nmo_project)
     endif()
@@ -248,6 +96,3 @@ foreach(_nmo_test IN ITEMS test_all_reference_files test_corpus_chunk_roundtrip 
             $<TARGET_PROPERTY:nmo_miniz_objects,INTERFACE_INCLUDE_DIRECTORIES>)
     endif()
 endforeach()
-if(TARGET test_lua_public_workflow)
-    target_link_libraries(test_lua_public_workflow PRIVATE nmo_lua)
-endif()

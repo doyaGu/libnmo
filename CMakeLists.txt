@@ -26,8 +26,8 @@ if(NOT NMO_PUBLIC_VERSION STREQUAL PROJECT_VERSION)
         "project() VERSION (${PROJECT_VERSION}).")
 endif()
 
-# libnmo inside another project gives it the libraries, the CLI as a library and
-# the test framework, and leaves its own programs and tests out.
+# libnmo inside another project gives it the libraries and the test framework,
+# and leaves its own tests out.
 set(NMO_IS_TOP_LEVEL OFF)
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     set(NMO_IS_TOP_LEVEL ON)
@@ -39,7 +39,6 @@ include(cmake/NmoBuildSettings.cmake)
 # Build options
 # Re-enable tests to verify identifier implementation
 option(NMO_BUILD_TESTS "Build unit tests" ON)
-option(NMO_BUILD_TOOLS "Build CLI tools" ON)
 option(NMO_BUILD_EXAMPLES "Build examples" OFF)
 option(NMO_ENABLE_X87_EMULATION "Match historical CK2 parameter floating-point results" OFF)
 option(NMO_ENABLE_SIMD "Enable SIMD optimizations" OFF)
@@ -70,7 +69,7 @@ include_directories(${PROJECT_SOURCE_DIR}/include)
 if(NMO_MINIZ_INCLUDE_DIRS)
     include_directories(SYSTEM ${NMO_MINIZ_INCLUDE_DIRS})
 endif()
-# yyjson include dirs are provided to targets that include yyjson directly (e.g. nmo_cli).
+# yyjson include dirs are provided to targets that include yyjson directly (e.g. nmo-cli).
 
 # Platform layer: what the library takes from the operating system
 if(WIN32)
@@ -469,8 +468,9 @@ install(DIRECTORY include/
     PATTERN "schema" EXCLUDE
 )
 
-# The platform layer for the programs of this project. A static libnmo brings it;
-# a shared one does not export it, so they get a copy of their own.
+# The platform layer for programs built from sources (nmo-cli, nmo-player). A
+# static libnmo brings it; a shared one does not export it, so they get a copy
+# of their own.
 if(NMO_BUILD_SHARED)
     add_library(nmo_tool_platform STATIC ${NMO_PLATFORM_SOURCES})
     target_link_libraries(nmo_tool_platform PUBLIC nmo)
@@ -482,11 +482,10 @@ target_include_directories(nmo_tool_platform INTERFACE "${PROJECT_SOURCE_DIR}/sr
 
 # Optional components built on the core library, each with its own library; a
 # shared build compiles them into nmo. The Lua and project components build on
-# the edit component. The behavior engine and the block packs are projects of
-# their own (libnmo-engine, libnmo-bb).
+# the edit component. The behavior engine, the block packs and the programs are
+# projects of their own (nmo-engine, nmo-bb, nmo-cli, nmo-player).
 set(NMO_THIRD_PARTY_DOCDIR "${CMAKE_INSTALL_DOCDIR}/third-party")
 include(cmake/NmoEmbedText.cmake)
-include(cmake/NmoUtf8CodePage.cmake)
 
 add_subdirectory(src/edit)
 add_subdirectory(src/lua)
@@ -558,8 +557,8 @@ set(NMO_RUNTIME_DATA_FILES
     data/virtools_plugins.json
 )
 
-# Keep the build-tree CLI relocatable in the same way as an installed CLI.
-# nmo resolves runtime metadata relative to its executable, so stage the data
+# Keep a build-tree nmo (nmo-cli) relocatable in the same way as an installed
+# one. nmo resolves runtime metadata relative to its executable, so stage the data
 # directory beside the build outputs instead of relying on the caller's CWD.
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/data")
 foreach(_nmo_data_file IN LISTS NMO_RUNTIME_DATA_FILES)
@@ -587,11 +586,7 @@ foreach(_nmo_dep IN LISTS _nmo_packaged_dependencies)
         RENAME ${_nmo_dep}-LICENSE
     )
 endforeach()
-# Build the CLI before tests so they can depend on nmo_cli
-if(NMO_BUILD_TOOLS)
-    add_subdirectory(cli)
-endif()
-# Tests and examples define their own main and may recompile CLI sources
+# Tests and examples define their own main and may recompile library sources
 # with different feature flags. Link the profiled library without applying
 # its control-flow data to these unrelated translation units.
 if(NMO_PGO_PROFILE)
@@ -663,7 +658,6 @@ message(STATUS "  Build type:    ${CMAKE_BUILD_TYPE}")
 message(STATUS "  C compiler:    ${CMAKE_C_COMPILER}")
 message(STATUS "  C standard:    C${CMAKE_C_STANDARD}")
 message(STATUS "  Build tests:   ${NMO_BUILD_TESTS}")
-message(STATUS "  Build tools:   ${NMO_BUILD_TOOLS}")
 message(STATUS "  Build examples: ${NMO_BUILD_EXAMPLES}")
 message(STATUS "  Enable SIMD:   ${NMO_ENABLE_SIMD}")
 message(STATUS "  Build shared:  ${NMO_BUILD_SHARED}")
