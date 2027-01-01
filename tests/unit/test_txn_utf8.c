@@ -39,11 +39,11 @@ static void delete_file_utf8(const char* utf8_path) {
 }
 
 /**
- * Test with Chinese characters (中文)
+ * Test with Chinese characters
  */
 TEST(txn_utf8, chinese_filename) {
-    const char* test_file_chinese = "测试文件_中文.dat";
-    const char* test_data = "UTF-8 content: 你好世界";
+    const char* test_file_chinese = "\xE6\xB5\x8B\xE8\xAF\x95\xE6\x96\x87\xE4\xBB\xB6" "_" "\xE4\xB8\xAD\xE6\x96\x87" ".dat";
+    const char* test_data = "UTF-8 content: " "\xE4\xBD\xA0\xE5\xA5\xBD\xE4\xB8\x96\xE7\x95\x8C";
     
     delete_file_utf8(test_file_chinese);
 
@@ -69,7 +69,7 @@ TEST(txn_utf8, chinese_filename) {
 }
 
 /**
- * Test with Japanese characters (日本語)
+ * Test with Japanese characters
  */
 TEST(txn_utf8, japanese_filename) {
     const char* test_file_japanese = "\xE3\x83\x86\xE3\x82\xB9\xE3\x83\x88_\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.dat";
@@ -98,7 +98,7 @@ TEST(txn_utf8, japanese_filename) {
     }
     ASSERT_NOT_NULL(txn);
 
-    const char* jp_data = "日本語のコンテンツ";
+    const char* jp_data = "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x81\xAE\xE3\x82\xB3\xE3\x83\xB3\xE3\x83\x86\xE3\x83\xB3\xE3\x83\x84";
     nmo_status_t result = nmo_txn_write(txn, jp_data, strlen(jp_data));
     ASSERT_EQ(NMO_OK, result);
 

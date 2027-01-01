@@ -128,8 +128,8 @@ Library `nmo_lua` (`nmo_lua.h`).
   `src/platform/`; a port to another system implements `src/platform/platform.h`
 - Paths are UTF-8 everywhere. On Windows the library opens every file through the
   wide-character API, whatever the program's code page
-- CI builds and tests every release platform, and runs ASan/UBSan, MemorySanitizer and
-  pattern-initialized builds
+- CI builds and tests every release platform, and runs ASan/UBSan and MemorySanitizer
+  builds
 
 ---
 
@@ -537,8 +537,7 @@ on every pull request, and on `v*` tags:
 - **`sanitizers`**: Ubuntu, clang, Debug build with ASan/UBSan, then `ctest`
   without the `performance` label (those tests assert on wall-clock ratios and
   are not meaningful on shared runners)
-- **`auto-var-init`** and **`memory-sanitizer`**: the same tests built with every automatic
-  variable filled with a pattern, and under MemorySanitizer, for reads of memory never written
+- **`memory-sanitizer`**: the same tests under MemorySanitizer, for reads of memory never written
 - **`shared-library`**: libnmo built with `NMO_BUILD_SHARED=ON` on Linux, macOS, Windows MSVC and
   Windows MinGW, then `test_python_binding`, which reads a sample kept in
   `bindings/python/tests/data`
@@ -553,7 +552,7 @@ on every pull request, and on `v*` tags:
 
 The projects built on libnmo have workflows of their own, which build the revisions they name:
 checkpoints, renderers and the viewer are tested in nmo-engine, the blocks in nmo-bb, `nmo` in nmo-cli
-and the web player in nmo-player.
+and the web and desktop players in nmo-player.
 
 ---
 

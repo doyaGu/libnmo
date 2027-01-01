@@ -288,9 +288,8 @@ significant internal change.
 
 `tools/scripts/package_release.py` builds one package locally. It runs the
 test suite, installs into `dist/`, builds `tests/package_consumer` against the
-package, and writes the archive. nmo-cli makes its packages with the same script
-(`--source-dir`, `--name`, and `--cli` to check `nmo`, its completions and its
-data lookup).
+package, and writes the archive. nmo-cli's script of the same name calls it and
+adds the checks of `nmo`, its completions and its data lookup.
 
 ## Commit Messages
 

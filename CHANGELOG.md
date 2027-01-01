@@ -47,9 +47,10 @@ edits, Lua, projects and the Python binding.
   `libnmo`. Edit, Lua and project are still in `nmo`.
 - **`nmo_physics_ivp` no longer links the physics pack.** A program that registers the physics
   blocks links `nmo::bb_physics` itself.
-- `tools/scripts/package_release.py` packages another project with `--source-dir` and `--name`,
-  takes the version from its `project()`, and runs the tests of its `tests/package_consumer`.
-  `--cli` checks `nmo` in the package; `--sample` and `--forbid-import` need it.
+- `tools/scripts/package_release.py` can package another project: that project's script calls its
+  `main()` with a source directory, a name and checks of its own. `--sample` and `--forbid-import`,
+  which check `nmo`, are options of nmo-cli's script.
+- `NMO_ENGINE_DATA_API` is defined in nmo-engine's `engine/nmo_engine.h`, no longer in `nmo_types.h`.
 
 ### Changed - One document handle
 

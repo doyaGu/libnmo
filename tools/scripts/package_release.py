@@ -3,14 +3,13 @@
 
 The package is the CMake install tree of a static Release build: libnmo with
 its headers, the CMake package and pkg-config files, runtime data, and the
-licenses of libnmo and its bundled dependencies. nmo-cli's (--source-dir,
---cli) adds the program nmo, its completions, the engine and the block packs.
+licenses of libnmo and its bundled dependencies. A project on libnmo packages
+itself by calling main() with its own source directory and checks, as nmo-cli's
+script does.
 
 Before archiving, the package is checked from the outside:
 tests/package_consumer builds against it with find_package(libnmo) and its
-tests pass. With --cli, nmo also runs from the package, its completions match
-the installed files and it finds its runtime data from any working directory
-(with --sample).  The archive is a .zip for Windows platforms and a
+tests pass, and the project's own checks run. The archive is a .zip for Windows platforms and a
 .tar.gz elsewhere, written next to a .sha256 file.
 
 Extra CMake arguments after "--" go to both the libnmo and the consumer
@@ -29,16 +28,11 @@ import subprocess
 import sys
 import tarfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPLETIONS = {
-    "bash": "nmo.bash",
-    "fish": "nmo.fish",
-    "zsh": "_nmo",
-    "powershell": "nmo.ps1",
-}
 DATA_FILE = Path("share") / "libnmo" / "data" / "virtools_plugins.json"
 
 
@@ -110,41 +104,6 @@ def install(build_dir: Path, package_root: Path, dist_dir: Path) -> None:
                                                newline="\n")
 
 
-def verify_cli(package_root: Path, sample: Path | None, forbidden_imports: list[str]) -> None:
-    step("Verify CLI")
-    exe = package_root / "bin" / ("nmo.exe" if os.name == "nt" else "nmo")
-    if not exe.is_file():
-        raise PackageError(f"missing {exe}")
-    run(exe, "--version")
-    run(exe, "--help", capture=True)
-
-    for shell, name in COMPLETIONS.items():
-        installed = package_root / "share" / "completions" / name
-        if not installed.is_file():
-            raise PackageError(f"missing completion file {installed}")
-        generated = run(exe, "completion", shell, capture=True)
-        if generated.rstrip("\r\n") != installed.read_text(encoding="utf-8").rstrip("\r\n"):
-            raise PackageError(f"nmo completion {shell} does not match {installed}")
-
-    if sample is not None:
-        # Run away from the source tree and without NMO_DATA_DIR, so the CLI
-        # has to find share/libnmo/data relative to its own location.
-        env = {key: value for key, value in os.environ.items() if key != "NMO_DATA_DIR"}
-        output = run(exe, "-f", "json", "file", "plugins", sample.resolve(),
-                     cwd=package_root, env=env, capture=True)
-        if not re.search(r'"missing_count"\s*:\s*0\b', output):
-            raise PackageError("packaged CLI reports missing plugin dependencies")
-
-    if forbidden_imports:
-        objdump = shutil.which("objdump")
-        if objdump is None:
-            raise PackageError("objdump is required to check --forbid-import")
-        imports = run(objdump, "-p", exe, capture=True).lower()
-        for name in forbidden_imports:
-            if name.lower() in imports:
-                raise PackageError(f"{exe.name} imports {name}")
-
-
 def verify_consumer(args: argparse.Namespace, package_root: Path, build_dir: Path) -> None:
     step("Build consumer against the package")
     consumer_dir = build_dir / "_package_consumer"
@@ -180,47 +139,42 @@ def archive(package_root: Path, dist_dir: Path, use_zip: bool) -> Path:
     return archive_path
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], *, source_dir: Path = ROOT, name: str = "libnmo", description: str | None = None,
+         add_arguments: Callable[[argparse.ArgumentParser], None] | None = None,
+         verify: Callable[[argparse.Namespace, Path], None] | None = None) -> int:
+    """Package the project in source_dir. verify(args, package_root) checks the
+    installed tree before it is archived; add_arguments adds the options it reads."""
     if "--" in argv:
         split = argv.index("--")
         argv, cmake_args = argv[:split], argv[split + 1:]
     else:
         cmake_args = []
 
-    parser = argparse.ArgumentParser(description=__doc__,
+    parser = argparse.ArgumentParser(description=description or __doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--source-dir", type=Path, default=ROOT,
-                        help="project to package (default: libnmo; nmo-cli packages itself with this)")
-    parser.add_argument("--cli", action="store_true", help="the package has the program nmo: check it")
-    parser.add_argument("--name", default="libnmo", help="package name (default: libnmo)")
     parser.add_argument("--platform", required=True,
                         help="platform label in the package name, e.g. linux-x64")
     parser.add_argument("--build-dir", type=Path, help="build directory (default: build-package in the source tree)")
     parser.add_argument("--dist-dir", type=Path, help="output directory (default: dist in the source tree)")
     parser.add_argument("--generator", default="Ninja", help="CMake generator (default: Ninja)")
     parser.add_argument("--skip-tests", action="store_true", help="do not build or run tests")
-    parser.add_argument("--sample", type=Path,
-                        help="Virtools file whose plugin dependencies must all resolve")
-    parser.add_argument("--forbid-import", action="append", default=[], metavar="DLL",
-                        help="fail if the Windows CLI imports this DLL (needs objdump)")
+    if add_arguments is not None:
+        add_arguments(parser)
     args = parser.parse_args(argv)
     args.cmake_args = cmake_args
-    if (args.sample or args.forbid_import) and not args.cli:
-        parser.error("--sample and --forbid-import check nmo: they need --cli")
-
-    args.source_dir = args.source_dir.resolve()
+    args.source_dir = source_dir.resolve()
     build_dir = (args.build_dir or args.source_dir / "build-package").resolve()
     dist_dir = (args.dist_dir or args.source_dir / "dist").resolve()
     try:
         version = read_version(args.source_dir)
-        package_root = dist_dir / f"{args.name}-{version}-{args.platform}"
+        package_root = dist_dir / f"{name}-{version}-{args.platform}"
         dist_dir.mkdir(parents=True, exist_ok=True)
         configure_build_test(args, build_dir)
         install(build_dir, package_root, dist_dir)
         if not (package_root / DATA_FILE).is_file():
             raise PackageError(f"missing {DATA_FILE.as_posix()}")
-        if args.cli:
-            verify_cli(package_root, args.sample, args.forbid_import)
+        if verify is not None:
+            verify(args, package_root)
         verify_consumer(args, package_root, build_dir)
         archive_path = archive(package_root, dist_dir, args.platform.startswith("windows"))
     except PackageError as error:

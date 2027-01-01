@@ -34,7 +34,7 @@ bool nmo_document_internal_open_file_with_context(const char *path,
     *out_ctx = NULL;
     *out_document = NULL;
 
-    /* Create context 閳?data_dir is resolved by context from NMO_DATA_DIR env,
+    /* Create context - data_dir is resolved by context from NMO_DATA_DIR env,
      * or NULL if not set (graceful degradation without Virtools data). */
     nmo_context_t *ctx = nmo_context_create(NULL);
     if (!ctx) {

@@ -67,7 +67,7 @@ static bool lines_next_is(lines_file_t *lines, const char *expected)
 
 TEST(platform_console, reads_lines)
 {
-    /* "中文" in UTF-8, ended by \r\n; a line longer than the first buffer; a last one with no end */
+    /* Two Chinese characters in UTF-8, ended by \r\n; a line longer than the first buffer; a last one with no end */
     static const char head[] = "first\n\xE4\xB8\xAD\xE6\x96\x87\r\n\n";
     enum { LONG_LINE = 1000 };
     size_t size = sizeof(head) - 1 + LONG_LINE + sizeof("\nlast") - 1;

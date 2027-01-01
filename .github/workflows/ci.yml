@@ -12,10 +12,10 @@ on:
 permissions:
   contents: read
 
-# Only the most recent revision of each pull request needs a full matrix.
+# Only the newest revision of main and of each pull request needs a full matrix.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 
 jobs:
@@ -58,45 +58,8 @@ jobs:
           ctest --test-dir build --output-on-failure --parallel 4
           --label-exclude performance
 
-  # Every automatic variable starts as 0xAA bytes, so a struct that is used
-  # without being cleared fails the same way on every platform instead of
-  # depending on what the stack held (macOS happened to hand out zeros).
-  auto-var-init:
-    name: ubuntu-clang-pattern-init
-    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Get the Lua sources
-        uses: ./.github/actions/lua-source
-
-      - name: Install Ninja
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-
-      - name: Configure
-        env:
-          CC: clang
-        run: >
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          -DCMAKE_C_FLAGS=-ftrivial-auto-var-init=pattern
-          -DNMO_ENABLE_SANITIZERS=OFF -DNMO_TEST_SOURCE_CHECKS=OFF
-
-      - name: Build
-        run: cmake --build build --parallel -- -k 0
-
-      - name: Test
-        run: ctest --test-dir build --output-on-failure --parallel 4 --label-exclude performance
-
   # MemorySanitizer reports a read of memory that was allocated or declared
-  # but never written, which pattern initialization cannot see for heap
-  # blocks and struct padding. Origin tracking names the allocation.
+  # but never written. Origin tracking names the allocation.
   memory-sanitizer:
     name: ubuntu-clang-msan
     runs-on: ubuntu-latest
