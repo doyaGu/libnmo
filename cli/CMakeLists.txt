@@ -154,8 +154,8 @@ else()
 endif()
 
 # nmo_add_cli(<source>...): the program nmo (target nmo_cli), from the source of
-# its main function. One directory of a build makes it: run/ when there is an
-# engine, this one otherwise.
+# its main function. libnmo makes the one with the file tools alone; libnmo-bb
+# makes the one that runs documents too.
 function(nmo_add_cli)
     add_executable(nmo_cli ${ARGN})
     set_target_properties(nmo_cli PROPERTIES OUTPUT_NAME nmo
@@ -181,7 +181,7 @@ function(nmo_add_cli)
     endif()
     install(TARGETS nmo_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endfunction()
-if(NMO_IS_TOP_LEVEL AND NOT TARGET nmo_engine)
+if(NMO_IS_TOP_LEVEL)
     nmo_add_cli(main.c)
 endif()
 

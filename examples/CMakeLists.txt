@@ -23,11 +23,6 @@ target_link_libraries(type_system_example PRIVATE nmo)
 add_executable(edit_plan_example edit_plan_example.c)
 target_link_libraries(edit_plan_example PRIVATE nmo::edit)
 
-if(TARGET nmo_engine AND TARGET nmo_bb_virtools)
-    add_executable(behavior_engine_example behavior_engine_example.c)
-    target_link_libraries(behavior_engine_example PRIVATE nmo::engine nmo::bb_virtools)
-endif()
-
 # Run the examples that need no sample file: save a file, convert it, load the
 # result, and the registration examples.
 if(NMO_BUILD_TESTS)
@@ -46,11 +41,6 @@ if(NMO_BUILD_TESTS)
         FIXTURES_REQUIRED example_converted_file)
     add_test(NAME example_edit_plan COMMAND edit_plan_example "${example_edited}")
     set_tests_properties(example_edit_plan PROPERTIES FIXTURES_SETUP example_edited_file)
-    if(TARGET behavior_engine_example)
-        add_test(NAME example_behavior_engine COMMAND behavior_engine_example "${example_edited}")
-        set_tests_properties(example_behavior_engine PROPERTIES
-            FIXTURES_REQUIRED example_edited_file)
-    endif()
     add_test(NAME example_custom_manager COMMAND custom_manager)
     add_test(NAME example_object_type_usage COMMAND object_type_usage)
     add_test(NAME example_type_system COMMAND type_system_example)

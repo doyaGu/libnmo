@@ -75,21 +75,6 @@ if(Python3_Interpreter_FOUND AND NMO_TEST_SOURCE_CHECKS)
 endif()
 
 if(Python3_Interpreter_FOUND)
-    if(TARGET nmo_cli)
-        set(_ballance_test_env "")
-        if(NOT NMO_ENABLE_CHECKPOINTS OR NOT TARGET nmo_physics_ivp)
-            set(_ballance_test_env "NMO_TEST_PHYSICS=0")
-        endif()
-        add_test(
-            NAME test_ballance_tools
-            COMMAND ${CMAKE_COMMAND} -E env
-                    ${_ballance_test_env}
-                    "NMO_TEST_CLI=$<TARGET_FILE:nmo_cli>"
-                    "PYTHONDONTWRITEBYTECODE=1"
-                    ${Python3_EXECUTABLE} -m unittest discover
-                    -s "${PROJECT_SOURCE_DIR}/apps/ballance/tests" -v
-        )
-    endif()
     # The Python binding loads the shared library (bindings/python). Skip under
     # AddressSanitizer because a non-sanitized Python interpreter aborts when
     # dlopen()ing an ASan-instrumented libnmo.
@@ -112,15 +97,6 @@ endif()
 # Unit tests of the core, edit, Lua and project libraries
 add_subdirectory(unit)
 
-# The engine's tests, which link no block pack, and the block packs' tests
-set(_nmo_engine_test_dirs "")
-if(TARGET nmo_engine)
-    add_subdirectory(engine/unit)
-    add_subdirectory(bb/unit)
-    add_subdirectory(run)
-    set(_nmo_engine_test_dirs engine/unit bb/unit run)
-endif()
-
 # Integration tests
 add_subdirectory(integration)
 
@@ -138,7 +114,7 @@ add_subdirectory(stress)
 # caller's working directory (the source tree, say). Reading another
 # directory's test properties needs CMake 3.28; older ones keep the caller's.
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
-    foreach(test_dir unit ${_nmo_engine_test_dirs} integration round_trip performance stress)
+    foreach(test_dir unit integration round_trip performance stress)
         get_property(dir_tests DIRECTORY ${test_dir} PROPERTY TESTS)
         get_property(dir_binary DIRECTORY ${test_dir} PROPERTY BINARY_DIR)
         foreach(test_name IN LISTS dir_tests)

@@ -687,7 +687,7 @@ static void behavior_trace_usage(FILE *out) {
 static void behavior_run_usage(FILE *out) {
     fprintf(out, "Usage: nmo behavior run [options] <file>\n\n");
     if (!nmo_cli_has_behavior_run()) {
-        fprintf(out, "This command requires Engine. Rebuild with -DNMO_BUILD_ENGINE=ON.\n");
+        fprintf(out, "This command requires Engine. This nmo has the file tools alone; libnmo-bb builds the one that runs documents.\n");
         return;
     }
     fprintf(out, "Run the behavior graphs of the file frame by frame, as the Virtools behavior\n");

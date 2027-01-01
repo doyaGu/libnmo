@@ -17,103 +17,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+
 jobs:
-  checkpoints:
-    name: checkpoints-${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - uses: ./.github/actions/lua-source
-      - uses: actions/checkout@v7
-        with:
-          repository: doyaGu/libivp
-          ref: 2c6e27deae205aeca4566b34b75702700147c17e
-          path: libivp
-          submodules: recursive
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.x'
-      - name: Install Ninja (Ubuntu)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Install Ninja (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ninja
-      - name: Set up MSVC
-        if: runner.os == 'Windows'
-        uses: ./.github/actions/setup-msvc
-      - name: Configure native checkpoints
-        run: >-
-          cmake -S . -B "$RUNNER_TEMP/checkpoints" -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DNMO_ENABLE_CHECKPOINTS=ON -DNMO_IVP_SOURCE_DIR="$GITHUB_WORKSPACE/libivp"
-          -DNMO_ENGINE_GUARD_DOCUMENTS=ON
-          -DNMO_USE_ISOCLINE=OFF
-      - name: Build and run region, short rollback and pool lifecycle tests
-        run: |
-          cmake --build "$RUNNER_TEMP/checkpoints" --config Release --parallel 4 --target \
-            test_memory_region test_physics_ivp test_physics_ivp_order test_run_host test_run_pool_local test_run_scheduler test_cli_behavior_run
-          ctest --test-dir "$RUNNER_TEMP/checkpoints" -C Release --output-on-failure --no-tests=error \
-            -R '^(test_memory_region|test_physics_ivp|test_physics_ivp_order|test_run_host|test_run_pool_local|test_run_scheduler|test_cli_behavior_run)$'
-
-      - name: Test the libivp image contract under ASan
-        if: runner.os == 'Linux'
-        run: |
-          cmake -S libivp -B "$RUNNER_TEMP/ivp-asan" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
-            -DIVP_BUILD_TESTS=ON -DIVP_ENABLE_CHECKPOINTS=ON -DIVP_ENABLE_ASAN=ON
-          cmake --build "$RUNNER_TEMP/ivp-asan" --parallel 4 --target test_memory_region test_checkpoint
-          ctest --test-dir "$RUNNER_TEMP/ivp-asan" --output-on-failure --no-tests=error \
-            -R '^(test_memory_region|test_checkpoint)$'
-      - name: Test checkpoint verification and native process counters
-        run: |
-          python -m unittest discover -s apps/ballance/tests -p test_checkpoint.py
-          python -m unittest discover -s apps/ballance/tests -p test_sim_pool.py
-
-  engine-disabled:
-    name: ubuntu-release-engine-disabled
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Get the Lua sources
-        uses: ./.github/actions/lua-source
-
-      - name: Install Ninja
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-
-      - name: Configure
-        run: >-
-          cmake -S . -B "$RUNNER_TEMP/libnmo-engine-disabled" -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DNMO_BUILD_ENGINE=OFF -DNMO_USE_ISOCLINE=OFF -DNMO_TEST_SOURCE_CHECKS=OFF
-          -DNMO_VIEWER=ON -DNMO_PLAYER=ON -DCMAKE_DISABLE_FIND_PACKAGE_SDL3=TRUE
-
-      - name: Build
-        run: cmake --build "$RUNNER_TEMP/libnmo-engine-disabled" --parallel
-
-      - name: Test
-        run: ctest --test-dir "$RUNNER_TEMP/libnmo-engine-disabled" --output-on-failure --parallel 4 --label-exclude performance
-
-      - name: Verify installed engine-disabled package components
-        run: |
-          cmake --install "$RUNNER_TEMP/libnmo-engine-disabled" --prefix "$RUNNER_TEMP/libnmo-engine-disabled-install"
-          python3 tools/scripts/verify_packaging_gates.py --gate engine-disabled \
-            --prefix "$RUNNER_TEMP/libnmo-engine-disabled-install" \
-            --work-dir "$RUNNER_TEMP/p1-check" --generator Ninja
-
   # Performance tests assert on wall-clock ratios and are not meaningful on
   # shared runners. The allocator test deliberately requests SIZE_MAX bytes
   # and expects NULL, which ASan must be told to allow.
@@ -139,7 +44,7 @@ jobs:
         env:
           CC: clang
           CXX: clang++
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNMO_BUILD_EXAMPLES=ON -DNMO_ENGINE_GUARD_DOCUMENTS=ON
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNMO_BUILD_EXAMPLES=ON
 
       - name: Build
         run: cmake --build build --parallel -- -k 0
@@ -152,25 +57,6 @@ jobs:
         run: >-
           ctest --test-dir build --output-on-failure --parallel 4
           --label-exclude performance
-
-      - name: Configure checkpoints without libivp
-        env:
-          CC: clang
-          CXX: clang++
-        run: >-
-          cmake -S . -B build-checkpoints-no-ivp -G Ninja -DCMAKE_BUILD_TYPE=Debug
-          -DNMO_ENABLE_CHECKPOINTS=ON -DNMO_ENGINE_GUARD_DOCUMENTS=ON -DNMO_ENABLE_X87_EMULATION=ON
-
-      - name: Build checkpoints without libivp
-        run: cmake --build build-checkpoints-no-ivp --parallel -- -k 0
-
-      - name: Test checkpoints without libivp
-        env:
-          ASAN_OPTIONS: allocator_may_return_null=1:detect_leaks=1
-          UBSAN_OPTIONS: print_stacktrace=1
-        run: >-
-          ctest --test-dir build-checkpoints-no-ivp --output-on-failure --parallel 4
-          -R "region|checkpoint|test_run_scheduler|test_run_pool_local|morph|engine|x87|scalar|public_api_smoke"
 
   # Every automatic variable starts as 0xAA bytes, so a struct that is used
   # without being cleared fails the same way on every platform instead of
@@ -268,186 +154,6 @@ jobs:
           MSAN_OPTIONS: print_stats=0:halt_on_error=1:exitcode=86
         run: ctest --test-dir build --output-on-failure --parallel 4 --label-exclude performance
 
-  # The renderer's graphics backends and the window (NMO_VIEWER: OpenGL,
-  # SDL_GPU and SDL3) are left out of the release builds, which have no
-  # SDL3; built here on every system, so code only one of them compiles does
-  # not get in. The SDL_GPU tests draw with Metal on macOS and with Direct3D 12
-  # on Windows; the Linux runner has no GPU, so they skip there, and the
-  # software backend's tests carry the pixels.
-  render-backends:
-    name: render-${{ matrix.platform }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux
-            os: ubuntu-24.04
-          - platform: macos
-            os: macos-latest
-          - platform: windows-msvc
-            os: windows-latest
-            msvc: true
-          - platform: windows-mingw
-            os: windows-latest
-            mingw: true
-    env:
-      SDL3_VERSION: 3.4.18
-
-    defaults:
-      run:
-        shell: ${{ matrix.mingw && 'msys2 {0}' || 'bash' }}
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Get the Lua sources
-        uses: ./.github/actions/lua-source
-
-      # Ubuntu has no SDL3 package: built from its release, without X11 or
-      # Wayland (the job opens no window, and X11 brings a dozen packages).
-      - name: Install SDL3 (Ubuntu)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libgl-dev
-          curl -fsSL --retry 3 -o sdl.tar.gz \
-            "https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-$SDL3_VERSION.tar.gz"
-          tar -xzf sdl.tar.gz
-          cmake -S "SDL3-$SDL3_VERSION" -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
-          cmake --build sdl-build
-          sudo cmake --install sdl-build
-          sudo ldconfig
-
-      - name: Install SDL3 (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ninja sdl3
-
-      - name: Set up MSYS2 with SDL3 (MinGW)
-        if: matrix.mingw
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-sdl3
-
-      - name: Set up MSVC
-        if: matrix.msvc
-        uses: ./.github/actions/setup-msvc
-
-      # SDL's development release for Visual C++: headers, import library,
-      # DLL and CMake package. The DLL's folder goes on PATH for the tests.
-      - name: Install SDL3 (MSVC)
-        if: matrix.msvc
-        run: |
-          curl -fsSL --retry 3 -o sdl.zip \
-            "https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-devel-$SDL3_VERSION-VC.zip"
-          cmake -E tar xf sdl.zip
-          echo "SDL3_DIR=$(cygpath -m "$PWD/SDL3-$SDL3_VERSION/cmake")" >> "$GITHUB_ENV"
-          cygpath -w "$PWD/SDL3-$SDL3_VERSION/lib/x64" >> "$GITHUB_PATH"
-
-      - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNMO_VIEWER=ON
-
-      - name: Build renderer and viewer tests
-        run: >-
-          cmake --build build --parallel --target
-          test_render_soft test_render_gpu test_render_gl3 test_view_gamepads
-          test_player_render_size test_cli_behavior_run
-
-      - name: Test
-        run: >-
-          ctest --test-dir build --output-on-failure --no-tests=error
-          -R '^test_(render_(soft|gpu|gl3)|view_gamepads|player_render_size(_window)?|cli_behavior_run)$'
-
-  # The web player (apps/web): libnmo compiled to WebAssembly (Emscripten),
-  # with the engine, the software renderer, the GL3 backend's WebGL 2 dialect,
-  # and libivp (doyaGu/libivp, a public sibling project) for a rolling ball
-  # rather than a menus-only stub. Its unit test (test_render_gl3) needs a
-  # browser's canvas, which Node.js (ctest's emulator here) has none of, so
-  # it is left to a real browser and excluded from this job's filter;
-  # everything else the web build has in common with a native one (the core,
-  # the engine) still runs under Node.
-  web:
-    name: web
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Get the Lua sources
-        uses: ./.github/actions/lua-source
-
-      - uses: actions/checkout@v7
-        with:
-          repository: doyaGu/libivp
-          ref: 2c6e27deae205aeca4566b34b75702700147c17e
-          path: libivp
-          submodules: recursive
-
-      - name: Set up Emscripten
-        uses: mymindstorm/setup-emsdk@v14
-        with:
-          version: 7.0.0
-
-      - name: Configure
-        run: |
-          emcmake cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNMO_BUILD_TOOLS=OFF \
-            -DNMO_IVP_SOURCE_DIR="$PWD/libivp"
-
-      - name: Build
-        run: cmake --build build --parallel -- -k 0
-
-      - name: Test
-        run: |
-          node --test apps/web/tests/midi.test.mjs
-          ctest --test-dir build --output-on-failure -R "render_soft|engine|physics_ivp"
-
-      - name: Upload the web player
-        uses: actions/upload-artifact@v4
-        with:
-          name: nmo-web-player
-          # The page and every module it loads (apps/web/CMakeLists.txt's NMO_PLAYER_PAGE_FILES),
-          # and the player itself
-          path: |
-            build/apps/web/*.html
-            build/apps/web/*.mjs
-            build/apps/web/*.css
-            build/apps/web/*.json
-            build/apps/web/nmo-player.wasm
-            build/apps/web/nmo-player.data
-
-      # Published by the deploy-pages job below, main only.
-      - uses: actions/upload-pages-artifact@v3
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        with:
-          path: build/apps/web
-
-  # The web job's artifact, to GitHub Pages: every push to main republishes
-  # the page at its own URL, so no asset path or version needs to be named.
-  deploy-pages:
-    name: deploy-pages
-    needs: [web]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
-
   # The Python binding (bindings/python) loads libnmo as a shared library,
   # which the release packages, static only, do not hold. Each system builds
   # the library shared here and runs the binding's tests against it; they read
@@ -527,7 +233,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure --no-tests=error -R "^test_python_binding$"
 
   packaging-gates:
-    name: packaging-relocation-and-embedding
+    name: packaging-components
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -544,12 +250,10 @@ jobs:
         with:
           python-version: '3.x'
 
-      - name: Verify relocated CK2 bridge and parent IVP cache preservation
+      - name: Verify the package's components
         run: |
-          python3 tools/scripts/verify_packaging_gates.py --gate ck2-bridge-relocation \
-            --work-dir "$RUNNER_TEMP/p2-check" --generator Ninja
-          python3 tools/scripts/verify_packaging_gates.py --gate ivp-parent-embed \
-            --work-dir "$RUNNER_TEMP/p3-check" --generator Ninja
+          python3 tools/scripts/verify_packaging_gates.py \
+            --work-dir "$RUNNER_TEMP/components" --generator Ninja
 
   # Release builds: tools/scripts/package_release.py runs the test suite,
   # installs the package, checks it from the outside and archives it.

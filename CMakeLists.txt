@@ -41,15 +41,6 @@ include(cmake/NmoBuildSettings.cmake)
 option(NMO_BUILD_TESTS "Build unit tests" ON)
 option(NMO_BUILD_TOOLS "Build CLI tools" ON)
 option(NMO_BUILD_EXAMPLES "Build examples" OFF)
-option(NMO_ENABLE_CHECKPOINTS "Build native same-world runtime checkpoint support" OFF)
-if(NMO_ENABLE_CHECKPOINTS AND EMSCRIPTEN)
-    message(FATAL_ERROR "NMO_ENABLE_CHECKPOINTS requires a native build")
-endif()
-option(NMO_BUILD_ENGINE "Build the Behavior engine and its dependent modules" ON)
-option(NMO_ENGINE_GUARD_DOCUMENTS "Abort in nmo_engine_destroy when a document an engine read changed (test builds)" OFF)
-if(NMO_ENABLE_CHECKPOINTS AND NOT NMO_BUILD_ENGINE)
-    message(FATAL_ERROR "NMO_ENABLE_CHECKPOINTS requires NMO_BUILD_ENGINE: the checkpoint region compiles into nmo_engine")
-endif()
 option(NMO_ENABLE_X87_EMULATION "Match historical CK2 parameter floating-point results" OFF)
 option(NMO_ENABLE_SIMD "Enable SIMD optimizations" OFF)
 option(NMO_USE_SYSTEM_ZLIB "Use system zlib when available (falls back to bundled miniz)" ON)
@@ -117,16 +108,6 @@ set(NMO_CORE_SOURCES
 
 if(NOT EMSCRIPTEN)
     list(APPEND NMO_CORE_SOURCES src/platform/threads.c)
-endif()
-
-if(NMO_ENABLE_CHECKPOINTS)
-    add_library(nmo_lz4_objects OBJECT deps/lz4/lz4.c)
-    set_target_properties(nmo_lz4_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    if(MSVC)
-        nmo_msvc_dependency_warnings(nmo_lz4_objects /WX-)
-    else()
-        target_compile_options(nmo_lz4_objects PRIVATE -Wno-error)
-    endif()
 endif()
 
 # IO layer sources
@@ -480,23 +461,12 @@ install(TARGETS nmo EXPORT libnmoTargets
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 
-set(_nmo_engine_header_exclusions)
-if(NOT NMO_BUILD_ENGINE)
-    set(_nmo_engine_header_exclusions
-        PATTERN "nmo_engine.h" EXCLUDE
-        PATTERN "engine" EXCLUDE
-        PATTERN "bb" EXCLUDE
-        PATTERN "render" EXCLUDE
-        PATTERN "region" EXCLUDE
-    )
-endif()
 install(DIRECTORY include/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     FILES_MATCHING
     PATTERN "*.h"
     PATTERN "app/*" EXCLUDE
     PATTERN "schema" EXCLUDE
-    ${_nmo_engine_header_exclusions}
 )
 
 # The platform layer for the programs of this project. A static libnmo brings it;
@@ -510,56 +480,15 @@ else()
 endif()
 target_include_directories(nmo_tool_platform INTERFACE "${PROJECT_SOURCE_DIR}/src")
 
-# Optional components built on the core library, each with its own library. In a
-# shared build edit, Lua and project compile into nmo, and the engine and the
-# block packs are libraries of their own (nmo_engine, nmo_bb). The Lua and
-# project components build on the edit component.
+# Optional components built on the core library, each with its own library; a
+# shared build compiles them into nmo. The Lua and project components build on
+# the edit component. The behavior engine and the block packs are projects of
+# their own (libnmo-engine, libnmo-bb).
 set(NMO_THIRD_PARTY_DOCDIR "${CMAKE_INSTALL_DOCDIR}/third-party")
 include(cmake/NmoEmbedText.cmake)
 include(cmake/NmoUtf8CodePage.cmake)
-include(cmake/NmoSDL3.cmake)
-set(NMO_CK2_SOURCE_DIR "" CACHE PATH "NeMo2 source tree for the optional CK2 plugin bridge")
-set(NMO_CK2_LIBRARY_DIR "" CACHE PATH "Directory containing the NeMo2 CK2 and VxMath shared libraries")
-set(NMO_IVP_SOURCE_DIR "" CACHE PATH "libivp source tree: builds the libivp physics provider (nmo_physics_ivp)")
-set(NMO_NEMOFLOW_SOURCE_DIR "" CACHE PATH "NeMoFlow source tree: builds the optional NeMoFlow middleware component (nmo_flow)")
-option(NMO_RENDER "Build the renderer of the engine's frames and its software backend (nmo_render, nmo_render_soft; no graphics API, no window)" ON)
-option(NMO_RENDER_GL "Build the renderer's OpenGL backend (nmo_render_gl); implies NMO_RENDER" OFF)
-option(NMO_RENDER_GPU "Build the renderer's SDL_GPU backend (nmo_render_gpu: Metal or Vulkan; needs SDL3); implies NMO_RENDER" OFF)
-option(NMO_RENDER_GL3
-       "Build the renderer's GL3 backend (nmo_render_gl3: OpenGL 3.3 core, OpenGL ES 3.0 or WebGL 2; needs SDL3); implies NMO_RENDER"
-       OFF)
-# Under Emscripten the view and the player are what a build is for: the web player.
-set(_nmo_web_default OFF)
-if(EMSCRIPTEN)
-    set(_nmo_web_default ON)
-endif()
-option(NMO_VIEWER "Build the SDL3 view of the engine (nmo_view, nmo behavior run --window); implies NMO_RENDER_GL3 everywhere, and also NMO_RENDER_GL and NMO_RENDER_GPU except under Emscripten" ${_nmo_web_default})
-option(NMO_PLAYER "Build nmo's player (apps/web: the web player under Emscripten; a window or headless elsewhere)" ${_nmo_web_default})
 
-if(NMO_BUILD_ENGINE)
-    set(NMO_ENGINE_SOURCE_DIR "${PROJECT_SOURCE_DIR}" CACHE INTERNAL "The engine's source tree")
-    add_subdirectory(src/engine)
-    add_subdirectory(src/bb)
-    if(NMO_ENABLE_CHECKPOINTS)
-        add_subdirectory(src/sim_pool)
-    endif()
-    if(NMO_CK2_SOURCE_DIR OR NMO_CK2_LIBRARY_DIR)
-        add_subdirectory(src/ck2_bridge)
-    endif()
-    if(NMO_IVP_SOURCE_DIR)
-        add_subdirectory(src/physics_ivp)
-    endif()
-    if(NMO_RENDER OR NMO_RENDER_GL OR NMO_RENDER_GPU OR NMO_RENDER_GL3 OR NMO_VIEWER)
-        add_subdirectory(src/render)
-    endif()
-    if(NMO_VIEWER)
-        add_subdirectory(src/view)
-    endif()
-endif()
 add_subdirectory(src/edit)
-if(NMO_NEMOFLOW_SOURCE_DIR)
-    add_subdirectory(src/flow)
-endif()
 add_subdirectory(src/lua)
 add_subdirectory(src/project)
 
@@ -584,6 +513,10 @@ write_basic_package_version_file(
 install(FILES
     "${PROJECT_BINARY_DIR}/libnmoConfig.cmake"
     "${PROJECT_BINARY_DIR}/libnmoConfigVersion.cmake"
+    # How libnmo compiles, for the projects that build on an installed one
+    cmake/NmoBuildSettings.cmake
+    cmake/NmoProfile.cmake
+    cmake/NmoSharedLibrary.cmake
     DESTINATION ${NMO_CMAKE_INSTALL_DIR}
 )
 
@@ -648,9 +581,6 @@ install(FILES LICENSE README.md CHANGELOG.md
     DESTINATION ${CMAKE_INSTALL_DOCDIR}
 )
 set(_nmo_packaged_dependencies miniz yyjson stb)
-if(NMO_ENABLE_CHECKPOINTS)
-    list(APPEND _nmo_packaged_dependencies lz4)
-endif()
 foreach(_nmo_dep IN LISTS _nmo_packaged_dependencies)
     install(FILES "${PROJECT_SOURCE_DIR}/deps/${_nmo_dep}/LICENSE"
         DESTINATION ${NMO_THIRD_PARTY_DOCDIR}
@@ -661,13 +591,6 @@ endforeach()
 if(NMO_BUILD_TOOLS)
     add_subdirectory(cli)
 endif()
-if(NMO_BUILD_ENGINE)
-    add_subdirectory(run)
-    if(NMO_PLAYER)
-        add_subdirectory(apps/web)
-    endif()
-endif()
-
 # Tests and examples define their own main and may recompile CLI sources
 # with different feature flags. Link the profiled library without applying
 # its control-flow data to these unrelated translation units.
@@ -713,9 +636,6 @@ if(DOXYGEN_FOUND)
     set(DOXYGEN_MACRO_EXPANSION YES)
     set(DOXYGEN_EXPAND_ONLY_PREDEF YES)
     set(DOXYGEN_PREDEFINED "NMO_API=")
-    if(NMO_ENABLE_CHECKPOINTS)
-        list(APPEND DOXYGEN_PREDEFINED "NMO_HAS_CHECKPOINTS=1")
-    endif()
     # Headers mark who owns a returned pointer with @ownership
     set(DOXYGEN_ALIASES "ownership=@par Ownership:^^")
     # Heading anchors as GitHub makes them, which the documents link to
@@ -745,14 +665,10 @@ message(STATUS "  C standard:    C${CMAKE_C_STANDARD}")
 message(STATUS "  Build tests:   ${NMO_BUILD_TESTS}")
 message(STATUS "  Build tools:   ${NMO_BUILD_TOOLS}")
 message(STATUS "  Build examples: ${NMO_BUILD_EXAMPLES}")
-message(STATUS "  Build engine:  ${NMO_BUILD_ENGINE}")
 message(STATUS "  Enable SIMD:   ${NMO_ENABLE_SIMD}")
 message(STATUS "  Build shared:  ${NMO_BUILD_SHARED}")
 if(CMAKE_C_COMPILER_LAUNCHER)
     message(STATUS "  C launcher:    ${CMAKE_C_COMPILER_LAUNCHER}")
-endif()
-if(NMO_NEMOFLOW_SOURCE_DIR)
-    message(STATUS "  NeMoFlow:      ${NMO_NEMOFLOW_SOURCE_DIR}")
 endif()
 message(STATUS "  API reference: ${DOXYGEN_FOUND} (target nmo_docs)")
 message(STATUS "  MinGW static runtime: ${NMO_MINGW_STATIC_RUNTIME}")

@@ -307,14 +307,3 @@ nmo_add_unit_suite(test_suite_project
         test_scene_authoring
         test_asset_authoring
 )
-
-# NeMoFlow middleware tests (optional)
-if(TARGET nmo::flow)
-    add_unit_test(test_flow)
-    target_link_libraries(test_flow PRIVATE nmo::flow)
-    if(TARGET nmo::bb_virtools)
-        target_link_libraries(test_flow PRIVATE nmo::bb_virtools)
-    endif()
-    target_compile_definitions(test_flow PRIVATE
-        NMO_FLOW_LIBRARY_DIR="${NMO_NEMOFLOW_SOURCE_DIR}/library")
-endif()

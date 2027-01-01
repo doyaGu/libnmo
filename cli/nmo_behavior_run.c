@@ -21,7 +21,7 @@ bool nmo_cli_has_behavior_run(void)
 
 static int no_engine(void)
 {
-    fprintf(stderr, "Error: behavior run requires Engine. Rebuild with -DNMO_BUILD_ENGINE=ON.\n");
+    fprintf(stderr, "Error: behavior run requires Engine. This nmo has the file tools alone; libnmo-bb builds the one that runs documents.\n");
     return NMO_CLI_EXIT_ARG_ERROR;
 }
 

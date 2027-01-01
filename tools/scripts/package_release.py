@@ -8,8 +8,8 @@ shell completions, and the licenses of libnmo and its bundled dependencies.
 Before archiving, the package is checked from the outside: the CLI runs from
 the package, its completions match the installed files, it finds
 its runtime data from any working directory (with --sample), and
-tests/package_consumer builds and runs against the package with
-find_package(libnmo).  The archive is a .zip for Windows platforms and a
+tests/package_consumer builds against the package with find_package(libnmo)
+and its tests pass.  The archive is a .zip for Windows platforms and a
 .tar.gz elsewhere, written next to a .sha256 file.
 
 Extra CMake arguments after "--" go to both the libnmo and the consumer
@@ -32,8 +32,6 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION_HEADER = ROOT / "include" / "nmo_types.h"
-CONSUMER_SOURCE = ROOT / "tests" / "package_consumer"
 COMPLETIONS = {
     "bash": "nmo.bash",
     "fish": "nmo.fish",
@@ -61,15 +59,12 @@ def run(*command: str | Path, cwd: Path = ROOT, env: dict[str, str] | None = Non
     return result.stdout if capture else ""
 
 
-def read_version() -> str:
-    text = VERSION_HEADER.read_text(encoding="utf-8")
-    parts = []
-    for name in ("MAJOR", "MINOR", "PATCH"):
-        match = re.search(rf"^#define NMO_VERSION_{name} (\d+)$", text, re.M)
-        if not match:
-            raise PackageError(f"NMO_VERSION_{name} not found in {VERSION_HEADER}")
-        parts.append(match.group(1))
-    return ".".join(parts)
+def read_version(source_dir: Path) -> str:
+    text = (source_dir / "CMakeLists.txt").read_text(encoding="utf-8")
+    match = re.search(r"^project\([\w-]+\s+VERSION\s+(\d+\.\d+\.\d+)", text, re.M)
+    if not match:
+        raise PackageError(f"project() in {source_dir / 'CMakeLists.txt'} has no version")
+    return match.group(1)
 
 
 def remove_tree(path: Path, parent: Path) -> None:
@@ -86,7 +81,7 @@ def remove_tree(path: Path, parent: Path) -> None:
 
 def configure_build_test(args: argparse.Namespace, build_dir: Path) -> None:
     step("Configure Release build")
-    run("cmake", "-S", ROOT, "-B", build_dir, "-G", args.generator,
+    run("cmake", "-S", args.source_dir, "-B", build_dir, "-G", args.generator,
         "-DCMAKE_BUILD_TYPE=Release",
         f"-DNMO_BUILD_TESTS={'OFF' if args.skip_tests else 'ON'}",
         "-DNMO_BUILD_TOOLS=ON",
@@ -152,31 +147,18 @@ def verify_cli(package_root: Path, sample: Path | None, forbidden_imports: list[
                 raise PackageError(f"{exe.name} imports {name}")
 
 
-def find_consumer_exe(consumer_dir: Path, base_name: str) -> Path:
-    name = f"{base_name}.exe" if os.name == "nt" else base_name
-    candidates = [consumer_dir / name, consumer_dir / "Release" / name]
-    exe = next((path for path in candidates if path.is_file()), None)
-    if exe is None:
-        raise PackageError(f"consumer executable {base_name} not found in {consumer_dir}")
-    return exe
-
-
 def verify_consumer(args: argparse.Namespace, package_root: Path, build_dir: Path) -> None:
     step("Build consumer against the package")
     consumer_dir = build_dir / "_package_consumer"
     remove_tree(consumer_dir, build_dir)
     # libnmo's own options mean nothing to the consumer, and CMake warns about them
     consumer_args = [arg for arg in args.cmake_args if not arg.startswith("-DNMO_")]
-    run("cmake", "-S", CONSUMER_SOURCE, "-B", consumer_dir, "-G", args.generator,
+    run("cmake", "-S", args.source_dir / "tests" / "package_consumer", "-B", consumer_dir, "-G", args.generator,
         "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_PREFIX_PATH={package_root.as_posix()}",
         *consumer_args)
     run("cmake", "--build", consumer_dir, "--config", "Release")
-    run(find_consumer_exe(consumer_dir, "package_consumer"))
-    run(find_consumer_exe(consumer_dir, "world_limits_consumer"))
-    run(find_consumer_exe(consumer_dir, "engine_contract"), consumer_dir / "engine-contract.nmo")
-    edited_cmo = consumer_dir / "example_edited.cmo"
-    run(find_consumer_exe(consumer_dir, "example_edit_plan"), edited_cmo)
-    run(find_consumer_exe(consumer_dir, "example_behavior_engine"), edited_cmo)
+    run("ctest", "--test-dir", consumer_dir, "--build-config", "Release",
+        "--output-on-failure", "--no-tests=error")
 
 
 def archive(package_root: Path, dist_dir: Path, use_zip: bool) -> Path:
@@ -209,12 +191,13 @@ def main(argv: list[str]) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--source-dir", type=Path, default=ROOT,
+                        help="project to package (default: libnmo; libnmo-bb packages itself with this)")
+    parser.add_argument("--name", default="libnmo", help="package name (default: libnmo)")
     parser.add_argument("--platform", required=True,
                         help="platform label in the package name, e.g. linux-x64")
-    parser.add_argument("--build-dir", type=Path, default=ROOT / "build-package",
-                        help="build directory (default: build-package)")
-    parser.add_argument("--dist-dir", type=Path, default=ROOT / "dist",
-                        help="output directory (default: dist)")
+    parser.add_argument("--build-dir", type=Path, help="build directory (default: build-package in the source tree)")
+    parser.add_argument("--dist-dir", type=Path, help="output directory (default: dist in the source tree)")
     parser.add_argument("--generator", default="Ninja", help="CMake generator (default: Ninja)")
     parser.add_argument("--skip-tests", action="store_true", help="do not build or run tests")
     parser.add_argument("--sample", type=Path,
@@ -224,11 +207,12 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     args.cmake_args = cmake_args
 
-    build_dir = args.build_dir.resolve()
-    dist_dir = args.dist_dir.resolve()
+    args.source_dir = args.source_dir.resolve()
+    build_dir = (args.build_dir or args.source_dir / "build-package").resolve()
+    dist_dir = (args.dist_dir or args.source_dir / "dist").resolve()
     try:
-        version = read_version()
-        package_root = dist_dir / f"libnmo-{version}-{args.platform}"
+        version = read_version(args.source_dir)
+        package_root = dist_dir / f"{args.name}-{version}-{args.platform}"
         dist_dir.mkdir(parents=True, exist_ok=True)
         configure_build_test(args, build_dir)
         install(build_dir, package_root, dist_dir)

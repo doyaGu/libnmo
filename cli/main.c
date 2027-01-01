@@ -1,4 +1,4 @@
-/* nmo without an engine: the file tools alone. run/main.c is nmo with one. */
+/* nmo without an engine: the file tools alone. libnmo-bb builds nmo with one. */
 
 #include "nmo_cli_main.h"
 

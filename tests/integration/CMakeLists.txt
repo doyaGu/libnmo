@@ -113,9 +113,8 @@ if(TARGET nmo_cli)
     target_link_libraries(test_cli_script_run PRIVATE nmo test_framework yyjson)
     add_dependencies(test_cli_script_run nmo_cli)
     target_compile_definitions(test_cli_script_run PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    if(NOT TARGET nmo_engine)
-        target_compile_definitions(test_cli_script_run PRIVATE NMO_TEST_ENGINE_DISABLED)
-    endif()
+    # libnmo-bb builds this test too, where nmo can run what the scripts wrote
+    target_compile_definitions(test_cli_script_run PRIVATE NMO_TEST_ENGINE_DISABLED)
     add_test(NAME test_cli_script_run COMMAND test_cli_script_run)
     set_tests_properties(test_cli_script_run PROPERTIES SKIP_RETURN_CODE 77)
 
@@ -178,9 +177,6 @@ if(TARGET nmo_cli)
         NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>"
         NMO_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     )
-    if(NOT TARGET nmo_engine)
-        target_compile_definitions(test_cli_commands PRIVATE NMO_TEST_ENGINE_DISABLED)
-    endif()
     add_test(NAME test_cli_commands COMMAND test_cli_commands)
     set_tests_properties(test_cli_commands PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(test_cli_commands PROPERTIES
