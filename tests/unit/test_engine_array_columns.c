@@ -224,6 +224,37 @@ TEST(engine_arrays, column_conversion_preserves_native_values_and_parameter_iden
     fixture_end(&f);
 }
 
+/* Each row's parameter is a world object, and creating the later ones may
+ * move the storage that holds the earlier ones. */
+TEST(engine_arrays, column_conversion_creates_parameters_for_many_rows)
+{
+    enum { ROWS = 400 };
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    const char *const text[] = {"1", "2"};
+    nmo_object_id_t array = create_array(&f, 0, 2, keys, weights, text);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+
+    for (int row = 2; row < ROWS; ++row)
+        ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, array, row, NULL));
+    ASSERT_EQ(ROWS, nmo_engine_array_row_count(f.engine, array));
+    const int32_t first = cell_int(&f, array, 0, 0), second = cell_int(&f, array, 1, 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_column_type(f.engine, array, 0, CKARRAYTYPE_PARAMETER, CKPGUID_INT));
+    nmo_object_id_t previous = 0;
+    for (int row = 0; row < ROWS; ++row) {
+        nmo_object_id_t parameter = nmo_engine_array_cell_parameter(f.engine, array, row, 0);
+        ASSERT_TRUE(parameter != 0 && parameter != previous);
+        ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, parameter));
+        int32_t value = -1;
+        read_value(&f, parameter, &value, sizeof(value));
+        ASSERT_EQ(row == 0 ? first : row == 1 ? second : 0, value);
+        previous = parameter;
+    }
+    fixture_end(&f);
+}
+
 TEST(engine_arrays, column_conversion_with_unregistered_type_preserves_parameter_identity)
 {
     engine_fixture_t f;
@@ -471,6 +502,7 @@ TEST_MAIN_BEGIN()
 #endif
     REGISTER_TEST(engine_arrays, column_conversion_preserves_native_values_and_parameter_identity);
     REGISTER_TEST(engine_arrays, column_conversion_with_unregistered_type_preserves_parameter_identity);
+    REGISTER_TEST(engine_arrays, column_conversion_creates_parameters_for_many_rows);
     REGISTER_TEST(engine_arrays, cell_text_preserves_key_constraints_and_legacy_write_result);
     REGISTER_TEST(engine_arrays, array_input_operations_run_only_for_cells_that_request_them);
     REGISTER_TEST(engine_arrays, writing_a_row_preserves_the_existing_sort_marker);

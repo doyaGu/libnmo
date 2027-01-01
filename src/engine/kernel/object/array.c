@@ -1231,7 +1231,6 @@ nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_i
             status = NMO_ERR_NOMEM;
             goto done;
         }
-        changes[row].param_state = state;
         changes[row].mapped = true;
     }
     array->columns[column].type = type;
@@ -1240,6 +1239,9 @@ nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_i
         column_cell_change_t *change = &changes[row];
         eng_cell_t *cell = eng_array_cell(array, row, (size_t)column);
         change->old = *cell;
+        /* Creating the later rows' parameters may have moved world storage. */
+        if (create)
+            change->param_state = nmo_world_get_mut(engine->world, change->next.parameter, NMO_CID_PARAMETEROUT);
         if (type == CKARRAYTYPE_PARAMETER) publish_column_parameter(engine, change, type_desc, create);
         *cell = change->next;
     }
