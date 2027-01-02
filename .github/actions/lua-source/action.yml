@@ -5,12 +5,17 @@ description: >-
   in the Actions cache, so lua.org, whose downloads fail now and then, is
   asked for it only when the version changes; every job checks it against
   the SHA-256 that deps/CMakeLists.txt gives.
+inputs:
+  directory:
+    description: The libnmo checkout
+    default: .
 runs:
   using: composite
   steps:
     # deps/CMakeLists.txt is the one place that names the release.
     - id: release
       shell: bash
+      working-directory: ${{ inputs.directory }}
       run: |
         value() {
           awk -v name="set($1" '$1 == name { gsub(/[")]/, "", $2); print $2 }' deps/CMakeLists.txt
@@ -46,6 +51,7 @@ runs:
         curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$DIR/lua-$VERSION.tar.gz" "$URL"
 
     - shell: bash
+      working-directory: ${{ inputs.directory }}
       env:
         DIR: ${{ runner.temp }}/lua-release
         VERSION: ${{ steps.release.outputs.version }}
