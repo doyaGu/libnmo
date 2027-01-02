@@ -229,6 +229,9 @@ nmo_add_unit_suite(test_suite_edit
         test_script_walker
         test_script_edit_graph
         test_edit_plan
+        test_edit_plan_materialization
+        test_edit_plan_impact
+        test_edit_plan_transactions
         test_edit_plan_report
         test_edit_plan_carry
         test_edit_plan_json
