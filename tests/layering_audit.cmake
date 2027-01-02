@@ -53,8 +53,8 @@ foreach(source_file IN LISTS source_files)
         set(include_layer "${CMAKE_MATCH_3}")
         set(include_path "${CMAKE_MATCH_1}${include_layer}/${CMAKE_MATCH_4}")
         # An include that resolves beside the including file names the layer it
-        # lands in, which its first component need not be (the engine's render/
-        # group is not src/render/); any other names a public header.
+        # lands in, which its first component need not be; any other names a
+        # public header.
         get_filename_component(source_dir "${source_file}" DIRECTORY)
         get_filename_component(target "${source_dir}/${include_path}" ABSOLUTE)
         if(EXISTS "${target}")
@@ -124,12 +124,7 @@ if(engine_dependents)
         "Let the engine pass in what the code needs.\n")
 endif()
 
-# Graphics APIs and window systems stay at the edges, so that a backend or a
-# host can be replaced alone: a graphics API's headers (OpenGL, OpenGL ES,
-# Vulkan, Metal, Direct3D) only in a backend of the renderer,
-# src/render/<backend>/, and SDL's only in the view, src/view, and in the
-# renderer's SDL_GPU and GL3 backends (src/render/gpu, src/render/gl3), which
-# use it for a device and (GL3's tests) an offscreen context.
+# Graphics APIs and window systems belong in nmo-engine/nmo-player, not libnmo.
 set(platform_violations "")
 file(GLOB_RECURSE platform_files "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h" "${SOURCE_DIR}/src/*.m")
 foreach(platform_file IN LISTS platform_files)
@@ -137,27 +132,19 @@ foreach(platform_file IN LISTS platform_files)
     file(STRINGS "${platform_file}" include_lines
         REGEX "^[ \t]*#[ \t]*(include|import)[ \t]*<(GL|GLES[0-9]*|OpenGL|OpenGLES|vulkan|Metal|SDL[0-9]*)/|^[ \t]*#[ \t]*include[ \t]*<d3d[0-9a-z_]*\\.h>")
     foreach(include_line IN LISTS include_lines)
-        if(include_line MATCHES "<SDL")
-            if(NOT relative_path MATCHES "^src/(view|render/(gpu|gl3))/")
-                string(APPEND platform_violations "${relative_path}: ${include_line} (SDL outside src/view, src/render/gpu and src/render/gl3)\n")
-            endif()
-        elseif(NOT relative_path MATCHES "^src/render/[a-z0-9_]+/")
-            string(APPEND platform_violations "${relative_path}: ${include_line} (a graphics API outside a renderer backend)\n")
-        endif()
+        string(APPEND platform_violations "${relative_path}: ${include_line}\n")
     endforeach()
 endforeach()
 if(platform_violations)
     message(FATAL_ERROR
-        "Layering audit failed: a graphics API or window system outside its edge\n"
+        "Layering audit failed: a graphics API or window system in libnmo\n"
         "${platform_violations}"
-        "Draw through nmo_render's backend interface (src/render/render_internal.h); open windows in src/view.\n")
+        "Graphics backends and window systems belong in nmo-engine or nmo-player.\n")
 endif()
 
 # The operating system stays behind the platform layer: no source outside
-# src/platform includes an
-# operating system's headers (POSIX's, Windows'), asks for its extensions,
-# or branches on which system it is built for. A renderer backend may pick
-# where its graphics API's headers are, and nothing else.
+# src/platform includes an operating system's headers (POSIX's, Windows'),
+# asks for its extensions, or branches on which system it is built for.
 set(os_violations "")
 file(GLOB_RECURSE os_files "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h"
                            "${SOURCE_DIR}/tools/*.c" "${SOURCE_DIR}/tools/*.h")
@@ -169,9 +156,6 @@ foreach(os_file IN LISTS os_files)
     file(STRINGS "${os_file}" os_lines
         REGEX "^[ \t]*#[ \t]*include[ \t]*<(windows|unistd|dlfcn|fcntl|libgen|strings|dirent|pthread|io|direct|malloc)\\.h>|^[ \t]*#[ \t]*include[ \t]*<(sys|mach|mach-o)/|^[ \t]*#[ \t]*define[ \t]+_(POSIX_C|XOPEN|DARWIN_C|GNU|DEFAULT|BSD)_SOURCE|^[ \t]*#[ \t]*(if|ifdef|ifndef|elif).*(_WIN32|_WIN64|__APPLE__|__linux__|__unix__|__ANDROID__|__EMSCRIPTEN__|__FreeBSD__|__MINGW32__|_POSIX_C_SOURCE)")
     foreach(os_line IN LISTS os_lines)
-        if(relative_path MATCHES "^src/render/[a-z0-9_]+/" AND os_line MATCHES "^[ \t]*#[ \t]*(if|ifdef|ifndef|elif)")
-            continue()
-        endif()
         string(APPEND os_violations "${relative_path}: ${os_line}\n")
     endforeach()
 endforeach()
