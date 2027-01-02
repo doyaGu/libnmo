@@ -28,6 +28,25 @@ NMO_API int nmo_platform_make_directory(const char *path);
 /* Remove the empty directory at `path` */
 NMO_API int nmo_platform_remove_directory(const char *path);
 
+/* Whether there is a directory at `path` */
+NMO_API bool nmo_platform_is_directory(const char *path);
+/*
+ * Call `visit` with the name of each entry of the directory at `path`, in
+ * the system's order ("." and ".." too where the system lists them), until
+ * it returns false. -1 when the directory cannot be read.
+ */
+NMO_API int nmo_platform_list_directory(const char *path,
+                                        bool (*visit)(void *context, const char *name),
+                                        void *context);
+/* Whether new entries in an existing logical parent accept case aliases. */
+NMO_API bool nmo_platform_directory_folds_case(const char *parent);
+/* In an exclusively owned empty slot, provide a physical path for one logical
+ * filename, and compare another spelling against it using native name rules.
+ * The caller owns the returned UTF-8 path and keeps the entry alive for lookup. */
+NMO_API char *nmo_platform_private_leaf_path(const char *slot, const char *name);
+NMO_API bool nmo_platform_private_leaf_matches(const char *path, const char *name,
+                                               const char *candidate, bool fold_case);
+
 /* A new empty directory in the system's temporary one, named `prefix` and more; malloc'ed, NULL when none could be made */
 NMO_API char *nmo_platform_make_temporary_directory(const char *prefix);
 

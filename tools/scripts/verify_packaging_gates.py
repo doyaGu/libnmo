@@ -75,9 +75,10 @@ def run_components(work_dir: Path, prefix: Path | None, generator: str,
 
     # Nothing of the engine component is installed
     engine_files = ["include/nmo_engine.h", "include/engine", "include/bb", "include/render",
-                    "include/region"]
+                    "include/region", "include/run_host", "include/sim_pool"]
     residue = [name for name in engine_files if (prefix / name).exists()]
-    for pattern in ("nmo-engine.pc", "nmo-bb.pc", "*nmo_engine.*", "*nmo_bb_*"):
+    for pattern in ("nmo-engine.pc", "nmo-bb.pc", "*nmo_engine.*", "*nmo_bb_*",
+                    "*nmo_run_host.*", "*nmo_sim_pool.*"):
         residue += [path.relative_to(prefix).as_posix() for path in sorted(prefix.rglob(pattern))]
     if residue:
         raise GateError(f"libnmo installed engine files: {', '.join(residue)}")
