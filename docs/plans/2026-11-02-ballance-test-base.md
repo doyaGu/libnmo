@@ -100,7 +100,7 @@ harness cache.
 A checkpoint start can leave `probe_position` unset to retain the native reset
 position and starting ball. Arbitrary placement requires both `probe_position`
 and `probe_physics`; omitting the latter is an error. A host can keep the world
-paused between steps through the [CLI control protocol](../cli-reference.md#controlled-runs).
+paused between steps through the [CLI control protocol](https://github.com/doyaGu/nmo-cli/blob/main/docs/cli-reference.md#controlled-runs).
 
 After `6000 + setup_ms(sector)` milliseconds, a probe removes the player's
 physicalization, moves the player and creates a two-unit sphere using the

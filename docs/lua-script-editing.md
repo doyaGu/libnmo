@@ -473,7 +473,7 @@ Gameplay_Energy
 
 ### In the game
 
-`nmo behavior run` runs the game headless (see [the CLI reference](cli-reference.md#behavior-playback-and-physics-traces)).
+`nmo behavior run` runs the game headless (see [the CLI reference](https://github.com/doyaGu/nmo-cli/blob/main/docs/cli-reference.md#behavior-playback-and-physics-traces)).
 To run a mod in place of an installed file, put the edited file alone in a folder and pass it
 with `--path`: it is searched before the game's own folders.
 

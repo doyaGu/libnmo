@@ -118,3 +118,16 @@ info and included files change only inside an edit transaction
 objects in a document change only through an edit, while a running engine owns
 its mutable runtime state in `nmo_world_t` and leaves borrowed documents
 unchanged.
+
+## Cross-Module Allocator Ownership Inventory
+
+| Module | Allocator Source | Key Owned Artifacts | Deallocator / Invalidation Boundary | Failure Behavior |
+| --- | --- | --- | --- | --- |
+| `core` (`nmo_arena`, `nmo_allocator`) | Caller `nmo_allocator_t` or `nmo_allocator_default()` | Arenas, containers, tracking/debug wrappers | `nmo_arena_destroy()`, `nmo_arena_rewind()`, `nmo_free(alloc, ptr)` | Returns `NULL` or `NMO_ERR_NOMEM`; existing state preserved on failed realloc |
+| `format` (`nmo_chunk`) | Document or chunk `nmo_arena_t` (scratch arena for temp merge tables) | Chunk buffers, sub-chunks, ID/ref/manager arrays | Freed with chunk/document arena | `nmo_chunk_merge_residue()` stages before committing to target |
+| `type` / `extension` | Context arena + registry `type_allocator` / plugin arenas | Type descriptors, operation signatures, BB protos, plugin records | `nmo_type_registry_destroy()`, `nmo_behavior_registry_destroy()`, plugin unload | Registration/strict loader errors leave partial target untouched or populate report |
+| `object` / `document` | Context allocator + document arena (`nmo_document_desc_t`) | Objects, states, shadow tails, file metadata | `nmo_document_release()` (last refcount); repo borrows invalidated on edit commit/delete | `serializer.c` rolls back `obj->chunk` and `fidelity_captured` on commit/strict failure |
+| `edit` (`script_edit`, `edit_plan`, `behavior_execute`) | `nmo_context_get_allocator(ctx)` for `nmo_behavior_execution_t`, attachments, and tx arrays; libc heap for caller-owned `nmo_edit_plan_t` / `nmo_edit_report_t` | Edit plans, transaction logs, execution state, edit reports | `nmo_edit_plan_destroy()`, `nmo_edit_report_dispose()`, `behavior_execute_destroy()` | Rollback clears deferred changes; failed plan merges preserve source & target |
+| `project` (`project_executor`, `project_plan`, `project_validator`) | `nmo_project_report_t.allocator` (`nmo_project_report_init_with_allocator()`, fallback `nmo_allocator_default()`) for diffs/evidence/`output_path`; `nmo_context_get_allocator(ctx)` for `temp_path`; libc heap for plans/validation issues | Dry-run & write-run reports, evidence arrays, plans | `nmo_project_report_dispose()`, `nmo_project_plan_destroy()`, `nmo_project_validation_report_dispose()` | Mid-loop OOM in `project_report_populate_diff()` disposes partial diffs & evidence cleanly; rollback removes temp file |
+
+Downstream projects (`nmo-engine`, `nmo-bb`, and `nmo-cli`) maintain their own runtime, block-pack, and CLI ownership rules in their respective repositories.

@@ -476,7 +476,7 @@ cc app.c $(pkg-config --cflags libnmo-lua libnmo-project) $(pkg-config --static 
 - [File Format](docs/file-format.md): the layout of `.nmo`/`.cmo`/`.vmo` files,
   from the header to chunk encoding, and
   [how each class stores its state](docs/file-format-classes.md).
-- [CLI Reference](docs/cli-reference.md): every command group of nmo-cli's `nmo`,
+- [CLI Reference](https://github.com/doyaGu/nmo-cli/blob/main/docs/cli-reference.md): every command group of nmo-cli's `nmo`,
   the REPL, and shell completions.
 - [API Documentation](docs/api.md): C entry points by area.
 - [Analyzing Behavior Scripts with Lua](docs/lua-script-analysis.md): the

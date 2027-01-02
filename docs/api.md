@@ -30,10 +30,12 @@ and keeps its mutable runtime state in `nmo_world_t`.
 
 Save modes (`include/document/nmo_save_options.h`): `NMO_SAVE_DEFAULT` reuses unchanged objects'
 loaded chunks as-is and carries unmodeled sections, tails, and manager ints onto edited objects
-(failing the save if unmodeled residue cannot be preserved); `NMO_SAVE_REQUIRE_SCHEMA` refuses raw
-chunk reuse and requires every object to serialize through its schema. Round-trip equivalence is
-defined per object chunk modulo trailing zeroed padding dwords after strings, without promising
-whole-container byte identity.
+(failing the save if unmodeled residue cannot be preserved); `NMO_SAVE_STRICT_FIDELITY` adds strict
+validation that rejects saving (`NMO_ERR_VALIDATION_FAILED`, rolling back `obj->chunk`) when opaque
+unmodeled residue without recorded ID offsets references remapped object IDs; `NMO_SAVE_REQUIRE_SCHEMA`
+refuses raw chunk reuse and requires every object to serialize through its schema. Round-trip
+equivalence is defined per object chunk modulo trailing zeroed padding dwords after strings, without
+promising whole-container byte identity.
 
 ## Error Handling
 
@@ -229,6 +231,7 @@ These functions live in the `nmo_project` library (CMake `nmo::project`, pkg-con
 |---------------------------------------|------------------------------------------|-----------------------------------------------|
 | `nmo_project_plan_create()`           | Create a new project plan                | `include/project/nmo_project_plan.h`          |
 | `nmo_project_validate_plan()`         | Validate project plan                    | `include/project/nmo_project_validator.h`     |
+| `nmo_project_report_init()` / `_init_with_allocator()` / `_dispose()` | Initialize (with optional custom/tracking allocator) and dispose execution reports | `include/project/nmo_project_executor.h` |
 | `nmo_project_executor_execute_dry_run()` | Execute a plan without writing a file | `include/project/nmo_project_executor.h`      |
 | `nmo_project_executor_execute_to_file()` | Execute a plan and save the result    | `include/project/nmo_project_executor.h`      |
 | `nmo_project_manifest_json_read()`    | Parse a project manifest JSON into a plan | `include/project/nmo_project_manifest_json.h` |
@@ -287,3 +290,18 @@ the scope before running the plan. See [Editing Behavior Scripts with Lua](lua-s
 | `nmo_extension_registry_load_library()` | Load a DLL/shared library plugin    | `include/extension/nmo_extension_registry.h` |
 | `nmo_extension_registry_unload_by_guid()` | Unload a plugin by GUID           | `include/extension/nmo_extension_registry.h` |
 | `nmo_extension_host_get_api()`    | Get host ABI for plugin integration   | `include/extension/nmo_extension_host.h`     |
+| `nmo_virtools_load_data_dir()` / `_strict()` / `nmo_virtools_validate_data_dir()` | Load partial Virtools JSON catalogs (compat), or strictly validate catalog completeness and cross-references with `nmo_virtools_catalog_report_t` | `include/extension/nmo_virtools_loader.h` |
+
+## CMake Package Components and Targets
+
+`find_package(libnmo 0.3 CONFIG ...)` checks `TARGET nmo::<component>` for every component listed in `COMPONENTS` / `OPTIONAL_COMPONENTS` and sets `libnmo_<component>_FOUND` before `check_required_components(libnmo)`. Unsupported component names leave `libnmo_<component>_FOUND` false and fail `REQUIRED` discovery.
+
+| Component name | Imported target | Availability condition |
+|----------------|-----------------|------------------------|
+| `nmo`          | `nmo::nmo`      | Always installed |
+| `edit`         | `nmo::edit`     | Always installed |
+| `lua`          | `nmo::lua`      | Always installed (links `nmo::edit`) |
+| `project`      | `nmo::project`  | Always installed (links `nmo::edit`) |
+
+The behavior engine (`nmo::engine`, `nmo::ck2_bridge`, ...) and building block packs (`nmo::bb_virtools`, `nmo::bb_physics`, `nmo::bb_terratools`) live in the sibling `nmo-engine` and `nmo-bb` packages. When requested through `find_package(libnmo ... COMPONENTS ...)` or `OPTIONAL_COMPONENTS`, `libnmoConfig.cmake` forwards to `find_package(nmo-engine CONFIG QUIET ...)` or `find_package(nmo-bb CONFIG QUIET ...)` and sets `libnmo_<component>_FOUND` accordingly.
+
