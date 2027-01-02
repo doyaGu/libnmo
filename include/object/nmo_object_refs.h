@@ -44,6 +44,23 @@ NMO_API nmo_status_t nmo_object_refs_iterate(
     void *user_data,
     nmo_object_refs_result_t *out_result);
 
+/**
+ * Get (lazily building and caching) the document's reference graph.
+ * Borrowed pointer owned by `document`; invalidated on document mutation
+ * or release.
+ */
+NMO_API nmo_ref_graph_t *nmo_document_get_ref_graph(nmo_document_t *document);
+
+/**
+ * Clear or strip invalid references held by one object in `document`
+ * (dangling targets or class-mismatched references). When non-NULL,
+ * `out_change_count` receives the number of normalized reference fields.
+ */
+NMO_API nmo_status_t nmo_object_refs_normalize_object(
+    nmo_document_t *document,
+    nmo_object_id_t object_id,
+    size_t *out_change_count);
+
 #ifdef __cplusplus
 }
 #endif

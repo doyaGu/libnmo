@@ -66,7 +66,7 @@ typedef struct nmo_object_query {
 } nmo_object_query_t;
 
 typedef struct nmo_object_query_context {
-    nmo_object_repository_t *repository;
+    const nmo_object_repository_t *repository;
     nmo_object_query_index_t *index;
     const nmo_type_registry_t *registry;
 } nmo_object_query_context_t;

@@ -226,6 +226,22 @@ nmo_status_t nmo_object_edit_destroy(
     return status;
 }
 
+nmo_status_t nmo_object_edit_preview_destroy(
+    nmo_document_t *document,
+    const nmo_object_id_t *ids,
+    size_t count,
+    uint32_t flags,
+    nmo_arena_t *arena,
+    nmo_object_id_t **out_ids,
+    size_t *out_count)
+{
+    if (arena == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    return nmo_document_internal_preview_destroy(
+        document, ids, count, flags, arena, out_ids, out_count);
+}
+
 nmo_status_t nmo_object_edit_redirect(
     nmo_document_edit_t *edit,
     const nmo_object_id_t *from_ids,

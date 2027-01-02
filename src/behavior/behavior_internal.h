@@ -9,17 +9,16 @@
 
 #include "../document/document_internal.h"
 #include "format/nmo_interface_view.h"
+#include "behavior/nmo_behavior_analyze.h"
 #include "behavior/nmo_script_model.h"
 
-
 nmo_behavior_index_t *nmo_document_internal_behavior_index(
     nmo_document_t *document);
 nmo_status_t nmo_document_internal_ensure_behavior_acceleration(
     nmo_document_t *document);
-nmo_behavior_index_t *nmo_document_internal_behavior_index(
-    nmo_document_t *document);
-nmo_status_t nmo_document_internal_ensure_behavior_acceleration(
-    nmo_document_t *document);
+void nmo_document_internal_get_behavior_interface_diagnostics(
+    const nmo_document_t *document,
+    nmo_behavior_interface_diagnostics_t *out_diag);
 
 /* The analyses below read objects through a source (document/nmo_object_source.h); the
    document versions of the public API build the document's source and call them. */

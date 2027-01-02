@@ -159,6 +159,44 @@ NMO_API const nmo_port_owner_t *nmo_behavior_index_find(
     nmo_object_id_t id);
 NMO_API size_t nmo_behavior_index_count(const nmo_behavior_index_t *index);
 
+typedef struct nmo_behavior_interface_diagnostics {
+    int attempted;
+    int available;
+    nmo_status_t status;
+    size_t attempted_count;
+    size_t parsed_count;
+    size_t failed_count;
+    size_t skipped_no_arena_count;
+    size_t allocation_failure_count;
+    nmo_object_id_t first_error_object_id;
+    uint32_t first_error_file_id;
+    uint32_t first_error_chunk_version;
+    uint32_t first_error_data_version;
+    size_t first_error_reader_offset;
+    size_t first_error_chunk_dwords;
+} nmo_behavior_interface_diagnostics_t;
+
+/**
+ * Get (lazily building and caching) the document's behavior ownership index.
+ * Borrowed pointer owned by `document`; invalidated on behavior edits or release.
+ */
+NMO_API nmo_behavior_index_t *nmo_behavior_get_document_index(
+    nmo_document_t *document);
+
+/**
+ * Ensure the document's cached behavior index and parsed behavior interfaces
+ * are up to date.
+ */
+NMO_API nmo_status_t nmo_behavior_ensure_document_acceleration(
+    nmo_document_t *document);
+
+/**
+ * Copy the most recent behavior interface parse diagnostics recorded on `document`.
+ */
+NMO_API void nmo_behavior_get_interface_diagnostics(
+    const nmo_document_t *document,
+    nmo_behavior_interface_diagnostics_t *out_diag);
+
 typedef bool (*nmo_behavior_walk_visitor_fn)(
     nmo_object_id_t behavior_id,
     const nmo_behavior_state_t *state,

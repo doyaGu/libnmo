@@ -228,7 +228,7 @@ NMO_API nmo_status_t nmo_ref_graph_mark_reachable(
  */
 NMO_API nmo_status_t nmo_ref_graph_find_orphans(
     nmo_ref_graph_t *graph,
-    nmo_object_repository_t *repo,
+    const nmo_object_repository_t *repo,
     const nmo_type_registry_t *registry,
     nmo_arena_t *arena,
     nmo_object_id_t **out_orphans,
@@ -258,7 +258,7 @@ typedef struct nmo_ref_cycle {
  */
 NMO_API nmo_status_t nmo_ref_graph_find_cycles(
     nmo_ref_graph_t *graph,
-    nmo_object_repository_t *repo,
+    const nmo_object_repository_t *repo,
     nmo_arena_t *arena,
     nmo_ref_cycle_t **out_cycles,
     size_t *out_count);

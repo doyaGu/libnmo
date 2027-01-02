@@ -59,3 +59,43 @@ nmo_status_t nmo_object_refs_iterate(
     return NMO_OK;
 }
 
+nmo_status_t nmo_object_refs_normalize_object(
+    nmo_document_t *document,
+    nmo_object_id_t object_id,
+    size_t *out_change_count)
+{
+    if (out_change_count != NULL) {
+        *out_change_count = 0u;
+    }
+    if (document == NULL || object_id == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (document->partial_load) {
+        return NMO_ERR_INVALID_STATE;
+    }
+
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
+    nmo_context_t *ctx = nmo_document_get_context(document);
+    const nmo_type_runtime_t *type_rt =
+        ctx != NULL ? nmo_context_get_type_runtime(ctx) : NULL;
+    if (repo == NULL || type_rt == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+
+    nmo_object_t *object = nmo_object_repository_find_by_id(repo, object_id);
+    if (object == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
+
+    size_t changes = 0u;
+    nmo_status_t status = nmo_runtime_normalize_object_invalid_refs(
+        repo, type_rt, object, &changes);
+    if (status == NMO_OK && changes > 0u) {
+        nmo_document_internal_invalidate_ref_graph(document);
+    }
+    if (out_change_count != NULL) {
+        *out_change_count = changes;
+    }
+    return status;
+}
+

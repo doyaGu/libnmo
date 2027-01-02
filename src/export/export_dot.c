@@ -103,7 +103,7 @@ static size_t collect_nodes(const nmo_ref_edge_t *edges, size_t edge_count,
 
 nmo_status_t nmo_ref_graph_to_dot(
     nmo_ref_graph_t *graph,
-    nmo_object_repository_t *repo,
+    const nmo_object_repository_t *repo,
     const nmo_type_registry_t *registry,
     uint32_t kind_mask,
     nmo_arena_t *arena,

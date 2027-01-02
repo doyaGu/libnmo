@@ -64,6 +64,10 @@ nmo_object_repository_t *nmo_document_internal_repository(const nmo_document_t *
     return document ? document->repository : NULL;
 }
 
+nmo_ref_graph_t *nmo_document_get_ref_graph(nmo_document_t *document) {
+    return nmo_document_internal_ref_graph(document);
+}
+
 nmo_ref_graph_t *nmo_document_internal_ref_graph(nmo_document_t *document) {
     if (document == NULL) return NULL;
     if (document->active_edit && document->active_edit->ref_graph_dirty) {

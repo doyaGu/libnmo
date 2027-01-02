@@ -127,6 +127,20 @@ NMO_API nmo_status_t nmo_object_edit_destroy(
     size_t *out_count);
 
 /**
+ * Preview which objects destroying `ids` (`count` entries) with `flags`
+ * (such as NMO_RUNTIME_REQUEST_CASCADE) would remove from `document`, without
+ * mutating the document. The returned ID array is allocated in `arena`.
+ */
+NMO_API nmo_status_t nmo_object_edit_preview_destroy(
+    nmo_document_t *document,
+    const nmo_object_id_t *ids,
+    size_t count,
+    uint32_t flags,
+    nmo_arena_t *arena,
+    nmo_object_id_t **out_ids,
+    size_t *out_count);
+
+/**
  * Replace `count` objects when the edit commits: every reference to from_ids[i]
  * in the document's other objects points at to_ids[i] instead, and the from
  * objects are destroyed as nmo_object_edit_destroy() destroys them. Each to

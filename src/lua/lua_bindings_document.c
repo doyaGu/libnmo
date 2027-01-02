@@ -1,5 +1,6 @@
 #include "lua_bindings_internal.h"
 
+#include "behavior/nmo_behavior_analyze.h"
 #include "document/nmo_document_compare.h"
 #include "document/nmo_document_file_state.h"
 #include "document/nmo_document_load.h"
@@ -775,7 +776,7 @@ static int nmo_lua_document_behavior_interface_diagnostics(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    nmo_document_internal_get_behavior_interface_diagnostics(document, &diag);
+    nmo_behavior_get_interface_diagnostics(document, &diag);
     nmo_lua_document_push_behavior_interface_diagnostics(state, &diag);
     return 1;
 }

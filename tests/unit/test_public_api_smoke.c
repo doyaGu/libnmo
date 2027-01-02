@@ -41,6 +41,7 @@
 #include "behavior/nmo_script_edit_graph.h"
 #include "export/nmo_export_text.h"
 #include "export/nmo_export_json.h"
+#include "export/nmo_json_util.h"
 #include "export/nmo_export_dot.h"
 #include "export/nmo_ansi.h"
 #include "export/nmo_hexdump.h"
@@ -407,6 +408,9 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_EXPORT_DOT_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_EXPORT_DOT_API_TIER);
+
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_JSON_UTIL_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_JSON_UTIL_API_TIER);
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_ANSI_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_ANSI_API_TIER);

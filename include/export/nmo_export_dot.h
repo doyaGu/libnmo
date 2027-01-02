@@ -22,7 +22,7 @@ typedef struct nmo_arena nmo_arena_t;
 
 NMO_API nmo_status_t nmo_ref_graph_to_dot(
     nmo_ref_graph_t *graph,
-    nmo_object_repository_t *repo,
+    const nmo_object_repository_t *repo,
     const nmo_type_registry_t *registry,
     uint32_t kind_mask,
     nmo_arena_t *arena,

@@ -453,39 +453,6 @@ static void document_destroy(nmo_document_t *document) {
     }
 }
 
-void nmo_document_internal_get_behavior_interface_diagnostics(
-    const nmo_document_t *document,
-    nmo_behavior_interface_diagnostics_t *out_diag)
-{
-    if (!out_diag) {
-        return;
-    }
-    memset(out_diag, 0, sizeof(*out_diag));
-    if (!document) {
-        out_diag->status = NMO_ERR_INVALID_ARGUMENT;
-        return;
-    }
-
-    const nmo_behavior_interface_parse_stats_t *stats =
-        &document->behavior_interface_parse_stats;
-    out_diag->attempted = document->behavior_interface_parse_attempted;
-    out_diag->status = stats->first_error;
-    out_diag->available = document->behavior_interface_parse_attempted &&
-                          stats->first_error == NMO_OK &&
-                          stats->parsed_count > 0;
-    out_diag->attempted_count = stats->attempted_count;
-    out_diag->parsed_count = stats->parsed_count;
-    out_diag->failed_count = stats->failed_count;
-    out_diag->skipped_no_arena_count = stats->skipped_no_arena_count;
-    out_diag->allocation_failure_count = stats->allocation_failure_count;
-    out_diag->first_error_object_id = stats->first_error_object_id;
-    out_diag->first_error_file_id = stats->first_error_file_id;
-    out_diag->first_error_chunk_version = stats->first_error_chunk_version;
-    out_diag->first_error_data_version = stats->first_error_data_version;
-    out_diag->first_error_reader_offset = stats->first_error_reader_offset;
-    out_diag->first_error_chunk_dwords = stats->first_error_chunk_dwords;
-}
-
 static void document_post_load(nmo_document_t *document) {
     if (document != NULL) {
         document->behavior_accel_built = 0;

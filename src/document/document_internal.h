@@ -370,9 +370,6 @@ nmo_status_t nmo_document_internal_preview_destroy(
     nmo_arena_t *arena,
     nmo_object_id_t **out_expanded_ids,
     size_t *out_expanded_count);
-void nmo_document_internal_get_behavior_interface_diagnostics(
-    const nmo_document_t *document,
-    nmo_behavior_interface_diagnostics_t *out_diag);
 
 nmo_object_repository_t *nmo_document_internal_repository(
     const nmo_document_t *document);

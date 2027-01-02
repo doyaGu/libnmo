@@ -37,23 +37,6 @@ typedef struct nmo_index_stats nmo_index_stats_t;
  * default binding-facing workflow contract.
  */
 
-typedef struct nmo_behavior_interface_diagnostics {
-    int attempted;
-    int available;
-    nmo_status_t status;
-    size_t attempted_count;
-    size_t parsed_count;
-    size_t failed_count;
-    size_t skipped_no_arena_count;
-    size_t allocation_failure_count;
-    nmo_object_id_t first_error_object_id;
-    uint32_t first_error_file_id;
-    uint32_t first_error_chunk_version;
-    uint32_t first_error_data_version;
-    size_t first_error_reader_offset;
-    size_t first_error_chunk_dwords;
-} nmo_behavior_interface_diagnostics_t;
-
 NMO_API nmo_chunk_pool_t *nmo_document_internal_chunk_pool(
     const nmo_document_t *document);
 NMO_API nmo_shadow_storage_t *nmo_document_internal_shadow_storage(

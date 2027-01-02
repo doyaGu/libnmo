@@ -758,7 +758,7 @@ const char *nmo_ref_kind_name(nmo_ref_kind_t kind) {
 
 nmo_status_t nmo_ref_graph_find_orphans(
     nmo_ref_graph_t *graph,
-    nmo_object_repository_t *repo,
+    const nmo_object_repository_t *repo,
     const nmo_type_registry_t *registry,
     nmo_arena_t *arena,
     nmo_object_id_t **out_orphans,
@@ -1042,7 +1042,7 @@ static void cycle_dfs_visit(cycle_dfs_state_t *st, nmo_object_id_t start_id,
 
 nmo_status_t nmo_ref_graph_find_cycles(
     nmo_ref_graph_t *graph,
-    nmo_object_repository_t *repo,
+    const nmo_object_repository_t *repo,
     nmo_arena_t *arena,
     nmo_ref_cycle_t **out_cycles,
     size_t *out_count)
