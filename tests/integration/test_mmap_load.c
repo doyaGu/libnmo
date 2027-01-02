@@ -9,6 +9,7 @@
 
 #include "../test_framework.h"
 #include "document/nmo_document_load.h"
+#include "document/nmo_load_options.h"
 #include "object/nmo_context.h"
 #include "format/nmo_header.h"
 #include "io/nmo_io_file.h"

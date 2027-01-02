@@ -6,6 +6,7 @@
 #include "test_framework.h"
 #include "nmo.h"
 
+#include "../../src/document/document_internal.h"
 #include "../../src/export/export_json_util_internal.h"
 #include "core/nmo_hex.h"
 #include "core/nmo_path.h"

@@ -6,6 +6,7 @@
 #include "nmo.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_compare.h"
+#include "../../src/document/document_internal.h"
 #include "../../src/document/nmo_runtime_kernel.h"
 #include "test_framework.h"  // For NMO_TEST_DATA_FILE macro
 #include <stdio.h>

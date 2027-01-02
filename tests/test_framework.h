@@ -21,7 +21,6 @@
 #include <string.h>
 #include <stdarg.h>
 #include <time.h>
-#include "../src/document/document_internal.h"
 
 #ifdef _WIN32
 #include <windows.h>

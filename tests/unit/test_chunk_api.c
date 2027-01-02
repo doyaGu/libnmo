@@ -5,6 +5,7 @@
 
 #include "../test_framework.h"
 #include "format/nmo_chunk_api.h"
+#include "format/nmo_chunk_context.h"
 #include "format/nmo_chunk.h"
 #include "core/nmo_arena.h"
 #include "core/nmo_allocator.h"

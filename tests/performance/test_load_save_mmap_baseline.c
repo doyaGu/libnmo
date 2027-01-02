@@ -7,6 +7,7 @@
 #include "nmo.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
+#include "../../src/document/document_internal.h"
 #include "io/nmo_io_mmap.h"
 
 #include <inttypes.h>

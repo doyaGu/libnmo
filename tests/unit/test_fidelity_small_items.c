@@ -9,6 +9,7 @@
 #include "core/nmo_hash.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
+#include "format/nmo_chunk_context.h"
 #include "format/nmo_id_remap.h"
 #include "object/builtin/nmo_2dentity_schemas.h"
 #include "object/builtin/nmo_animation_schemas.h"

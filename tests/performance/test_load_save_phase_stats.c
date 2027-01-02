@@ -7,6 +7,7 @@
 #include "nmo.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
+#include "../../src/document/document_internal.h"
 #include "format/nmo_perf_stats.h"
 
 #include <stdbool.h>
