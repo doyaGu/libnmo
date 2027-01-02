@@ -117,11 +117,11 @@ def expand_file_scope(text: str, macros: dict[str, tuple[list[str], str]], depth
     return "\n".join(pieces)
 
 
-def main() -> int:
-    source_dir = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1])
-    layers = read_list(source_dir, "layers")
-    rank = {layer: index for index, layer in enumerate(layers)}
-
+def collect_layer_symbols(
+    source_dir: Path, rank: dict[str, int]
+) -> tuple[dict[str, tuple[str, str]], dict[str, str], dict[str, set[str]]]:
+    """Scan src/<layer>/*.c (with file-scope macro expansion) and return
+    (files, owner, local)."""
     macros = read_macros(sorted((source_dir / "src").rglob("*.[ch]"))
                          + sorted((source_dir / "include").rglob("*.h")))
 
@@ -145,6 +145,14 @@ def main() -> int:
                 local[relative].add(name)
             else:
                 owner.setdefault(name, relative)
+    return files, owner, local
+
+
+def main() -> int:
+    source_dir = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1])
+    layers = read_list(source_dir, "layers")
+    rank = {layer: index for index, layer in enumerate(layers)}
+    files, owner, local = collect_layer_symbols(source_dir, rank)
 
     violations = []
     for relative, (layer, text) in files.items():
